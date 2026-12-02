@@ -4,8 +4,6 @@
 
 <p align="center">A music player for Minecraft</p>
 
----
-
 The current version is a rewrite for Minecraft 26.3 on OneConfig. Its install steps, features, settings and commands are in the README on the [`native`](https://github.com/simply-sunny/cue-my-music/tree/native) branch.
 
 ## Build
