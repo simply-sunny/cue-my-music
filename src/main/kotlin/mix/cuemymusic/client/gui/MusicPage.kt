@@ -174,6 +174,7 @@ internal sealed interface Detail {
     data object Settings : Detail
     class TrackSound(val track: Track) : Detail
     data object EditedSongs : Detail
+    class Mix(val context: String, val from: Track, val to: Track) : Detail
 }
 
 internal sealed interface Dialog {
@@ -311,6 +312,7 @@ object MusicPage : OneConfigPage(
                         is Detail.Open -> CollectionView(shown.collection)
                         Detail.Settings -> SettingsView()
                         is Detail.TrackSound -> TrackSoundView(shown.track)
+                        is Detail.Mix -> TransitionEditor(shown.context, shown.from, shown.to)
                         Detail.EditedSongs -> EditedSongsView()
                     }
                 }

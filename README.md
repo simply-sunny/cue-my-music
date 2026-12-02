@@ -40,6 +40,24 @@ Open the player from **Music** in OneConfig, with `/cmm`, or with the Open Playe
 - **Resource packs.** A pack's songs show up as a playlist under the pack's name. A song's title is its file name and its artist is Unknown artist. Where a pack replaces a place's music, that pool plays the pack's songs. Reloading packs pauses the song for the second the sound engine restarts, then it carries on from the same spot.
 - **Lobby.** The OneClient lobby has its own background loop, so the game's music doesn't start there. A song you pick plays over it, and the loop steps aside.
 
+### Automix
+
+Turn on **Automix** in Settings and each song blends into the next one in your queue or list. Each song is analysed once, in the background, for its tempo, beats and key. Auto picks the mix: songs with close tempos and keys that fit get a bass swap blend, a near tempo gets a beat-matched fade, anything else a plain fade.
+
+A **Mix** row with an **Edit** button sits between two songs in the queue and in lists. It opens the editor: the song going out above, the song coming in below, the overlap boxed, and a curve for each lane. **▶** plays the mix from a few seconds before it starts, and edits are heard right away. **Save** keeps the mix for those two songs. **Reset to Auto** forgets it.
+
+| Lane | Choices |
+| --- | --- |
+| Length | 1, 2, 4, 8 or 16 bars of the outgoing song. |
+| Volume | Overlap (both songs at full volume), Crossfade, Fade out then in, Cut. |
+| EQ | None, Center bass swap, Early bass swap, Cut outgoing bass. |
+| Filter | None, Low pass filter in and out, Low pass filter out, Low pass filter in, High pass filter out. |
+| Effects | None, Echo out. |
+| Looping | None, or loop the outgoing song's last 1 beat, 2 beats or bar. |
+| Beatmatching | Speeds the next song up or down, without changing its pitch, to the outgoing song's tempo when they are within 10%. It eases back to its own tempo over 8 seconds. |
+
+The presets are **Auto**, **Fade**, **Rise**, **Blend**, **Echo** and **Cut**. Changing a lane by hand leaves the preset. Automix mixes songs you play from lists and the queue. The game's own music keeps its own timing. A song's tempo is taken as steady, and both songs need the same sample rate.
+
 ### Keys
 
 Bind them in **Music → Keybinds**, or Controls. All start unbound.
@@ -70,6 +88,7 @@ They work on any server.
 | `/cmm volume <0-100\|+10\|-10>` | Sets the music volume, or changes it by 10. |
 | `/cmm repeat [off\|all\|one]` | Sets repeat, or cycles it with no argument. |
 | `/cmm settings` | Opens Settings. |
+| `/cmm settings automix <true\|false>` | Turns Automix on or off. |
 | `/cmm settings pitch\|speed\|equalizer\|repeat\|frequency\|volume <value>` | Changes that setting. |
 
 ## Configure
@@ -88,6 +107,7 @@ Open Music and click **Settings** at the bottom of the library, or run `/cmm set
 | Pitch | `0` | Shifts pitch, −12 to +12 semitones, without changing speed. |
 | Speed | `1.00×` | Changes playback speed, 0.5× to 2×, without changing pitch. |
 | Normalize Loudness | Off | Brings every song to one level (−28 dB) without boosting into clipping. Each song is measured once, in the background, and kept in `config/cuemymusic/loudness.json`. |
+| Automix | Off | Blends each song into the next from your queue and lists. See [Automix](#automix). |
 | Equalizer | Off | Six bands: 60 Hz, 230 Hz, 910 Hz, 3.6 kHz, 7 kHz and 14 kHz, ±12 dB. Pick one of 24 presets or drag the bands. |
 | Song Settings | | **View** lists the songs with their own pitch, speed or EQ. |
 
@@ -106,6 +126,7 @@ Each slider has a number field beside it: type a value or use its arrows. **Rese
 | No game music in the OneClient lobby | The lobby plays its own loop. Pick a song or playlist in Music to play your own. |
 | A song from a track pool stops when I move | It is bound to that place. Play it from a playlist to keep it across places. |
 | A pool says it plays another pool's music, or no music | A **Track Pool Preset** is on. Pick **Current** to go back to this version's music. |
+| Automix hands over without blending | The songs aren't analysed yet, they have different sample rates, or the next song is the game's own music. The analysis is kept in `config/cuemymusic/analysis/`. |
 | A pack's songs are missing | The pack points at files that don't exist in this version. Vanilla can't play them either. |
 | A pack's songs have no artist | Packs don't carry one, so it reads Unknown artist. |
 | Music sounds hollow with AirPods or other spatial audio | Turn off **Directional Audio** in **Options → Music & Sounds**. |
@@ -129,6 +150,12 @@ Requires JDK 25.
 ```
 
 The jar is in `versions/26.3/build/libs/`.
+
+`tools/automix-test-pack.py` writes a resource pack of four synthesized songs, 120, 124, 90 and 128 BPM in known keys, to try Automix without any real music. It needs Python 3 and ffmpeg. The songs sit in a sound event vanilla never plays, so they only appear in the library.
+
+```bash
+python3 tools/automix-test-pack.py automix-test.zip
+```
 
 ## License
 

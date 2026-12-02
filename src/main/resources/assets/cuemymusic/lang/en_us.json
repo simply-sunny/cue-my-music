@@ -16,6 +16,7 @@
     "cuemymusic.command.repeat.one": "One",
     "cuemymusic.command.seek": "Moved to %s.",
     "cuemymusic.command.setting": "%s: %s",
+    "cuemymusic.command.setting.automix": "Automix",
     "cuemymusic.command.setting.equalizer": "Equalizer",
     "cuemymusic.command.setting.frequency": "Music Frequency",
     "cuemymusic.command.setting.pitch": "Pitch",

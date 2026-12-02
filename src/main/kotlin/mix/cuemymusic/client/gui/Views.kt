@@ -273,7 +273,11 @@ private fun LazyListScope.trackItem(
     item(key = "${track.id}#$index") {
         val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, "${track.id}#$index", index) else Modifier
         Box(rowModifier) {
-            TrackRow(index, track, collection, tracks, reorder)
+            Column {
+                val before = tracks.getOrNull(index - 1)
+                if (before != null) MixChip(collection.key, before, track)
+                TrackRow(index, track, collection, tracks, reorder)
+            }
         }
     }
 }

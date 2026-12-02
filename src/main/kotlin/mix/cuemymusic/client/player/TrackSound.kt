@@ -11,8 +11,12 @@ import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundSource
 import net.minecraft.util.valueproviders.ConstantFloat
 
-class TrackSound(val track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
+class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
     AbstractSoundInstance(event, SoundSource.MUSIC, SoundInstance.createUnseededRandom()) {
+
+    @Volatile
+    var track: Track = track
+        internal set
 
     @Volatile
     internal var bufferedUntilNanos = 0L

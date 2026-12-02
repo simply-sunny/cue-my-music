@@ -6,6 +6,8 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Added
 
+- **Automix**: each song blends into the next from your queue and lists. A mix editor, opened from the **Mix** row between two songs, shows both songs' waveforms on one timeline with the overlap boxed. Its presets are Auto, Fade, Rise, Blend, Echo and Cut, and its lanes are Volume, EQ, Filter, Effects, Looping and Beatmatching, with the length in bars. Each song is analysed once for tempo, beats and key.
+- `/cmm settings automix <true|false>` turns Automix on or off.
 - **Pause** in When Unfocused: the music fades out, pauses, and picks up when you come back.
 - **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm settings frequency fixed <seconds>` and `random <min> <max>` set it.
 - `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
@@ -40,7 +42,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Removed
 
-- Auto Mix and music discs. Auto Mix is kept on the `feature/automix` branch.
+- Music discs.
 - Low Volume Alert and Shuffle (Repeat stays).
 
 ### Fixed

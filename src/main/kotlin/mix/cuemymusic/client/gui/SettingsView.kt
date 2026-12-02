@@ -270,6 +270,12 @@ private fun PlaybackSettings() {
                             changed()
                         })
                     }
+                    OptionRow("Automix", "Blends each song into the next from your queue and lists.", divider = true) {
+                        Switch(CueConfig.automix, {
+                            CueConfig.automix = it
+                            changed()
+                        }, label = "Automix")
+                    }
                     OptionRow("Equalizer", null, divider = true) {
                         SettlingBar(Effect.EQ)
                         Switch(CueConfig.eqEnabled, {

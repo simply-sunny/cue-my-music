@@ -58,6 +58,7 @@ object MusicLibrary {
     fun file(location: Identifier): Identifier = location.withPath { "sounds/$it.ogg" }
 
     fun refresh() {
+        Analysis.clear()
         val manager = mc.soundManager
         val resources = mc.resourceManager
         val found = LinkedHashMap<Identifier, Sound>()

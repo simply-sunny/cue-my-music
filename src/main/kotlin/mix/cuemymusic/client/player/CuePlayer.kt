@@ -12,6 +12,7 @@ import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_ONE
 import mix.cuemymusic.client.config.Store
 import mix.cuemymusic.client.config.TrackSettings
+import mix.cuemymusic.client.library.Analysis
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
@@ -31,6 +32,7 @@ object CuePlayer {
     const val SEARCH = "search"
     const val GAME_PLAN = 10
     const val GAME = "game"
+    const val PREVIEW = "preview"
 
     enum class Hold { RELOAD, AMBIENCE }
 
@@ -41,6 +43,18 @@ object CuePlayer {
     class Upcoming(val track: Track, val queued: QueueItem?, val listIndex: Int)
 
     private class Remembered(val track: Track, val event: Identifier, val at: Double)
+
+    private class Preview(val context: String, val from: Track, val to: Track, val transition: Transition)
+
+    /** How far a song has played once the song before it matched its tempo: held for the overlap, then eased back. */
+    private class Glide(val ratio: Double, val hold: Double, val over: Double) {
+        fun advance(u: Double): Double {
+            if (u <= hold) return u * ratio
+            val w = (u - hold).coerceAtMost(over)
+            val eased = ratio * w + (1.0 - ratio) * w * w / (2 * over)
+            return hold * ratio + eased + (u - hold - w)
+        }
+    }
 
     private const val NANOS = 1_000_000_000.0
     private const val RESTART_SECONDS = 3.0
@@ -82,6 +96,8 @@ object CuePlayer {
     private var offset = 0.0
     private var pausedAt = 0.0
     private var gameHeld: Remembered? = null
+    private var preview: Preview? = null
+    private var glide: Glide? = null
     private var planEvent: Identifier? = null
     private val plan = ArrayList<Track>()
     private var bound: Identifier? = null
@@ -123,12 +139,14 @@ object CuePlayer {
             val track = nowPlaying ?: return 0.0
             val raw = when {
                 current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
-                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
+                sound != null && heard -> offset + glided((System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current))
                 sound != null -> offset
                 else -> pausedAt
             }
             return if (track.seconds.isNaN()) raw else raw.coerceIn(0.0, track.seconds)
         }
+
+    private fun glided(u: Double): Double = glide?.advance(u) ?: u
 
     val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null
 
@@ -146,6 +164,7 @@ object CuePlayer {
             key.startsWith(POOL_PREFIX) -> Identifier.tryParse(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
             else -> null
         }
+        if (key != PREVIEW) preview = null
         explicit()
         start(tracks[at], from)
     }
@@ -321,6 +340,7 @@ object CuePlayer {
     }
 
     fun stop() {
+        glide = null
         bound = null
         stopSound()
         current = null
@@ -329,6 +349,70 @@ object CuePlayer {
         list = emptyList()
         index = -1
         overrideAmbience = false
+    }
+
+    /** The song that plays after `current`, as the list and the queue will hand over to it. */
+    fun upNext(): Track? {
+        preview?.let { if (listKey == PREVIEW && current == it.from) return it.to }
+        if (CueConfig.repeat == REPEAT_ONE) return null
+        queue.firstOrNull()?.let { return it.track }
+        if (list.isEmpty() || listKey == GAME) return null
+        return when {
+            index + 1 < list.size -> list[index + 1]
+            CueConfig.repeat == REPEAT_ALL -> list.firstOrNull()
+            else -> null
+        }
+    }
+
+    fun mixes(from: Track): Boolean {
+        preview?.let { if (listKey == PREVIEW) return it.from == from }
+        return Transitions.enabled && current == from && listKey != GAME
+    }
+
+    fun transitionContext(to: Track): String {
+        val head = queue.firstOrNull()
+        if (head != null && head.track == to) return head.source ?: Transitions.CONTEXT_QUEUE
+        return listKey ?: Transitions.CONTEXT_QUEUE
+    }
+
+    /** What the stream should blend next, or null for a plain handover. Called from the stream's thread via the client. */
+    fun mixPlan(from: Track): Plan? {
+        if (!mixes(from)) return null
+        val to = upNext() ?: return null
+        if (to == from) return null
+        Analysis.request(from)
+        Analysis.request(to)
+        preview?.let { if (listKey == PREVIEW && it.from == from && it.to == to) return Transitions.plan(it.context, from, to, it.transition) }
+        return Transitions.plan(transitionContext(to), from, to)
+    }
+
+    fun preview(context: String, from: Track, to: Track, transition: Transition, at: Double) {
+        preview = Preview(context, from, to, transition)
+        play(PREVIEW, listOf(from, to), 0, at)
+    }
+
+    fun updatePreview(transition: Transition) {
+        preview = preview?.let { Preview(it.context, it.from, it.to, transition) }
+    }
+
+    fun stopPreview() {
+        if (listKey == PREVIEW) stop()
+        preview = null
+    }
+
+    val previewing: Boolean get() = preview != null && listKey == PREVIEW
+
+    /** Called when a blend starts being heard: the incoming song is now the one playing. */
+    fun blendedInto(track: Track, at: Double, ratio: Double, overlap: Double) {
+        if (sound == null) return
+        if (queue.firstOrNull()?.track == track) queue.removeAt(0)
+        else if (list.getOrNull(index + 1) == track) index++
+        else if (track != current) index = list.indexOf(track)
+        current = track
+        offset = at
+        startedAt = System.nanoTime()
+        heard = true
+        glide = if (ratio == 1.0) null else Glide(ratio, overlap, Transitions.GLIDE)
     }
 
     fun nudgeVolume(by: Float) {
@@ -539,6 +623,7 @@ object CuePlayer {
     }
 
     private fun start(track: Track, from: Double) {
+        glide = null
         stopSound()
         idle = false
         mc.musicManager.stopPlaying()

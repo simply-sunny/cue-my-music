@@ -62,9 +62,11 @@ import mix.cuemymusic.client.config.Dislikes
 import mix.cuemymusic.client.config.Likes
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
+import mix.cuemymusic.client.library.Analysis
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Scheduling
+import mix.cuemymusic.client.player.Transitions
 import net.minecraft.sounds.SoundSource
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
@@ -213,6 +215,29 @@ internal fun dislike(track: Track) {
     }
 }
 
+/** A thin row between two songs that shows how they hand over and opens the mix editor. */
+@Composable
+internal fun MixChip(context: String, from: Track, to: Track) {
+    if (!Transitions.enabled || from == to) return
+    Transitions.revision
+    Analysis.revision
+    val theme = OneConfigTheme.current
+    val t = Transitions.resolve(context, from, to)
+    val open = {
+        MusicPage.queueOpen = true
+        MusicPage.go(Detail.Mix(context, from, to))
+    }
+    Row(
+        Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = open).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Image(GlyphPainter(Glyphs.MIX, theme.textColorSecondary), null, Modifier.size(12.dp))
+        Text("Mix · ${t.preset.label} · ${if (t.bars == 1) "1 bar" else "${t.bars} bars"}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+        TextButton("Edit", open, size = ControlSize.Compact)
+    }
+}
+
 @Composable
 internal fun QueuePanel() {
     MusicPage.clock.intValue
@@ -252,6 +277,7 @@ internal fun QueuePanel() {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }
                     item(key = "now") { QueueRow(now, true, null, null, null) }
+                    upcoming.firstOrNull()?.let { next -> item(key = "mix:now") { MixChip(CuePlayer.transitionContext(next.track), now, next.track) } }
                 }
                 if (queued.isNotEmpty()) {
                     item(key = "q:h") { Label("Next in queue") }
@@ -261,6 +287,8 @@ internal fun QueuePanel() {
                                 QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
                             }
                         }
+                        val following = queued.getOrNull(i + 1)?.track ?: fromList.firstOrNull()?.track
+                        if (following != null) item(key = "mix:q:${item.queued.key}") { MixChip(CuePlayer.transitionContext(following), item.track, following) }
                     }
                 }
                 if (CueConfig.repeat == REPEAT_ONE && now != null) {
@@ -276,6 +304,7 @@ internal fun QueuePanel() {
                                 QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
                             }
                         }
+                        shownList.getOrNull(i + 1)?.let { following -> item(key = "mix:$key") { MixChip(CuePlayer.listKey ?: Transitions.CONTEXT_QUEUE, item.track, following.track) } }
                     }
                     if (fromList.size > shownList.size) item(key = "l:more") { More() }
                 }

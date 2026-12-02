@@ -11,6 +11,7 @@ import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Transitions
 import net.fabricmc.api.ClientModInitializer
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPages
@@ -23,6 +24,7 @@ object CueMyMusicClient : ClientModInitializer {
         Playlists.load()
         Pools.load()
         TrackSettings.load()
+        Transitions.load()
         MusicLibrary.initialize()
         CuePlayer.initialize()
         OneConfigPages.registerIfAbsent(MusicPage)

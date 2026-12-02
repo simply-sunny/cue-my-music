@@ -104,6 +104,7 @@ internal object CueCommands {
             .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
             .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CueConfig.speed = it })
             .then(booleanSetting("equalizer") { CueConfig.eqEnabled = it })
+            .then(booleanSetting("automix") { CueConfig.automix = it })
             .then(repeat())
             .then(frequency())
             .then(volume())
