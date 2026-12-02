@@ -4,6 +4,55 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ## [Unreleased]
 
+### Added
+
+- **Pause** in When Unfocused: the music fades out, pauses, and picks up when you come back.
+- **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm settings frequency fixed <seconds>` and `random <min> <max>` set it.
+- `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
+- **Disliked Songs** in Playlists.
+- Previous steps back through the songs that played, game songs included.
+- **Muffle Amount** in Settings, and a faster, smoother fade when you switch windows. Muffle now works with Pause on lost focus.
+- **Normalize Loudness** in Settings: songs play at one level.
+- **Resume Music** (on) and **Set Resume per Track Pool** in Settings.
+- `/cmm` opens Music in OneConfig. Use its playback commands to play, queue, pause, seek, or skip songs, and `/cmm settings` to open or edit playback settings.
+- **Track Pool Preset** in Settings: every pool plays the music of an older version (26.2 back to Alpha) or C418 only. Pools and the queue change as soon as you choose, and a pool that plays another's music or none says so.
+- **Dislike**, in the player bar and on any song's menu. A disliked song is skipped in your lists and in the game's music. The first dislike explains this. **Song Settings → View** lists songs you changed.
+- **Resume Music** is on by default. Turn on **Set Resume per Track Pool** to choose which pools resume.
+- **Music Frequency** in Settings. The option in Minecraft's Music & Sounds and in PolyPlus now says Cue My Music manages it and opens it.
+- **When Unfocused** in Settings: Play, Muffle or Mute while Minecraft is in the background.
+- **Media Controls** in Settings (with EvergreenHUD): control the game's player, the music app outside, or both.
+- The game's music doesn't start in the OneClient lobby, which has its own loop. A song you pick plays over it.
+- The queue moves rows by dragging them anywhere, plays one on double-click, has **Clear**, and shows up to 10 songs from the list playing, then `…`.
+- 24 equalizer presets and per-song pitch, speed and EQ.
+- The library is three fold-open sections: Playlists, Track pools and Artists.
+
+### Changed
+
+- The player bar's top divider lines up with the OneConfig footer divider to the pixel.
+- Out of the box the game's music plays exactly as it does without the mod. Songs from a track pool are bound to that place.
+- Track pools follow the active preset, and the preset is chosen in one place, Settings.
+- The Settings heading **Sound** is now **Playback**.
+- Click plays a song and Shift-click selects. Cover art keeps its proportions.
+- The Music player bar divider lines up with the OneConfig sidebar footer.
+- The seek bar also works on songs the game picked.
+- Preset menus scroll. A track pool can show which songs its preset hides.
+- The library uses a smaller Settings row, icons for list layouts, and animated bars beside the playing song.
+
+### Removed
+
+- Auto Mix and music discs. Auto Mix is kept on the `feature/automix` branch.
+- Low Volume Alert and Shuffle (Repeat stays).
+
+### Fixed
+
+- A song no longer jumps back to where it was when you cross biomes. Resume only restores a song the game actually stopped, such as on a dimension change, and leaves a song that is still playing alone, as the game does.
+- OneConfig's menu music restarted on the title or pause menu after a song stopped, and held the game's music there. It now only returns with a OneConfig screen open.
+- Scrolling the queue could close and reopen the OneConfig menu.
+- Reselecting the active track pool preset keeps the upcoming songs in order. The game stays in its active pool, and **C418 only** filters songs added by hand too.
+- **Muffle** and **Mute** update the music volume while Minecraft is paused. Pitch, Speed and Equalizer each show their own applying bar.
+- Applying bars start as you adjust a control and finish when the previous audio buffer is expected to drain.
+- Raising pitch no longer folds as much high-frequency sound into audible noise.
+
 ## [1.5.0] - 2026-11-06
 
 ### Changed

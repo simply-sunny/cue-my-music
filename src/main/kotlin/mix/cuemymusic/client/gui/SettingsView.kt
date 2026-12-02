@@ -1,0 +1,630 @@
+@file:OptIn(ExperimentalOneConfigUiApi::class)
+
+package mix.cuemymusic.client.gui
+
+import mix.cuemymusic.client.config.MEDIA_AUTO
+import mix.cuemymusic.client.config.MEDIA_BOTH
+import mix.cuemymusic.client.config.MEDIA_IN_GAME
+import mix.cuemymusic.client.config.MEDIA_OUTSIDE
+import net.fabricmc.loader.api.FabricLoader
+import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
+import mix.cuemymusic.client.config.UNFOCUSED_MUTE
+import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
+import mix.cuemymusic.client.config.UNFOCUSED_PLAY
+import mix.cuemymusic.client.player.Integrations
+import mix.cuemymusic.client.player.Loudness
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.library.Presets
+import mix.cuemymusic.client.library.MusicLibrary
+import mix.cuemymusic.client.player.Settling
+import mix.cuemymusic.client.player.Settling.Effect
+import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import kotlin.math.log2
+import kotlin.math.pow
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.EqPresets
+import mix.cuemymusic.client.config.FILE
+import mix.cuemymusic.client.config.TrackSettings
+import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.player.Scheduling
+import net.minecraft.client.sounds.MusicManager
+import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.components.NumberField
+import org.polyfrost.oneconfig.api.ui.v1.components.RangeSlider
+import org.polyfrost.oneconfig.api.ui.v1.components.DropdownMenu
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
+import org.polyfrost.oneconfig.api.ui.v1.components.Select
+import org.polyfrost.oneconfig.api.ui.v1.components.Slider
+import org.polyfrost.oneconfig.api.ui.v1.components.Switch
+import org.polyfrost.oneconfig.api.ui.v1.components.TabItem
+import org.polyfrost.oneconfig.api.ui.v1.components.TabRow
+import org.polyfrost.oneconfig.api.ui.v1.components.Text
+import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
+import org.polyfrost.oneconfig.api.ui.v1.components.cardSurface
+import org.polyfrost.oneconfig.api.ui.v1.page.PageText
+import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
+import org.polyfrost.oneconfig.internal.ui.screens.ModConfig
+import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+internal const val GUTTER = 25
+internal const val SECTION_GAP = 14
+internal const val CONTROL_WIDTH = 220
+private const val TAB_PLAYBACK = "playback"
+private const val TAB_KEYBINDS = "keybinds"
+private const val FREQ_CUSTOM = "custom"
+private const val EQ_HEIGHT = 170
+private const val EQ_SNAP = 0.5f
+private val FIXED_RANDOM = listOf(false, true)
+
+private var settingsTab by mutableStateOf(TAB_PLAYBACK)
+
+@Composable
+internal fun SettingsView() {
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        TabRow(
+            listOf(TabItem(TAB_PLAYBACK, PageText.literal("Playback")), TabItem(TAB_KEYBINDS, PageText.literal("Keybinds"))),
+            settingsTab,
+            { settingsTab = it },
+            Modifier.padding(horizontal = GUTTER.dp),
+            fill = false,
+        )
+        Box(Modifier.fillMaxWidth().weight(1f).padding(top = SECTION_GAP.dp)) {
+            if (settingsTab == TAB_KEYBINDS) ModConfig(FILE) else PlaybackSettings()
+        }
+    }
+}
+
+@Composable
+private fun PlaybackSettings() {
+    val list = rememberLazyListState()
+    var revision by remember { mutableIntStateOf(0) }
+    revision
+    fun changed() {
+        CueConfig.save()
+        revision++
+    }
+    fun updateEqualizer(gains: FloatArray) {
+        if (CueConfig.eqGainsRaw.contentEquals(gains)) return
+        CueConfig.eqGainsRaw = gains
+        Settling.mark(Effect.EQ)
+        revision++
+    }
+    val options = mc.options
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
+            item { Heading("Game music", first = true) }
+            item {
+                revision
+                Card {
+                    val vanilla = options.musicFrequency()
+                    val choices = MusicManager.MusicFrequency.entries.map { it.serializedName } + FREQ_CUSTOM
+                    val selected = if (CueConfig.customFrequency) FREQ_CUSTOM else vanilla.get().serializedName
+                    OptionRow("Music Frequency", "How long to wait between songs.") {
+                        Select(selected, choices, { choice ->
+                            if (choice == FREQ_CUSTOM) {
+                                CueConfig.customFrequency = true
+                            } else {
+                                CueConfig.customFrequency = false
+                                vanilla.set(MusicManager.MusicFrequency.entries.first { it.serializedName == choice })
+                                options.save()
+                            }
+                            Scheduling.apply()
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { c ->
+                            if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption().string
+                        })
+                    }
+                    if (CueConfig.customFrequency) {
+                        OptionRow("Delay", null, divider = true) {
+                            Select(CueConfig.customRandom, FIXED_RANDOM, {
+                                CueConfig.customRandom = it
+                                Scheduling.apply()
+                                changed()
+                            }, Modifier.width(CONTROL_WIDTH.dp), label = { if (it) "Random between" else "Fixed" })
+                        }
+                        if (CueConfig.customRandom) {
+                            OptionRow("Between", null, divider = true) {
+                                DelayRange(
+                                    CueConfig.minDelaySeconds, CueConfig.maxDelaySeconds,
+                                    { a, b ->
+                                        CueConfig.minDelaySeconds = minOf(a, b)
+                                        CueConfig.maxDelaySeconds = maxOf(a, b)
+                                        revision++
+                                    },
+                                ) {
+                                    Scheduling.apply()
+                                    changed()
+                                }
+                            }
+                        } else {
+                            OptionRow("Wait", null, divider = true) {
+                                SliderField(CueConfig.delaySeconds, {
+                                    CueConfig.delaySeconds = it
+                                    revision++
+                                }, 0f..CueConfig.DELAY_MAX, 5f, digits = 0, unit = "s", onDone = {
+                                    Scheduling.apply()
+                                    changed()
+                                })
+                            }
+                        }
+                    }
+                    OptionRow("Track Pool Preset", "Plays the music of an older version.", divider = true) {
+                        PresetPicker { revision++ }
+                    }
+                    OptionRow("Resume Music", "Picks up where the music left off when you come back.", divider = true) {
+                        Switch(CueConfig.resumeMusic, {
+                            CueConfig.resumeMusic = it
+                            CuePlayer.clearRememberedPools()
+                            changed()
+                        }, label = "Resume Music")
+                    }
+                    OptionRow("Set Resume per Track Pool", "Choose which biomes and track pools resume.", divider = true) {
+                        Switch(CueConfig.resumePerPool, {
+                            CueConfig.resumePerPool = it
+                            CuePlayer.clearRememberedPools()
+                            changed()
+                        }, enabled = CueConfig.resumeMusic, label = "Set Resume per Track Pool")
+                    }
+                    OptionRow("When Unfocused", "Changes the music when Minecraft isn't active.", divider = true) {
+                        Select(CueConfig.unfocused, UNFOCUSED_CHOICES, {
+                            CueConfig.unfocused = it
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { UNFOCUSED_LABELS.getValue(it) })
+                    }
+                    if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
+                        OptionRow("Muffle Amount", "How much quieter and duller the music gets.", divider = true) {
+                            SliderField(CueConfig.muffleAmount.toFloat(), {
+                                CueConfig.muffleAmount = it.roundToInt()
+                                revision++
+                            }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                        }
+                    }
+                    if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
+                        OptionRow("Media Controls", "Which music the media widget and HUD control.", divider = true) {
+                            Select(CueConfig.mediaSource, MEDIA_CHOICES, {
+                                CueConfig.mediaSource = it
+                                changed()
+                            }, Modifier.width(CONTROL_WIDTH.dp), label = { MEDIA_LABELS.getValue(it) })
+                        }
+                    }
+                }
+            }
+            item { Heading("Playback") }
+            item {
+                revision
+                Card {
+                    OptionRow("Pitch", null) {
+                        SettlingBar(Effect.PITCH)
+                        SliderField(CueConfig.pitch, {
+                            if (CueConfig.pitch != it) {
+                                CueConfig.pitch = it
+                                Settling.mark(Effect.PITCH)
+                                revision++
+                            }
+                        }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() })
+                    }
+                    OptionRow("Speed", null, divider = true) {
+                        SettlingBar(Effect.SPEED)
+                        SpeedField(CueConfig.speed, {
+                            if (CueConfig.speed != it) {
+                                CueConfig.speed = it
+                                Settling.mark(Effect.SPEED)
+                                revision++
+                            }
+                        }, { CueConfig.save() })
+                    }
+                    OptionRow("Normalize Loudness", "Brings loud and quiet songs to one level.", divider = true) {
+                        Switch(CueConfig.normalize, {
+                            CueConfig.normalize = it
+                            Loudness.warm()
+                            changed()
+                        })
+                    }
+                    OptionRow("Equalizer", null, divider = true) {
+                        SettlingBar(Effect.EQ)
+                        Switch(CueConfig.eqEnabled, {
+                            CueConfig.eqEnabled = it
+                            if (CueConfig.eqGainsRaw.any { gain -> gain != 0f }) Settling.mark(Effect.EQ)
+                            changed()
+                        })
+                    }
+                    if (CueConfig.eqEnabled) {
+                        OptionRow("Preset", null, divider = true) {
+                            PresetSelect(CueConfig.eqGainsRaw) {
+                                updateEqualizer(it)
+                                CueConfig.save()
+                            }
+                        }
+                        Divider()
+                        Box(Modifier.padding(16.dp)) {
+                            EqGraph(CueConfig.eqGainsRaw, ::updateEqualizer, { CueConfig.save() })
+                        }
+                    }
+                    TrackSettings.revision
+                    val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
+                    OptionRow("Song Settings", if (edited == 1) "1 song has its own settings." else "$edited songs have their own settings.", divider = true) {
+                        TextButton("View", { MusicPage.go(Detail.EditedSongs) })
+                    }
+                }
+            }
+            item { Heading("Reset") }
+            item {
+                revision
+                Card {
+                    OptionRow("Reset Playback Settings", "Playlists, track pools and Song Settings are unaffected.") {
+                        TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings })
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SettlingBar(effect: Effect, track: Track? = null) {
+    var frame by remember { mutableLongStateOf(0L) }
+    frame
+    val fraction = Settling.progress(effect, track) ?: return
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos { frame = it }
+    }
+    val theme = OneConfigTheme.current
+    TooltipBox("Applying…") {
+        Box(Modifier.width(40.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(theme.componentBackground)) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(OneConfigTheme.accent))
+        }
+    }
+}
+
+@Composable
+internal fun PresetSelect(gains: FloatArray, onSelect: (FloatArray) -> Unit) {
+    val names = EqPresets.ALL.map { it.first }
+    val current = EqPresets.name(gains) ?: "Custom"
+    PresetMenu(current, names, { name ->
+        EqPresets.ALL.firstOrNull { it.first == name }?.let { onSelect(it.second.copyOf()) }
+    }, Modifier.width(CONTROL_WIDTH.dp))
+}
+
+@Composable
+internal fun EqGraph(gains: FloatArray, onChange: (FloatArray) -> Unit, onFinish: () -> Unit) {
+    val theme = OneConfigTheme.current
+    val accent = OneConfigTheme.accent
+    val latest by rememberUpdatedState(gains)
+    val change by rememberUpdatedState(onChange)
+    val finish by rememberUpdatedState(onFinish)
+    var dragging by remember { mutableIntStateOf(-1) }
+    val bands = EqPresets.BANDS
+    fun xOf(band: Int, width: Float): Float {
+        val lo = ln(EqPresets.FREQUENCIES.first().toDouble() / 1.6)
+        val hi = ln(EqPresets.FREQUENCIES.last().toDouble() * 1.4)
+        return ((ln(EqPresets.FREQUENCIES[band].toDouble()) - lo) / (hi - lo) * width).toFloat()
+    }
+    fun yOf(db: Float, height: Float): Float = height / 2 - db / EqPresets.MAX_DB * (height / 2 - 10f)
+    fun dbOf(y: Float, height: Float): Float {
+        val db = (height / 2 - y) / (height / 2 - 10f) * EqPresets.MAX_DB
+        return ((db / EQ_SNAP).roundToInt() * EQ_SNAP).coerceIn(-EqPresets.MAX_DB, EqPresets.MAX_DB)
+    }
+    fun nearest(x: Float, width: Float): Int = (0 until bands).minBy { abs(xOf(it, width) - x) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row {
+            Column(Modifier.width(36.dp).height(EQ_HEIGHT.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text("+12", color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+                Text("0 dB", color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+                Text("−12", color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+            }
+            Canvas(
+                Modifier.weight(1f).height(EQ_HEIGHT.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { offset ->
+                            val band = nearest(offset.x, size.width.toFloat())
+                            change(latest.copyOf().also { it[band] = 0f })
+                            finish()
+                        })
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                dragging = nearest(offset.x, size.width.toFloat())
+                                change(latest.copyOf().also { it[dragging] = dbOf(offset.y, size.height.toFloat()) })
+                            },
+                            onDragEnd = {
+                                dragging = -1
+                                finish()
+                            },
+                            onDragCancel = { dragging = -1 },
+                        ) { change2, _ ->
+                            change2.consume()
+                            if (dragging >= 0) change(latest.copyOf().also { it[dragging] = dbOf(change2.position.y, size.height.toFloat()) })
+                        }
+                    },
+            ) {
+                val w = size.width
+                val h = size.height
+                for (db in listOf(-12f, -6f, 6f, 12f)) {
+                    drawLine(theme.borderColor.copy(alpha = 0.4f), Offset(0f, yOf(db, h)), Offset(w, yOf(db, h)), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                }
+                drawLine(theme.textColorSecondary.copy(alpha = 0.6f), Offset(0f, h / 2), Offset(w, h / 2), 1.5f)
+                for (b in 0 until bands) drawLine(theme.borderColor.copy(alpha = 0.3f), Offset(xOf(b, w), 0f), Offset(xOf(b, w), h), 1f)
+                val points = (0 until bands).map { Offset(xOf(it, w), yOf(gains[it], h)) }
+                val path = Path().apply {
+                    moveTo(0f, points.first().y)
+                    lineTo(points.first().x, points.first().y)
+                    for (i in 1 until points.size) {
+                        val a = points[i - 1]
+                        val b = points[i]
+                        val mid = (a.x + b.x) / 2
+                        cubicTo(mid, a.y, mid, b.y, b.x, b.y)
+                    }
+                    lineTo(w, points.last().y)
+                }
+                val fill = Path().apply {
+                    addPath(path)
+                    lineTo(w, h / 2)
+                    lineTo(0f, h / 2)
+                    close()
+                }
+                drawPath(fill, accent.copy(alpha = 0.15f))
+                drawPath(path, accent, style = Stroke(width = 2.5f))
+                for ((i, p) in points.withIndex()) {
+                    drawCircle(if (i == dragging) theme.textColor else accent, if (i == dragging) 9f else 7f, p)
+                    drawCircle(theme.componentBackground, 3f, p)
+                }
+            }
+        }
+        Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            for (b in 0 until bands) {
+                Column(Modifier.weight(1f)) {
+                    Text(EqPresets.LABELS[b] + " Hz", color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+                    Text("%+.1f dB".format(gains[b]), color = theme.textColor, style = OneConfigTheme.typography.caption.copy(fontFeatureSettings = "tnum"))
+                }
+            }
+        }
+        Text("Drag a point to adjust. Double-click to reset it.", Modifier.padding(start = 36.dp), color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+    }
+}
+
+@Composable
+internal fun TrackSoundView(track: Track) {
+    TrackSettings.revision
+    val theme = OneConfigTheme.current
+    val list = rememberLazyListState()
+    val o = TrackSettings.of(track)
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
+            item {
+                TrackSettings.revision
+                Row(Modifier.padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Cover(track.art, 56.dp, Glyphs.NOTE)
+                    Column(Modifier.weight(1f)) {
+                        Text("Song Settings", style = OneConfigTheme.typography.titleLarge)
+                        Text("${track.title} · ${track.artist}", color = theme.textColorSecondary)
+                        Text("Overrides global pitch, speed and equalizer for this song.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+                    }
+                    TextButton("Use global settings", { TrackSettings.resetAll(track) }, enabled = TrackSettings.hasOverrides(track))
+                }
+            }
+            item {
+                TrackSettings.revision
+                Card {
+                    val pitch = o?.pitch
+                    OptionRow("Pitch", if (pitch == null) "Global: %+.1f semitones".format(CueConfig.pitch) else "Custom: %+.1f semitones".format(pitch)) {
+                        Switch(pitch != null, { TrackSettings.setPitch(track, if (it) CueConfig.pitch else null) })
+                    }
+                    if (pitch != null) {
+                        OptionRow("Custom pitch", null, divider = true) {
+                            SettlingBar(Effect.PITCH, track)
+                            SliderField(pitch, { TrackSettings.setPitch(track, it) }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT)
+                            TextButton("Reset", { TrackSettings.setPitch(track, 0f) })
+                        }
+                    }
+                    val speed = o?.speed
+                    OptionRow("Speed", if (speed == null) "Global: %.2f×".format(CueConfig.speed) else "Custom: %.2f×".format(speed), divider = true) {
+                        Switch(speed != null, { TrackSettings.setSpeed(track, if (it) CueConfig.speed else null) })
+                    }
+                    if (speed != null) {
+                        OptionRow("Custom speed", null, divider = true) {
+                            SettlingBar(Effect.SPEED, track)
+                            SpeedField(speed, { TrackSettings.setSpeed(track, it) })
+                            TextButton("Reset", { TrackSettings.setSpeed(track, 1f) })
+                        }
+                    }
+                    val eq = o?.eq
+                    OptionRow("Equalizer", if (eq == null) "Global: " + (if (CueConfig.eqEnabled) EqPresets.name(CueConfig.eqGainsRaw) ?: "Custom" else "Off") else "Custom: " + (EqPresets.name(eq) ?: "Custom"), divider = true) {
+                        SettlingBar(Effect.EQ, track)
+                        Switch(eq != null, { TrackSettings.setEq(track, if (it) CueConfig.eqGains.copyOf() else null) })
+                    }
+                    if (eq != null) {
+                        OptionRow("Preset", null, divider = true) { PresetSelect(eq) { TrackSettings.setEq(track, it) } }
+                        Divider()
+                        Box(Modifier.padding(16.dp)) { EqGraph(eq, { TrackSettings.setEq(track, it) }, {}) }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
+        }
+    }
+}
+
+@Composable
+internal fun Heading(text: String, first: Boolean = false) {
+    Text(
+        text,
+        style = OneConfigTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+        modifier = Modifier.padding(top = if (first) 0.dp else SECTION_GAP.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().cardSurface(OneConfigTheme.current.shapes.large), content = content)
+}
+
+@Composable
+internal fun Divider() {
+    val theme = OneConfigTheme.current
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).height(1.dp).background(theme.borderColor.copy(alpha = theme.borderColor.alpha * 0.7f)))
+}
+
+@Composable
+internal fun OptionRow(title: String, description: String?, divider: Boolean = false, onClick: (() -> Unit)? = null, control: @Composable () -> Unit) {
+    val theme = OneConfigTheme.current
+    if (divider) Divider()
+    val base = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+    Row(
+        (if (onClick != null) base.clickable(onClick = onClick) else base).padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            if (description != null) Text(description, color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+        }
+        control()
+    }
+}
+
+private val PITCH_FORMAT: (Float) -> String = { "%+.1f".format(it) }
+
+/** A slider with a number field beside it, as OneConfig's own sliders have, so a value can be typed or stepped. */
+@Composable
+internal fun SliderField(
+    value: Float,
+    onChange: (Float) -> Unit,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+    digits: Int,
+    format: ((Float) -> String)? = null,
+    unit: String? = null,
+    onDone: (() -> Unit)? = null,
+) {
+    val shown = value.coerceIn(range.start, range.endInclusive)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
+        Slider(shown, onChange, Modifier.width(CONTROL_WIDTH.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
+        NumberField(
+            shown, onChange, range = range, step = step, roundToDecimals = false, fractionDigits = digits, format = format, unit = unit,
+            onEditEnd = onDone, fontSize = 13.sp,
+        )
+    }
+}
+
+/** Speed moves in steps of one octave on the slider, so 0.5x to 1x takes as much room as 1x to 2x. */
+@Composable
+internal fun SpeedField(speed: Float, onChange: (Float) -> Unit, onDone: (() -> Unit)? = null) {
+    val shown = speed.coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
+        Slider(
+            log2(shown),
+            { onChange(((2f.pow(it) / SPEED_STEP).roundToInt() * SPEED_STEP).coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)) },
+            Modifier.width(CONTROL_WIDTH.dp),
+            range = log2(CueConfig.SPEED_MIN)..log2(CueConfig.SPEED_MAX),
+            onValueChangeFinished = onDone,
+            sound = null,
+        )
+        NumberField(
+            shown, onChange, range = CueConfig.SPEED_MIN..CueConfig.SPEED_MAX, step = SPEED_STEP, roundToDecimals = false, fractionDigits = 2,
+            unit = "×", onEditEnd = onDone, fontSize = 13.sp,
+        )
+    }
+}
+
+/** The shortest and longest wait, on one range slider with a field for each end. */
+@Composable
+private fun DelayRange(low: Float, high: Float, onChange: (Float, Float) -> Unit, onDone: () -> Unit) {
+    val max = CueConfig.DELAY_MAX
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
+        RangeSlider(low, high, onChange, Modifier.width(CONTROL_WIDTH.dp), range = 0f..max, step = DELAY_STEP, onValueChangeFinished = onDone, sound = null)
+        NumberField(low, { onChange(it, high) }, range = 0f..max, step = DELAY_STEP, roundToDecimals = false, fractionDigits = 0, unit = "s", width = RANGE_FIELD.dp, onEditEnd = onDone, fontSize = 13.sp)
+        NumberField(high, { onChange(low, it) }, range = 0f..max, step = DELAY_STEP, roundToDecimals = false, fractionDigits = 0, unit = "s", width = RANGE_FIELD.dp, onEditEnd = onDone, fontSize = 13.sp)
+    }
+}
+
+private const val FIELD_GAP = 16
+private const val RANGE_FIELD = 84
+private const val DELAY_STEP = 5f
+private const val SPEED_STEP = 0.05f
+
+@Composable
+private fun PresetPicker(onChange: () -> Unit) {
+    presetRevision
+    PresetMenu(CueConfig.poolPreset, Presets.choices, {
+        CueConfig.poolPreset = it
+        CueConfig.save()
+        presetRevision++
+        CuePlayer.refreshGame()
+        onChange()
+    }, Modifier.width(CONTROL_WIDTH.dp), label = Presets::label)
+}
+
+@Composable
+private fun PresetMenu(selected: String, choices: List<String>, onSelect: (String) -> Unit, modifier: Modifier, label: (String) -> String = { it }) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        TextButton(
+            "", { open = !open }, Modifier.fillMaxWidth(), pinSlots = true, contentDescription = label(selected),
+            leading = { Text(label(selected), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailing = { Image(GlyphPainter(Glyphs.CHEVRON_DOWN, OneConfigTheme.current.textColorSecondary), null, Modifier.size(14.dp)) },
+        )
+        DropdownMenu(open, { open = false }, choices.map { option ->
+            MenuAction(label(option), { if (option != selected) onSelect(option) }, checked = option == selected)
+        }, matchAnchorWidth = true, maxHeight = 216.dp)
+    }
+}
+
+internal var presetRevision by mutableIntStateOf(0)
+
+private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MEDIA_BOTH)
+private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
+
+private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUFFLE, UNFOCUSED_MUTE)
+private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUFFLE to "Muffle", UNFOCUSED_MUTE to "Mute")

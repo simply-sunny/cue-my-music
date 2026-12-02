@@ -53,3 +53,7 @@ plan.md
 plan-*.md
 HANDOFF.md
 user-facing-text.md
+
+.fabric/
+logs/
+run/

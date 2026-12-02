@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "compatibilityLevel": "${java}",
+  "minVersion": "0.8",
+  "package": "mix.cuemymusic.mixins",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "client.Mixin_MusicManager_PlayTrack",
+    "client.Mixin_MusicManager_YieldToPlayer",
+    "client.Mixin_SoundEngine_StartAtPosition",
+    "client.Mixin_SoundEngine_FocusGain",
+    "client.Mixin_MusicManager_Pools",
+    "client.Mixin_MusicFrequency_Custom",
+    "client.Mixin_SoundEngine_Reload",
+    "client.Mixin_SoundOptionsScreen_Frequency",
+    "client.Mixin_PolyPlusGeneralOptions",
+    "client.Accessor_Channel",
+    "client.Accessor_WeighedSoundEvents",
+    "client.Accessor_MusicManager"
+  ],
+  "mixins": []
+}

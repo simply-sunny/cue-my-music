@@ -1,0 +1,240 @@
+@file:OptIn(ExperimentalOneConfigUiApi::class)
+
+package mix.cuemymusic.client.gui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.Playlists
+import mix.cuemymusic.client.library.Art
+import mix.cuemymusic.client.library.Pools
+import org.lwjgl.sdl.SDLDialog
+import org.lwjgl.sdl.SDL_DialogFileCallback
+import org.lwjgl.sdl.SDL_DialogFileFilter
+import org.lwjgl.system.MemoryUtil
+import org.polyfrost.compose.render.ImageLoader
+import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.components.ControlStyle
+import org.polyfrost.oneconfig.api.ui.v1.components.DialogTitle
+import org.polyfrost.oneconfig.api.ui.v1.components.ModalDialog
+import org.polyfrost.oneconfig.api.ui.v1.components.Text
+import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.TextField
+import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
+import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import java.nio.file.Files
+import java.nio.file.Path
+
+private const val DESCRIPTION_MAX = 300
+private const val NAME_MAX = 100
+
+@Composable
+internal fun Dialogs() {
+    when (val shown = MusicPage.dialog) {
+        null -> Unit
+        is Dialog.Create -> CreateDialog(shown)
+        is Dialog.Details -> DetailsDialog(shown.playlist)
+        is Dialog.DeletePlaylist -> Confirm(
+            "Delete \"${shown.playlist.name}\"?",
+            "Songs stay in your library.",
+            "Delete",
+        ) {
+            Playlists.delete(shown.playlist)
+            MusicPage.detail = null
+        }
+        Dialog.ResetPools -> ResetPoolsDialog()
+        is Dialog.ResetPool -> Confirm(
+            "Reset \"${shown.pool.title}\"?",
+            "Restores its default songs. Other pools are unaffected.",
+            "Reset",
+        ) { Pools.reset(shown.pool) }
+        Dialog.ResetSettings -> Confirm(
+            "Reset playback settings?",
+            "Restores Pitch, Speed, the Equalizer and the track pool preset to their defaults. Playlists, track pools and Song Settings are unaffected.",
+            "Reset",
+        ) { CueConfig.resetPlayback() }
+        Dialog.DislikeInfo -> ModalDialog(
+            onDismiss = ::close,
+            title = { DialogTitle("Song disliked") },
+            buttons = { TextButton("Got it", ::close, style = ControlStyle.Primary) },
+        ) {
+            Text("Disliked songs never play on their own, even from a track pool. They still play when you pick them or add them to the queue.", color = OneConfigTheme.current.textColorSecondary)
+        }
+    }
+}
+
+private fun close() {
+    MusicPage.dialog = null
+}
+
+@Composable
+private fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit) {
+    ModalDialog(
+        onDismiss = ::close,
+        title = { DialogTitle(title) },
+        buttons = {
+            TextButton("Cancel", ::close)
+            TextButton(action, {
+                onConfirm()
+                close()
+            }, style = ControlStyle.Danger)
+        },
+    ) {
+        Text(text, color = OneConfigTheme.current.textColorSecondary)
+    }
+}
+
+@Composable
+private fun CreateDialog(shown: Dialog.Create) {
+    var name by remember { mutableStateOf("My playlist ${Playlists.all.size + 1}") }
+    ModalDialog(
+        onDismiss = ::close,
+        title = { DialogTitle("New playlist") },
+        buttons = {
+            TextButton("Cancel", ::close)
+            TextButton("Create", {
+                val playlist = Playlists.create(name.trim().ifEmpty { "My playlist" }.take(NAME_MAX))
+                if (shown.adding.isNotEmpty()) Playlists.addAll(playlist, shown.adding)
+                close()
+                MusicPage.go(Detail.Open(Collection.Playlist(playlist)))
+            }, style = ControlStyle.Primary)
+        },
+    ) {
+        TextField(name, { name = it.take(NAME_MAX) }, Modifier.fillMaxWidth(), label = "Name")
+    }
+}
+
+@Composable
+private fun DetailsDialog(playlist: Playlists.Playlist) {
+    var name by remember { mutableStateOf(playlist.name) }
+    var description by remember { mutableStateOf(playlist.description) }
+    var cover by remember { mutableStateOf<ByteArray?>(null) }
+    var removeCover by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val shownArt = when {
+        cover != null -> Art.image("draft/${cover.hashCode()}", cover!!)
+        removeCover -> Art.NONE
+        else -> playlist.cover
+    }
+    ModalDialog(
+        onDismiss = ::close,
+        width = 560.dp,
+        title = { DialogTitle("Edit details") },
+        buttons = {
+            TextButton("Cancel", ::close)
+            TextButton("Save", {
+                Playlists.update(playlist, name.trim().ifEmpty { playlist.name }.take(NAME_MAX), description.trim(), cover, removeCover)
+                close()
+            }, style = ControlStyle.Primary)
+        },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Cover(shownArt, 160.dp, Glyphs.NOTE, Modifier.clip(RoundedCornerShape(12.dp)).clickable {
+                    pickImage { bytes, error ->
+                        problem = error
+                        if (bytes != null) {
+                            cover = bytes
+                            removeCover = false
+                        }
+                    }
+                })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton("Choose photo", {
+                        pickImage { bytes, error ->
+                            problem = error
+                            if (bytes != null) {
+                                cover = bytes
+                                removeCover = false
+                            }
+                        }
+                    })
+                    if (shownArt != Art.NONE && (cover != null || playlist.cover != Art.NONE)) {
+                        TextButton("Remove", {
+                            cover = null
+                            removeCover = true
+                        })
+                    }
+                }
+                problem?.let { Text(it, Modifier.width(200.dp), color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextField(name, { name = it.take(NAME_MAX) }, Modifier.fillMaxWidth(), label = "Name")
+                TextField(description, { description = it.take(DESCRIPTION_MAX) }, Modifier.fillMaxWidth(), label = "Description", placeholder = "Add an optional description", singleLine = false)
+                Text("${description.length}/$DESCRIPTION_MAX", color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.caption)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetPoolsDialog() {
+    val edited = Pools.edited
+    ModalDialog(
+        onDismiss = ::close,
+        title = { DialogTitle("Reset all track pools?") },
+        buttons = {
+            TextButton("Cancel", ::close)
+            TextButton(if (edited.size == 1) "Reset 1 pool" else "Reset ${edited.size} pools", {
+                Pools.resetAll()
+                close()
+            }, style = ControlStyle.Danger)
+        },
+    ) {
+        Text("Restores the default songs in these pools:", color = OneConfigTheme.current.textColorSecondary)
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (pool in edited) {
+                val added = Pools.members(pool).count { it.source == Pools.Source.ADDED || it.source == Pools.Source.MISSING }
+                val removed = pool.baseline.count { b -> Pools.members(pool).none { it.location == b.location } }
+                Text("${pool.title} · $added added, $removed removed")
+            }
+        }
+    }
+}
+
+private var pending: SDL_DialogFileCallback? = null
+
+private fun pickImage(onPicked: (ByteArray?, String?) -> Unit) {
+    if (pending != null) return
+    val callback = SDL_DialogFileCallback.create { _, files, _ ->
+        val path = if (files == 0L) null else MemoryUtil.memGetAddress(files).takeIf { it != 0L }?.let(MemoryUtil::memUTF8)
+        var error: String? = null
+        val bytes = path?.let { p ->
+            runCatching { Files.readAllBytes(Path.of(p)) }.getOrNull()?.takeIf { data ->
+                when {
+                    data.size > Playlists.MAX_COVER_BYTES -> {
+                        error = "Image is over 4 MB."
+                        false
+                    }
+                    runCatching { ImageLoader.fromBytes(data) }.getOrNull() == null -> {
+                        error = "Couldn't read this image. Use a PNG or JPEG."
+                        false
+                    }
+                    else -> true
+                }
+            }
+        }
+        mc.execute {
+            onPicked(bytes, error)
+            pending?.free()
+            pending = null
+        }
+    }
+    pending = callback
+    SDLDialog.SDL_ShowOpenFileDialog(callback, 0L, mc.window.handle(), null as SDL_DialogFileFilter.Buffer?, null as CharSequence?, false)
+}

@@ -1,0 +1,116 @@
+{
+ "versions": [
+  {
+   "id": "alpha",
+   "label": "Alpha"
+  },
+  {
+   "id": "1.7",
+   "label": "1.7 Music Update"
+  },
+  {
+   "id": "1.13",
+   "label": "1.13 Update Aquatic"
+  },
+  {
+   "id": "1.16",
+   "label": "1.16 Nether Update"
+  },
+  {
+   "id": "1.18",
+   "label": "1.18 Caves & Cliffs"
+  },
+  {
+   "id": "1.19",
+   "label": "1.19 The Wild Update"
+  },
+  {
+   "id": "1.20",
+   "label": "1.20 Trails & Tales"
+  },
+  {
+   "id": "1.21",
+   "label": "1.21 Tricky Trials"
+  },
+  {
+   "id": "1.21.6",
+   "label": "1.21.6 Chase the Skies"
+  },
+  {
+   "id": "26.2",
+   "label": "26.2 Chaos Cubed"
+  }
+ ],
+ "tracks": {
+  "music/game/a_familiar_room": "1.20",
+  "music/game/an_ordinary_day": "1.18",
+  "music/game/ancestry": "1.19",
+  "music/game/below_and_above": "1.21.6",
+  "music/game/broken_clocks": "1.21.6",
+  "music/game/bromeliad": "1.20",
+  "music/game/clark": "alpha",
+  "music/game/comforting_memories": "1.18",
+  "music/game/creative/aria_math": "1.7",
+  "music/game/creative/biome_fest": "1.7",
+  "music/game/creative/blind_spots": "1.7",
+  "music/game/creative/dreiton": "1.7",
+  "music/game/creative/haunt_muskie": "1.7",
+  "music/game/creative/taswell": "1.7",
+  "music/game/crescent_dunes": "1.20",
+  "music/game/danny": "alpha",
+  "music/game/deeper": "1.21",
+  "music/game/dry_hands": "alpha",
+  "music/game/ebb": "26.2",
+  "music/game/echo_in_the_wind": "1.20",
+  "music/game/eld_unknown": "1.21",
+  "music/game/end/alpha": "1.7",
+  "music/game/end/boss": "1.7",
+  "music/game/end/the_end": "1.7",
+  "music/game/endless": "1.21",
+  "music/game/featherfall": "1.21",
+  "music/game/fireflies": "1.21.6",
+  "music/game/floating_dream": "1.18",
+  "music/game/haggstrom": "alpha",
+  "music/game/home": "26.2",
+  "music/game/infinite_amethyst": "1.18",
+  "music/game/key": "alpha",
+  "music/game/komorebi": "1.21",
+  "music/game/left_to_bloom": "1.18",
+  "music/game/lilypad": "1.21.6",
+  "music/game/living_mice": "alpha",
+  "music/game/memories": "26.2",
+  "music/game/mice_on_venus": "alpha",
+  "music/game/minecraft": "alpha",
+  "music/game/nether/ballad_of_the_cats": "1.7",
+  "music/game/nether/concrete_halls": "1.7",
+  "music/game/nether/crimson_forest/chrysopoeia": "1.16",
+  "music/game/nether/dead_voxel": "1.7",
+  "music/game/nether/nether_wastes/rubedo": "1.16",
+  "music/game/nether/soulsand_valley/so_below": "1.16",
+  "music/game/nether/warmth": "1.7",
+  "music/game/nightly": "26.2",
+  "music/game/one_more_day": "1.18",
+  "music/game/os_piano": "1.21.6",
+  "music/game/oxygene": "alpha",
+  "music/game/pokopoko": "1.21",
+  "music/game/puzzlebox": "1.21",
+  "music/game/shores": "26.2",
+  "music/game/stand_tall": "1.18",
+  "music/game/subwoofer_lullaby": "alpha",
+  "music/game/swamp/aerie": "1.19",
+  "music/game/swamp/firebugs": "1.19",
+  "music/game/swamp/labyrinthine": "1.19",
+  "music/game/sweden": "alpha",
+  "music/game/watcher": "1.21",
+  "music/game/water/axolotl": "1.13",
+  "music/game/water/dragon_fish": "1.13",
+  "music/game/water/shuniji": "1.13",
+  "music/game/wending": "1.18",
+  "music/game/wet_hands": "alpha",
+  "music/game/yakusoku": "1.21",
+  "music/menu/beginning_2": "1.7",
+  "music/menu/floating_trees": "1.7",
+  "music/menu/moog_city_2": "1.7",
+  "music/menu/mutation": "1.7"
+ }
+}
