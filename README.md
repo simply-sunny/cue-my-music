@@ -2,11 +2,9 @@
 
 <h1 align="center">Cue My Music</h1>
 
-<p align="center">A music player for Minecraft's own soundtrack.</p>
+<p align="center">A music player for Minecraft</p>
 
 ---
-
-This branch is the last 1.x release (1.5.0), a Java mod with its own screen. It is no longer published on Modrinth or CurseForge.
 
 The current version is a rewrite for Minecraft 26.3 on OneConfig. Its install steps, features, settings and commands are in the README on the [`native`](https://github.com/simply-sunny/cue-my-music/tree/native) branch.
 
