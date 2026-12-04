@@ -24,12 +24,12 @@ final class DownloadsList {
     private static final int WHITE = 0xFFFFFFFF, BLACK = 0xFF000000, DIM = 0xFFB3B3B3, FAINT = 0xFF6A6A6A;
     private static final int GREEN = 0xFF1ED760, GREEN_HOVER = 0xFF3BE477, RED = 0xFFFF6B6B, GOLD = 0xFFFFC94A;
     private static final int TRACK_BG = 0xFF4D4D4D, MENU_BG = 0xFF282828, HOVER = 0xFF2A2A2A;
-    /** An open download's songs shown in the list; the rest are counted. */
-    private static final int SHOWN = 8;
     private static final int ROW = 28, ASKING = 44, CANDIDATE = 22;
 
     /** Whether the list is open. */
     static boolean open;
+    /** How far the list is scrolled down. */
+    private static double scroll;
     /** Where the button was drawn this frame, for the list to hang under. */
     private static int buttonX1, buttonY1;
 
@@ -65,7 +65,13 @@ final class DownloadsList {
         if (active > 0) ring(g, cx, y + 3, d, fraction, GREEN, TRACK_BG);
         arrow(g, cx + d / 2, y + 3 + d / 2, WHITE);
         g.text(font, label, cx + d + 6, y + 6, asking > 0 ? GOLD : active == 0 && failed > 0 ? RED : WHITE, false);
-        c.click(x0, y, x1, y + h, () -> open = !open);
+        c.click(x0, y, x1, y + h, () -> {
+            open = !open;
+            if (!open) return;
+            // Opened to answer something: the downloads asking are open, their songs to check on top.
+            scroll = 0;
+            for (Job j : Downloader.jobs()) if (j.count(State.CHECK) + j.count(State.SAME) > 0) j.open = true;
+        });
         buttonX1 = x1;
         buttonY1 = y + h;
     }
@@ -88,20 +94,41 @@ final class DownloadsList {
         for (Job j : jobs.reversed()) {
             rows.add(j);
             if (!j.open || j.single()) continue;
-            List<Item> items = j.items;
-            for (Item i : items.subList(0, Math.min(SHOWN, items.size()))) rows.add(i);
-            if (items.size() > SHOWN) rows.add(tr("cuemymusic_downloads.list.more", items.size() - SHOWN));
+            // What needs the player first, then what's going on, then what's done.
+            j.items.stream().sorted(java.util.Comparator.comparingInt(DownloadsList::rank)).forEach(rows::add);
         }
-        int h = 26 + 6;
-        for (Object r : rows) h += height(r);
+        int full = 26 + 6;
+        for (Object r : rows) full += height(r);
         int bottom = Math.max(y0 + 60, c.bottom() - 6);
-        boolean clipped = y0 + h > bottom;
-        if (clipped) h = bottom - y0;
+        int h = Math.min(full, bottom - y0), max = full - h;
+        scroll = Math.clamp(scroll, 0, max);
         g.fill(x0 + 2, y0 + 3, x1 + 2, y0 + h + 3, 0x66000000);
         g.fill(x0 - 1, y0 - 1, x1 + 1, y0 + h + 1, 0xFF3A3A3A);
         g.fill(x0, y0, x1, y0 + h, MENU_BG);
         // Clicks in the list stay in it; its rows' own clicks go on top.
         c.click(x0, y0, x1, y0 + h, () -> {
+        });
+        c.scroll(x0, y0, x1, y0 + h, v -> scroll = Math.clamp(scroll - v * 24, 0, max));
+        g.enableScissor(x0, y0 + 24, x1, y0 + h);
+        int y = y0 + 26 - (int) scroll;
+        for (Object r : rows) {
+            int rh = height(r);
+            if (y > y0 + h) break;
+            if (y + rh > y0 + 24) {
+                if (r instanceof Job j) jobRow(c, j, x0, y, x1, rh);
+                else itemRow(c, (Item) r, x0, y, x1, rh, true);
+            }
+            y += rh;
+        }
+        g.disableScissor();
+        if (max > 0) {
+            int barH = h - 26, thumbH = Math.max(12, barH * barH / (barH + max));
+            int thumbY = y0 + 25 + (int) Math.round((barH - thumbH) * scroll / max);
+            g.fill(x1 - 4, thumbY, x1 - 2, thumbY + thumbH, 0xFF8A8A8A);
+        }
+        // The heading last, over any row scrolled up under it, so its clicks are its own.
+        g.fill(x0, y0, x1, y0 + 24, MENU_BG);
+        c.click(x0, y0, x1, y0 + 24, () -> {
         });
         g.text(font, tr("cuemymusic_downloads.list.title"), x0 + 10, y0 + 9, WHITE, false);
         boolean any = jobs.stream().anyMatch(Job::active);
@@ -112,21 +139,20 @@ final class DownloadsList {
             Downloader.clearFinished();
             open = false;
         });
-        g.enableScissor(x0, y0 + 24, x1, y0 + h);
-        int y = y0 + 26;
-        for (Object r : rows) {
-            int rh = height(r);
-            if (y > y0 + h) break;
-            if (r instanceof String more) g.text(font, more, x0 + 48, y + 6, DIM, false);
-            else if (r instanceof Job j) jobRow(c, j, x0, y, x1, rh);
-            else itemRow(c, (Item) r, x0, y, x1, rh, true);
-            y += rh;
-        }
-        g.disableScissor();
+    }
+
+    /** Where a song comes in an open download's list. */
+    private static int rank(Item i) {
+        return switch (i.state) {
+            case CHECK, SAME -> 0;
+            case FAILED -> 1;
+            case RUNNING -> 2;
+            case QUEUED -> 3;
+            default -> 4;
+        };
     }
 
     private static int height(Object row) {
-        if (row instanceof String) return 18;
         if (row instanceof Job j) {
             if (!j.single()) return ROW;
             row = j.items.getFirst();

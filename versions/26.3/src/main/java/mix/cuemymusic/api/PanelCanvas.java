@@ -87,6 +87,10 @@ public interface PanelCanvas {
     default void click(int x0, int y0, int x1, int y1, Runnable click) {
     }
 
+    /** The wheel over the box calls {@code onScroll} with how far it turned, up being positive, instead of scrolling the page. */
+    default void scroll(int x0, int y0, int x1, int y1, java.util.function.DoubleConsumer onScroll) {
+    }
+
     int buttonHeight();
 
     /** Where the page ends on screen, for something pinned to its bottom or a popup that mustn't run past it. */

@@ -1077,6 +1077,28 @@ public final class CuePlayer {
         }
     }
 
+    /**
+     * Songs deleted, as downloads: they leave the queue and the list playing, and
+     * one playing now is skipped for the next song, or stops if it was paused.
+     * Call before the pack reloads, which would otherwise play it on.
+     */
+    public void removed(List<Track> tracks) {
+        java.util.Set<Identifier> gone = new java.util.HashSet<>();
+        for (Track t : tracks) gone.add(t.location());
+        order.retain(t -> !gone.contains(t.location()));
+        Track t = current;
+        if (t == null || !gone.contains(t.location())) return;
+        if (ours != null && !paused) {
+            cutToNext();
+            if (current == null || !gone.contains(current.location())) return;
+        }
+        stopForVanilla();
+        synchronized (this) {
+            current = null;
+            position = 0;
+        }
+    }
+
     /** Songs whose files are gone (a download deleted) leave the queue and the list, so they aren't tried in turn. */
     private void dropMissing() {
         java.util.Set<Identifier> there = new java.util.HashSet<>();

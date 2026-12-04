@@ -212,6 +212,9 @@ public final class CueScreen extends Screen {
     private boolean ascending = true;
     private double scroll;
     private int scrollMax;
+    /** The centre panel's scrollbar this frame: its thumb's height (0 with none), and while it's held, where on the thumb. */
+    private int barThumbH;
+    private double barGrab = -1;
     // The Lyrics page: the page it was opened from, which its button goes back to, and when you last scrolled it.
     private View lyricsFrom = View.PLAYLIST;
     private String lyricsFromKey;
@@ -303,6 +306,12 @@ public final class CueScreen extends Screen {
     private EditBox focusedField;
     private List<FieldHit> fieldHits = new ArrayList<>();
     private List<FieldHit> nextFieldHits = new ArrayList<>();
+    /** Where the wheel scrolls something of its own, such as a popup, rather than the page under it. */
+    private record Wheel(int x0, int y0, int x1, int y1, DoubleConsumer onScroll) {
+    }
+
+    private List<Wheel> wheels = new ArrayList<>();
+    private List<Wheel> nextWheels = new ArrayList<>();
     private float partialTick;
     // Selected songs in the page's track list, by sound file id, and the rows a shift-selection runs between.
     private final java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<>();
@@ -542,8 +551,10 @@ public final class CueScreen extends Screen {
         nextRowHits = new ArrayList<>();
         nextLibraryMenus = new ArrayList<>();
         nextFieldHits = new ArrayList<>();
+        nextWheels = new ArrayList<>();
         nextMixLaneScroll = null;
         nextMixLaneScrollNext = null;
+        barThumbH = 0;
         this.partialTick = partialTick;
         if (auditSteps != null) auditFrame();
         auditSection = "top";
@@ -556,6 +567,7 @@ public final class CueScreen extends Screen {
             drags = nextDrags;
             rowHits = nextRowHits;
             fieldHits = nextFieldHits;
+            wheels = nextWheels;
         mixLaneScroll = nextMixLaneScroll;
         mixLaneScrollNext = nextMixLaneScrollNext;
             return;
@@ -627,6 +639,7 @@ public final class CueScreen extends Screen {
         rowHits = nextRowHits;
         libraryMenus = nextLibraryMenus;
         fieldHits = nextFieldHits;
+        wheels = nextWheels;
         mixLaneScroll = nextMixLaneScroll;
         mixLaneScrollNext = nextMixLaneScrollNext;
     }
@@ -1670,6 +1683,37 @@ public final class CueScreen extends Screen {
         clipToCenter(hitsFrom, dragsFrom, fieldsFrom);
         scrollMax = Math.max(0, contentBottom + (int) scroll - y1 + 8);
         scroll = Math.clamp(scroll, 0, scrollMax);
+        drawCenterBar(g, mx, my);
+    }
+
+    /** A scrollbar along the centre panel's right edge, to drag through a long page rather than wheel through it. */
+    private void drawCenterBar(GuiGraphicsExtractor g, int mx, int my) {
+        barThumbH = 0;
+        if (scrollMax <= 0 || view == View.LYRICS) return;
+        int barH = centerY1 - centerY0;
+        barThumbH = Math.max(16, barH * barH / (barH + scrollMax));
+        int thumbY = centerY0 + (int) Math.round((barH - barThumbH) * scroll / scrollMax);
+        boolean hot = barGrab >= 0 || onCenterBar(mx, my);
+        g.fill(centerX1 - 6, thumbY, centerX1 - 3, thumbY + barThumbH, hot ? DIM : 0xFF5A5A5A);
+    }
+
+    private boolean onCenterBar(double x, double y) {
+        return barThumbH > 0 && x >= centerX1 - 9 && x < centerX1 - 2 && y >= centerY0 && y < centerY1;
+    }
+
+    /** Pressing the scrollbar holds the thumb where it was pressed, or past it, jumps there and holds its middle. */
+    private boolean centerBarPressed(double x, double y) {
+        if (!onCenterBar(x, y)) return false;
+        int barH = centerY1 - centerY0;
+        double thumbY = centerY0 + (barH - barThumbH) * scroll / scrollMax;
+        barGrab = y >= thumbY && y < thumbY + barThumbH ? y - thumbY : barThumbH / 2.0;
+        centerBarDragged(y);
+        return true;
+    }
+
+    private void centerBarDragged(double y) {
+        int travel = centerY1 - centerY0 - barThumbH;
+        if (travel > 0) scroll = Math.clamp((y - barGrab - centerY0) / travel * scrollMax, 0, scrollMax);
     }
 
     /**
@@ -1913,7 +1957,8 @@ public final class CueScreen extends Screen {
 
         // Column headings; title, album and time sort.
         boolean showAlbum = x1 - x0 > 260;
-        int colTitle = x0 + 26;
+        // Wide enough for the longest number, so 100 and on don't run under the covers.
+        int colTitle = x0 + Math.max(26, 14 + font.width(Integer.toString(tracks.size())));
         int colAlbum = x0 + (x1 - x0) * 55 / 100;
         int colTime = x1 - 10;
         g.text(font, "#", x0 + 10, y, DIM, false);
@@ -5653,6 +5698,12 @@ public final class CueScreen extends Screen {
         }
 
         @Override
+        public void scroll(int x0, int y0, int x1, int y1, DoubleConsumer onScroll) {
+            int top = Math.max(y0, centerY0), bottom = Math.min(y1, centerY1);
+            if (bottom > top) nextWheels.add(new Wheel(x0, top, x1, bottom, onScroll));
+        }
+
+        @Override
         public void header(Art art, String kind, String title, String summary, int color) {
             y = drawHeader(g, x0, y, x1, art, kind, title, summary, color) + 8;
         }
@@ -5999,6 +6050,7 @@ public final class CueScreen extends Screen {
         }
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             double x = event.x(), y = event.y();
+            if (centerBarPressed(x, y)) return true;
             if (queueClicked(x, y, doubleClick)) return true;
             if (nextFromClicked(x, y)) return true;
             if (rowClicked(event)) return true;
@@ -6042,6 +6094,10 @@ public final class CueScreen extends Screen {
     }
 
     private boolean dragged(MouseButtonEvent event, double dx, double dy) {
+        if (barGrab >= 0) {
+            centerBarDragged(event.y());
+            return true;
+        }
         if (dividerDrag != 0) {
             dragDivider(event.x());
             return true;
@@ -6082,6 +6138,10 @@ public final class CueScreen extends Screen {
 
     private boolean released(MouseButtonEvent event) {
         holdEnd(-1);
+        if (barGrab >= 0) {
+            barGrab = -1;
+            return true;
+        }
         if (dividerDrag != 0) {
             dividerDrag = 0;
             cfg.save();
@@ -6142,6 +6202,13 @@ public final class CueScreen extends Screen {
     private boolean scrolled(double x, double y, double horizontal, double vertical) {
         if (tourStep >= 0) return true;
         if (menu != null && menuScrolled(x, y, vertical)) return true;
+        for (int i = wheels.size() - 1; i >= 0; i--) {
+            Wheel w = wheels.get(i);
+            if (x >= w.x0() && x < w.x1() && y >= w.y0() && y < w.y1()) {
+                w.onScroll().accept(vertical);
+                return true;
+            }
+        }
         if (queueFit > 0 && x >= queueX0 && x < queueX1 && y >= queueTop && y < queueTop + queueFit * QROW) {
             queueScroll -= vertical;
             return true;

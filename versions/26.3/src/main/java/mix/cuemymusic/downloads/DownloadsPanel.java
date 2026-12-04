@@ -1875,20 +1875,27 @@ public final class DownloadsPanel implements CuePanel {
         for (Track t : tracks) sounds.add(t.location().toString());
         int removed = 0;
         String last = null;
+        List<Track> gone = new ArrayList<>();
         for (DownloadPack.Song s : DownloadPack.songs()) {
             if (!sounds.contains(s.sound())) continue;
             try {
                 DownloadPack.remove(s);
                 removed++;
                 last = s.title();
+                for (Track t : tracks) if (t.location().toString().equals(s.sound())) gone.add(t);
             } catch (Exception e) {
                 DownloadsClient.LOG.warn("Couldn't remove {}", s.file(), e);
                 Downloader.report(Component.translatable("cuemymusic_downloads.failed", String.valueOf(e.getMessage())), true);
-                if (removed > 0) DownloadPack.apply();
+                if (removed > 0) {
+                    mix.cuemymusic.CuePlayer.INSTANCE.removed(gone);
+                    DownloadPack.apply();
+                }
                 return;
             }
         }
         if (removed == 0) return;
+        // The reload plays the song on through, so the player lets go of it first.
+        mix.cuemymusic.CuePlayer.INSTANCE.removed(gone);
         Downloader.report(removed == 1 ? Component.translatable("cuemymusic_downloads.removed", last)
                 : Component.translatable("cuemymusic_downloads.removed_many", removed), false);
         DownloadPack.apply();
