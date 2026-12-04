@@ -29,6 +29,8 @@ public final class Catalog {
     public static final Album TRICKY_TRIALS = new Album("Tricky Trials", "block/chiseled_copper");
     public static final Album CHASE_THE_SKIES = new Album("Chase the Skies", "block/blue_ice");
     public static final Album CHAOS_CUBED = new Album("Chaos Cubed", "block/chiseled_sulfur");
+    /** The game's music discs, each with its own disc as its cover. */
+    public static final String MUSIC_DISCS = "Music Discs";
     /** For tracks added by resource packs. */
     public static final Album UNKNOWN_ALBUM = new Album("Minecraft", "block/note_block");
 
@@ -38,10 +40,14 @@ public final class Catalog {
     public static final String KUMI_TANIOKA = "Kumi Tanioka";
     public static final String AMOS_RODDY = "Amos Roddy";
     public static final String FINGERSPIT = "fingerspit";
+    // Only on music discs.
+    public static final String SAMUEL_ABERG = "Samuel Åberg";
+    public static final String HYPER_POTIONS = "Hyper Potions";
     public static final String UNKNOWN_ARTIST = "Unknown artist";
 
     /** Sidebar order. */
-    public static final List<String> ARTISTS = List.of(C418, LENA_RAINE, AARON_CHEROF, KUMI_TANIOKA, AMOS_RODDY, FINGERSPIT);
+    public static final List<String> ARTISTS = List.of(C418, LENA_RAINE, AARON_CHEROF, KUMI_TANIOKA, AMOS_RODDY, FINGERSPIT,
+            SAMUEL_ABERG, HYPER_POTIONS);
 
     /** Each artist's picture: the art of an album they're known for. */
     public static final Map<String, Album> ARTIST_ART = Map.of(
@@ -51,6 +57,8 @@ public final class Catalog {
             KUMI_TANIOKA, CAVES_AND_CLIFFS,
             AMOS_RODDY, CHASE_THE_SKIES,
             FINGERSPIT, CHAOS_CUBED,
+            SAMUEL_ABERG, new Album(MUSIC_DISCS, "item/music_disc_5"),
+            HYPER_POTIONS, new Album(MUSIC_DISCS, "item/music_disc_lava_chicken"),
             UNKNOWN_ARTIST, UNKNOWN_ALBUM);
 
     public static final Map<String, Entry> TRACKS = new LinkedHashMap<>();
@@ -142,6 +150,15 @@ public final class Catalog {
 
     private static void add(String path, String title, String artist, Album album, double seconds) {
         TRACKS.put(path, new Entry(title, artist, album, seconds));
+    }
+
+    /**
+     * A music disc's artist and title from the game's name for it, "C418 - cat"; the whole name as the
+     * title, by no one known, when it isn't written that way.
+     */
+    public static String[] disc(String name) {
+        int dash = name.indexOf(" - ");
+        return dash < 0 ? new String[] {UNKNOWN_ARTIST, name} : new String[] {name.substring(0, dash), name.substring(dash + 3)};
     }
 
     /** Readable title for a track that isn't in the catalog: {@code music/game/my_song} → "My Song". */

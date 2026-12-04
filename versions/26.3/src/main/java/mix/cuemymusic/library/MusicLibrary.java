@@ -73,16 +73,21 @@ public final class MusicLibrary {
         Set<Identifier> files = new HashSet<>();
         SOUNDS.clear();
         Map<Identifier, Set<Identifier>> direct = new HashMap<>(), refs = new HashMap<>();
+        // Music discs' songs, with the disc each is on ("cat"). They're in no track pool: the game
+        // plays them only from a jukebox, so they're there to play, and to put in a pool by hand.
+        Map<Identifier, String> discs = new HashMap<>();
         for (Identifier event : sounds.getAvailableSounds()) {
-            if (!event.getPath().startsWith("music.")) continue;
+            boolean disc = event.getPath().startsWith("music_disc.");
+            if (!event.getPath().startsWith("music.") && !disc) continue;
             WeighedSoundEvents weighed = sounds.getSoundEvent(event);
             if (weighed == null) continue;
             for (Weighted<Sound> entry : ((WeighedSoundEventsAccessor) weighed).cuemymusic$list()) {
                 if (entry instanceof Sound sound && sound.getType() == Sound.Type.FILE) {
                     files.add(sound.getLocation());
                     SOUNDS.putIfAbsent(sound.getLocation(), sound);
-                    direct.computeIfAbsent(event, e -> new LinkedHashSet<>()).add(sound.getLocation());
-                } else {
+                    if (disc) discs.putIfAbsent(sound.getLocation(), event.getPath().substring("music_disc.".length()));
+                    else direct.computeIfAbsent(event, e -> new LinkedHashSet<>()).add(sound.getLocation());
+                } else if (!disc) {
                     Identifier ref = referencedEvent(entry);
                     if (ref != null) refs.computeIfAbsent(event, e -> new LinkedHashSet<>()).add(ref);
                 }
@@ -112,6 +117,18 @@ public final class MusicLibrary {
             TRACKS.put(id, new Track(id, c.title(), c.artist(), c.album().name(), Art.block(c.album().texture()), null,
                     c.seconds()));
             sources.remove(id);
+        }
+        // Then the discs, named as the game names them: "C418 - cat".
+        for (Identifier id : discs.keySet().stream().sorted(Comparator.comparing(Identifier::toString)).toList()) {
+            Resource r = sources.get(id);
+            if (r == null || !VANILLA.equals(r.sourcePackId())) continue;
+            String name = discs.get(id), key = "jukebox_song." + id.getNamespace() + "." + name;
+            String[] credit = Catalog.disc(net.minecraft.locale.Language.getInstance().getOrDefault(key, Catalog.titleFromPath(name)));
+            Track t = new Track(id, credit[1], credit[0], Catalog.MUSIC_DISCS, Art.block("item/music_disc_" + name), null,
+                    MEASURED.getOrDefault(id, Double.NaN));
+            TRACKS.put(id, t);
+            sources.remove(id);
+            if (Double.isNaN(t.seconds())) measure(t);
         }
 
         // Everything else: unknown game files, then pack files grouped by pack.
@@ -198,31 +215,38 @@ public final class MusicLibrary {
     public static synchronized List<Track> gameMusic() {
         List<Track> songs = all();
         List<mix.cuemymusic.api.CuePanel> panels = mix.cuemymusic.api.CuePanels.all();
-        if (gameMusic == null || gameMusicPanels != panels) {
+        boolean packsInAddOns = mix.cuemymusic.CueConfig.INSTANCE.packMusicInAddOns;
+        if (gameMusic == null || gameMusicPanels != panels || gameMusicPacksInAddOns != packsInAddOns) {
             gameMusic = songs.stream().filter(MusicLibrary::isGameMusic).toList();
+            gameMusicPacksInAddOns = packsInAddOns;
             gameMusicPanels = panels;
         }
         return gameMusic;
     }
 
     private static List<mix.cuemymusic.api.CuePanel> gameMusicPanels;
+    private static boolean gameMusicPacksInAddOns;
 
     /** Songs from add-ons, such as downloads. Add-ons plays these. */
     public static synchronized List<Track> addOnMusic() {
         return all().stream().filter(MusicLibrary::isAddOnMusic).toList();
     }
 
-    /** True for a song of an add-on: one in a pack that an add-on's page stands in for. */
+    /**
+     * True for a song of an add-on: one in a pack that an add-on's page stands in for, or
+     * any resource pack's song with Resource pack music set to Add-ons.
+     */
     public static boolean isAddOnMusic(Track t) {
         String pack = t.packId();
         if (pack == null) return false;
+        if (mix.cuemymusic.CueConfig.INSTANCE.packMusicInAddOns) return true;
         for (mix.cuemymusic.api.CuePanel p : mix.cuemymusic.api.CuePanels.all()) {
             if (pack.equals(p.packId())) return true;
         }
         return false;
     }
 
-    /** True for the game's music, from the game or a resource pack; false for an add-on's songs. */
+    /** True for the game's music, from the game or (unless they're set to play in Add-ons) a resource pack. */
     public static boolean isGameMusic(Track t) {
         return !isAddOnMusic(t);
     }

@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "mix.cuemymusic.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"ChatMixin","ChatScreenMixin",
+		"ControlsAccessors$Entry","ControlsAccessors$List","ControlsAccessors$Screen",
+		"FileSoundContainerAccessor",
+		"GameGuiMixin",
+		"GameMenuScreenMixin",
+		"GameRendererMixin",
+		"MinecraftMixin",
+		"MusicManagerAccessor",
+		"MusicManagerMixin",
+		
+		"ScreenMixin",
+		"SoundEngineMixin",
+		"SoundManagerAccessor","SoundManagerMixin",
+		"SoundPoolAccessor",
+		"TitleScreenMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

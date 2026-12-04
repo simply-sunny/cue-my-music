@@ -44,7 +44,7 @@ public final class Automix {
     }
 
     /** Named transitions, as in the editor's preset row. CUSTOM is one whose parts were set by hand. */
-    public enum Preset { AUTO, FADE, RISE, BLEND, DROP, ECHO, CUT, CUSTOM }
+    public enum Preset { AUTO, FADE, RISE, BLEND, DROP, ECHO, CUT, SCRATCH, CUSTOM }
 
     /** How the two songs' volumes cross. */
     public enum Volume {
@@ -86,7 +86,17 @@ public final class Automix {
         }
     }
 
-    public enum Effect { NONE, ECHO_OUT }
+    /**
+     * ECHO_OUT cuts this song early and lets an echo of it ring down. SCRATCH_OUT scratches this song's
+     * beat back and forth through the second quarter, then cuts it; the next song comes in over the
+     * second half.
+     */
+    public enum Effect { NONE, ECHO_OUT, SCRATCH_OUT }
+
+    /** Where a scratch out runs, as parts of the transition. */
+    public static final double SCRATCH_FROM = 0.25, SCRATCH_TO = 0.5;
+    /** How much of the record each stroke covers, in seconds: the start of the beat, its hit. */
+    static final double SCRATCH_REACH = 0.18;
 
     /** LOOP_OUT repeats the first song's bar at the start of the transition until it's gone, in place of its outro. */
     public enum Loop { NONE, LOOP_OUT }
@@ -134,6 +144,7 @@ public final class Automix {
             case DROP -> new Shape(Volume.DROP, Eq.START_BASS_SWAP, Filter.NONE, Effect.NONE);
             case ECHO -> new Shape(Volume.SMOOTH, Eq.NONE, Filter.NONE, Effect.ECHO_OUT);
             case CUT -> new Shape(Volume.CUT, Eq.NONE, Filter.NONE, Effect.NONE);
+            case SCRATCH -> new Shape(Volume.DROP, Eq.NONE, Filter.NONE, Effect.SCRATCH_OUT);
             default -> new Shape(Volume.SMOOTH, Eq.NONE, Filter.NONE, Effect.NONE);
         };
     }
@@ -303,9 +314,11 @@ public final class Automix {
      * The automatic preset for two songs, as a DJ would pick: Blend when their
      * beats stay together through a long overlap (beatmatched, or close enough
      * as they are) and the keys go together, Rise when the beats meet but the
-     * keys clash (the filter hides the clash), Fade for a small tempo gap, and
-     * Echo for a big one, so the first song trails off before the new tempo
-     * comes in. Fade when a tempo isn't known, as in ambient music.
+     * keys clash (the filter hides the clash). When the beats don't meet:
+     * Fade if the keys go together, its bass swapped halfway so the two kicks
+     * never play at once; if they clash, Rise for a small tempo gap and Echo
+     * for a big one, so the first song trails off instead of playing out of
+     * key over the second. Fade when a tempo isn't known, as in ambient music.
      */
     public static Preset autoPreset(Profile a, Profile b) {
         return autoPreset(a, b, true);
@@ -316,8 +329,26 @@ public final class Automix {
         double gap = tempoGap(a.bpm(), b.bpm());
         double left = beatmatch && stretch(a, b) != 1 ? 0 : gap;
         // Over a blend's 32 beats, beats this far apart drift by this many beats.
-        if (left * 32 <= DRIFT_BEATS) return keysMix(a.key(), b.key()) ? Preset.BLEND : Preset.RISE;
-        return gap <= 0.15 ? Preset.FADE : Preset.ECHO;
+        boolean keys = keysMix(a.key(), b.key());
+        if (left * 32 <= DRIFT_BEATS) return keys ? Preset.BLEND : Preset.RISE;
+        if (keys) return Preset.FADE;
+        return gap <= 0.15 ? Preset.RISE : Preset.ECHO;
+    }
+
+    /**
+     * How well song {@code a} goes into {@code b}, for shuffle to lean on: up to 2 for tempos (2 when the beats
+     * meet, beatmatched or as they are, less the further apart they are), and 1 more when the keys go together.
+     * 0 if either isn't known, so shuffle picks those as it would anyway.
+     */
+    public static double fit(Profile a, Profile b) {
+        if (a == null || b == null) return 0;
+        double f = 0;
+        if (a.bpm() > 0 && b.bpm() > 0) {
+            double gap = stretch(a, b) != 1 ? 0 : tempoGap(a.bpm(), b.bpm());
+            f += gap * 32 <= DRIFT_BEATS ? 2 : Math.max(0, 1 - gap / 0.3);
+        }
+        if (a.key() != null && !a.key().isEmpty() && b.key() != null && !b.key().isEmpty() && keysMix(a.key(), b.key())) f += 1;
+        return f;
     }
 
     /**
@@ -365,11 +396,12 @@ public final class Automix {
     /**
      * The automatic length for a transition, in beats of the first song: a
      * Blend 8 bars (8 to 24 seconds), an Echo 2 bars (3 to 8), a Drop 16 bars
-     * (15 to 40), a Cut a second, and anything else 4 bars (4 to 12). With no
+     * (15 to 40), a Cut a second, and anything else, Scratch too, 4 bars (4 to 12). With no
      * tempo, a fixed length.
      */
     public static double autoSeconds(Profile a, Shape shape, Preset preset) {
         if (shape.volume() == Volume.CUT) return CUT_SECONDS;
+        if (preset == Preset.SCRATCH) return a.beat() > 0 ? wholeBars(a, Math.clamp(AUTO_BEATS * a.beat(), 6, 12)) : AUTO_SECONDS;
         if (shape.volume() == Volume.DROP) return dropSeconds(a);
         double beat = a.beat();
         if (preset == Preset.BLEND) return beat > 0 ? wholeBars(a, Math.clamp(32 * beat, 8, 24)) : 12;
@@ -476,6 +508,8 @@ public final class Automix {
     public static Plan plan(Profile a, Profile b, Transition t) {
         Preset preset = t.preset() == Preset.AUTO ? autoPreset(a, b, t.beatmatch()) : t.preset();
         Shape shape = preset == Preset.CUSTOM && t.shape() != null ? t.shape() : shape(preset);
+        // Auto's fade between two songs with beats swaps their bass halfway, so their kicks never play at once.
+        if (t.preset() == Preset.AUTO && preset == Preset.FADE && a.bpm() > 0 && b.bpm() > 0) shape = shape.withEq(Eq.CENTER_BASS_SWAP);
         double stretch = t.beatmatch() && shape.volume() != Volume.CUT ? stretch(a, b) : 1;
         double seconds = t.seconds() >= 0 ? t.seconds() : autoSeconds(a, shape, preset);
         long most = Math.min(a.end() - a.start(), b.end() - b.start()) / 4;
@@ -539,11 +573,15 @@ public final class Automix {
             default -> fadeOut(t);
         };
         // An echo-out cuts the song itself early; the echo carries on.
-        return s.effect() == Effect.ECHO_OUT ? v * (1 - span(t, 0.15, 0.25)) : v;
+        if (s.effect() == Effect.ECHO_OUT) return v * (1 - span(t, 0.15, 0.25));
+        // A scratch out is cut as the scratch ends.
+        if (s.effect() == Effect.SCRATCH_OUT) return v * (1 - span(t, SCRATCH_TO, SCRATCH_TO + 0.01));
+        return v;
     }
 
-    /** The incoming song's volume. */
+    /** The incoming song's volume. After a scratch out, its curve runs over the second half, once the scratch is over. */
     public static double volumeIn(Shape s, double t) {
+        if (s.effect() == Effect.SCRATCH_OUT) t = span(t, SCRATCH_TO, 1);
         return switch (s.volume()) {
             case LINEAR -> Math.clamp(t, 0, 1);
             case OVERLAP -> fadeIn(span(t, 0, 0.5));
@@ -981,6 +1019,9 @@ public final class Automix {
         private final float[] loop;
         private final int loopFrames;
         private final int seam;
+        // A scratch out: the beat it scratches, kept as it plays just before, and its length.
+        private final float[] scratch;
+        private final int beatFrames;
 
         public Blend(Plan plan, int channels, float rate, double gainA, double gainB, double bpmA) {
             this(plan, channels, rate, gainA, gainB, bpmA, 0);
@@ -1010,6 +1051,15 @@ public final class Automix {
                 this.loopFrames = 0;
                 seam = 0;
                 loop = null;
+            }
+            if (shape.effect() == Effect.SCRATCH_OUT) {
+                // A beat, or half a second with no tempo; never more than the run up to the scratch.
+                long n = Math.round((bpmA > 0 ? 60 / bpmA : 0.5) * rate);
+                beatFrames = (int) Math.max(2, Math.min(n, (long) (plan.fadeFrames() * SCRATCH_FROM)));
+                scratch = new float[beatFrames * channels];
+            } else {
+                beatFrames = 0;
+                scratch = null;
             }
         }
 
@@ -1056,6 +1106,7 @@ public final class Automix {
                     int i = f * channels + c;
                     float xa = a != null && i < a.length ? a[i] : 0, xb = b != null && i < b.length ? b[i] : 0;
                     if (loop != null) xa = looped(at, c, xa);
+                    if (scratch != null) xa = scratched(at, c, xa);
                     float ya = xa, yb = xb;
                     if (split) {
                         float lowA = bassA[c].low(xa), lowB = bassB[c].low(xb);
@@ -1093,6 +1144,48 @@ public final class Automix {
             if (q >= seam) return loop[q * channels + c];
             double w = (q + 0.5) / seam;
             return (float) (loop[q * channels + c] * Math.sin(w * Math.PI / 2) + loop[(loopFrames + q) * channels + c] * Math.cos(w * Math.PI / 2));
+        }
+
+        /**
+         * The first song's sample in a scratch out. The beat just before the scratch is kept as it
+         * plays; then the hand scratches its start, as a DJ's baby scratch: two strokes a beat, each a
+         * fast push over the start of that beat and a pull back, the record still for a moment at each
+         * turn. The second half is chirps: the crossfader closes for each pull back, so only the
+         * pushes are heard.
+         */
+        private float scratched(long at, int c, float live) {
+            long from = Math.round(plan.fadeFrames() * SCRATCH_FROM), to = Math.round(plan.fadeFrames() * SCRATCH_TO);
+            if (at < from - beatFrames) return live;
+            if (at < from) {
+                scratch[(int) (at - (from - beatFrames)) * channels + c] = live;
+                return live;
+            }
+            // The record's stopped once the scratch is over; the song is cut there anyway.
+            if (at >= to) return 0;
+            long local = at - from;
+            double stroke = beatFrames / 2.0;
+            long n = (long) (local / stroke);
+            double phase = (local - n * stroke) / stroke;
+            double reach = Math.min(rate * SCRATCH_REACH, beatFrames - 2);
+            // Still, push, still, pull, still: the hand moves over most of each half, eased at the turns.
+            boolean push = phase < 0.5;
+            double u = push ? span(phase, 0.06, 0.44) : span(phase, 0.56, 0.94);
+            double moved = (1 - Math.cos(Math.PI * u)) / 2;
+            double pos = reach * (push ? moved : 1 - moved);
+            boolean moving = u > 0 && u < 1;
+            // Frames of record a frame: about three times its speed at the fastest.
+            double speed = moving ? reach * Math.PI / 2 * Math.sin(Math.PI * u) / (0.38 * stroke) : 0;
+            int i = Math.min((int) pos, beatFrames - 2);
+            double w = pos - i;
+            double x = scratch[i * channels + c] * (1 - w) + scratch[(i + 1) * channels + c] * w;
+            // A record barely moving makes next to no sound, so the turns are silent.
+            double level = Math.min(1, speed / 0.4);
+            // Chirps: the crossfader is closed for the pull back. The record is still as it closes, so it doesn't click.
+            boolean chirps = n >= (long) ((to - from) / stroke) / 2;
+            if (chirps && !push) level = 0;
+            // The hand comes down on the record over a few milliseconds, so the song doesn't click off.
+            double land = span(local, 0, rate * 0.005);
+            return (float) (x * level * land + live * (1 - land));
         }
     }
 

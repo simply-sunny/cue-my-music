@@ -11,9 +11,11 @@
 		"MusicManagerMixin",
 		"PauseScreenMixin",
 		"SoundEngineAccessor",
+		"SkyBlockSoundMixin",
 		"SoundEngineMixin",
 		"SoundManagerAccessor",
 		"SoundManagerMixin",
+		"SubtitleOverlayMixin",
 		"WeighedSoundEventsAccessor"
 	],
 	"injectors": {

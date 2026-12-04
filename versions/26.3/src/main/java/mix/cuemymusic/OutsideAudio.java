@@ -35,6 +35,9 @@ final class OutsideAudio {
     private static boolean failed;
     private static long owner = -1;
     private static float volume = -1;
+    /** The device music plays on, "" for the system's default, and the one the player was last told. */
+    private static String device = "";
+    private static String sentDevice;
 
     private OutsideAudio() {
     }
@@ -43,6 +46,7 @@ final class OutsideAudio {
     static synchronized boolean begin(long id, int rate, int channels) {
         if (!running()) return false;
         owner = id;
+        device(device);
         send(o -> {
             o.write(OutsidePlayer.FLUSH);
             o.write(OutsidePlayer.FORMAT);
@@ -81,6 +85,17 @@ final class OutsideAudio {
         send(o -> {
             o.write(OutsidePlayer.VOLUME);
             o.writeFloat(v);
+        });
+    }
+
+    /** Plays on {@code name} from now on, as the game names it without its prefix; "" for the system's default. */
+    static synchronized void device(String name) {
+        device = name;
+        if (process == null || name.equals(sentDevice)) return;
+        sentDevice = name;
+        send(o -> {
+            o.write(OutsidePlayer.DEVICE);
+            o.writeUTF(name);
         });
     }
 
@@ -130,6 +145,7 @@ final class OutsideAudio {
                     .start();
             out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
             volume = -1;
+            sentDevice = null;
             LOG.info("Started the outside player, pid {}", process.pid());
             return true;
         } catch (IOException | RuntimeException e) {

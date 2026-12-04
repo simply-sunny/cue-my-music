@@ -1,0 +1,13 @@
+{
+	"required": false,
+	"minVersion": "0.8",
+	"package": "mix.cuemymusic.mixin.evergreen",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"LyricsServiceMixin",
+		"MediaBackendMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

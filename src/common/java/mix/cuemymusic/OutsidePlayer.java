@@ -9,6 +9,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.Mixer;
 import javax.sound.sampled.SourceDataLine;
 
 /**
@@ -22,6 +23,7 @@ import javax.sound.sampled.SourceDataLine;
  * <li>{@code 'D'} length (int), bytes: 16-bit little-endian PCM.
  * <li>{@code 'X'}: drop everything not yet played.
  * <li>{@code 'V'} volume (float): applied to audio as it's played.
+ * <li>{@code 'O'} device (UTF): the output to play on, as the game names it without its prefix; empty for the system's default.
  * </ul>
  * It exits when stdin closes, which happens however the game exits.
  */
@@ -30,6 +32,7 @@ public final class OutsidePlayer {
     public static final int DATA = 'D';
     public static final int FLUSH = 'X';
     public static final int VOLUME = 'V';
+    public static final int DEVICE = 'O';
 
     private record Chunk(long generation, AudioFormat format, byte[] data) {
     }
@@ -39,6 +42,9 @@ public final class OutsidePlayer {
     private static volatile long generation;
     private static volatile float volume = 1;
     private static volatile SourceDataLine line;
+    private static volatile String device = "";
+    /** Set when the device changes, so the line opens again on the new one. */
+    private static volatile boolean reopen;
 
     private OutsidePlayer() {
     }
@@ -67,6 +73,13 @@ public final class OutsidePlayer {
                         if (l != null) l.flush();
                     }
                     case VOLUME -> volume = in.readFloat();
+                    case DEVICE -> {
+                        String d = in.readUTF();
+                        if (!d.equals(device)) {
+                            device = d;
+                            reopen = true;
+                        }
+                    }
                     default -> throw new IOException("unknown command " + op);
                 }
             }
@@ -82,19 +95,17 @@ public final class OutsidePlayer {
             while (true) {
                 Chunk c = QUEUE.take();
                 if (c.generation() != generation) continue;
-                if (open == null || !c.format().matches(open)) {
-                    if (line != null) line.close();
-                    SourceDataLine l = AudioSystem.getSourceDataLine(c.format());
-                    // A tenth of a second: short enough that a flush or a volume change is heard at once.
-                    l.open(c.format(), (int) (c.format().getFrameRate() / 10) * c.format().getFrameSize());
-                    l.start();
-                    line = l;
-                    open = c.format();
-                }
                 byte[] data = c.data();
                 scale(data, volume);
-                int step = open.getFrameSize() * 512;
+                int step = c.format().getFrameSize() * 512;
                 for (int i = 0; i < data.length && c.generation() == generation; i += step) {
+                    // A new device takes over mid-chunk, so the switch is heard at once.
+                    if (open == null || reopen || !c.format().matches(open)) {
+                        reopen = false;
+                        if (line != null) line.close();
+                        line = open(c.format());
+                        open = c.format();
+                    }
                     line.write(data, i, Math.min(step, data.length - i));
                 }
             }
@@ -102,6 +113,28 @@ public final class OutsidePlayer {
             System.err.println("outside player stopped: " + e);
             System.exit(1);
         }
+    }
+
+    /** A line on the device asked for, or the system's default where it isn't there. */
+    private static SourceDataLine open(AudioFormat format) throws LineUnavailableException {
+        SourceDataLine l = null;
+        String d = device;
+        if (!d.isEmpty()) {
+            for (Mixer.Info info : AudioSystem.getMixerInfo()) {
+                if (!info.getName().equals(d)) continue;
+                try {
+                    l = AudioSystem.getSourceDataLine(format, info);
+                    break;
+                } catch (IllegalArgumentException e) {
+                    // The device's input or its port, which share its name.
+                }
+            }
+        }
+        if (l == null) l = AudioSystem.getSourceDataLine(format);
+        // A tenth of a second: short enough that a flush or a volume change is heard at once.
+        l.open(format, (int) (format.getFrameRate() / 10) * format.getFrameSize());
+        l.start();
+        return l;
     }
 
     private static void scale(byte[] pcm, float gain) {

@@ -1,0 +1,21 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		maven {
+			name = 'Ornithe Releases'
+			url = 'https://maven.ornithemc.net/releases'
+		}
+		maven {
+			name = 'Ornithe Snapshots'
+			url = 'https://maven.ornithemc.net/snapshots'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+// Its own build: Ornithe's Ploceus needs the remapping Loom, which can't share a build with 26.3's.
+rootProject.name = 'cue-my-music-1.8.9'

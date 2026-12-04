@@ -1,0 +1,29 @@
+{
+	"schemaVersion": 1,
+	"id": "cuemymusic",
+	"version": "${version}",
+	"name": "Cue My Music",
+	"description": "A music player for the game's soundtrack, with pitch, speed and EQ, and songs downloaded from YouTube and Spotify.",
+	"authors": ["simply-sunny"],
+	"contact": {
+		"sources": "https://github.com/simply-sunny/cue-my-music",
+		"issues": "https://github.com/simply-sunny/cue-my-music/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/cuemymusic/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["mix.cuemymusic.CueMyMusicClient", "mix.cuemymusic.downloads.DownloadsClient"],
+		"oneconfig:config": ["mix.cuemymusic.CueOneConfig"]
+	},
+	"mixins": ["cuemymusic.mixins.json", "cuemymusic.evergreen.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "1.8.9",
+		"java": ">=25",
+		"osl": "*"
+	},
+	"breaks": {
+		"cuemymusic_downloads": "*"
+	}
+}

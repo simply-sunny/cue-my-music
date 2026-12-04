@@ -54,6 +54,11 @@ public interface PanelCanvas {
      */
     String textField(String key, Component hint, int width, Consumer<String> onSubmit);
 
+    /** {@link #textField}, with its top left at {@code (x, y)} wherever that is, such as in a popup. */
+    default String textField(String key, Component hint, int x, int y, int width, Consumer<String> onSubmit) {
+        return textField(key, hint, width, onSubmit);
+    }
+
     /** Replaces a text field's text, such as to clear it after a submit. */
     void setText(String key, String text);
 
@@ -70,7 +75,24 @@ public interface PanelCanvas {
 
     int buttonWidth(String label);
 
+    /** A menu at {@code (x, y)}, as the player's own ⋯ menus: each label runs its action. */
+    default void menu(int x, int y, List<String> labels, List<Runnable> actions) {
+    }
+
+    /** Puts {@code text} on the clipboard. */
+    default void copy(String text) {
+    }
+
+    /** A click anywhere in the box, for things drawn by hand, such as a card. A button on top of it takes its own clicks. */
+    default void click(int x0, int y0, int x1, int y1, Runnable click) {
+    }
+
     int buttonHeight();
+
+    /** Where the page ends on screen, for something pinned to its bottom or a popup that mustn't run past it. */
+    default int bottom() {
+        return Integer.MAX_VALUE;
+    }
 
     /** A progress bar across the page. {@code fraction} below 0 shows an animated bar for unknown progress. */
     void progress(double fraction, String label);

@@ -71,6 +71,12 @@ public final class AutomixTest {
             same(Automix.plan(song(100, 100_000, 90), song(100, 100_000, 100), Automix.Transition.AUTO).fadeFrames(), 1067L);
             same(Automix.plan(none, song(100, 1_000, 0), Automix.Transition.AUTO).fadeFrames(), 250L);
         });
+        run("auto's fade swaps the bass halfway between songs with beats, and not when one has none", () -> {
+            Automix.Profile a = song(100, 100_000, 90), b = song(100, 100_000, 120), none = song(100, 100_000, 0);
+            same(Automix.plan(a, b, Automix.Transition.AUTO).shape().eq(), Automix.Eq.CENTER_BASS_SWAP);
+            same(Automix.plan(a, none, Automix.Transition.AUTO).shape().eq(), Automix.Eq.NONE);
+            same(Automix.plan(a, b, Automix.Transition.AUTO.withPreset(Automix.Preset.FADE)).shape().eq(), Automix.Eq.NONE);
+        });
         run("a crossfade is an equal-power fade over the song's last seconds, never over a quarter of it", () -> {
             Automix.Plan p = Automix.crossfade(100, 0, 10_000, 0, 4);
             same(p.preset(), Automix.Preset.FADE);
@@ -159,7 +165,10 @@ public final class AutomixTest {
             same(Automix.autoPreset(keyed(120, "4A"), keyed(122, "5A")), Automix.Preset.BLEND);
             same(Automix.autoPreset(keyed(120, "4A"), keyed(122, "9B")), Automix.Preset.RISE);
             same(Automix.autoPreset(song(1, 1, 100), song(1, 1, 110)), Automix.Preset.FADE);
-            same(Automix.autoPreset(song(1, 1, 90), song(1, 1, 120)), Automix.Preset.ECHO);
+            same(Automix.autoPreset(song(1, 1, 90), song(1, 1, 120)), Automix.Preset.FADE);
+            same(Automix.autoPreset(keyed(90, "4A"), keyed(120, "5A")), Automix.Preset.FADE);
+            same(Automix.autoPreset(keyed(90, "4A"), keyed(120, "9B")), Automix.Preset.ECHO);
+            same(Automix.autoPreset(keyed(100, "4A"), keyed(110, "9B")), Automix.Preset.RISE);
             same(Automix.autoPreset(song(1, 1, 0), song(1, 1, 120)), Automix.Preset.FADE);
         });
         run("beatmatching: the next song meets the first's tempo within 8%, counting double time; otherwise its own speed", () -> {
@@ -200,6 +209,58 @@ public final class AutomixTest {
                 double t = at / 4000.0, out1 = Automix.volumeOut(s, t);
                 close(out[at], 0.1 * out1 * Automix.overlapTrim(out1, Automix.volumeIn(s, t)));
             }
+        });
+        run("a scratch preset is four bars, scratches, then drops the next song in", () -> {
+            Automix.Profile a = song(100, 1_000_000, 120);
+            same(Automix.shape(Automix.Preset.SCRATCH).effect(), Automix.Effect.SCRATCH_OUT);
+            close(Automix.autoSeconds(a, Automix.shape(Automix.Preset.SCRATCH), Automix.Preset.SCRATCH), 8.0);
+            Automix.Shape s = Automix.shape(Automix.Preset.SCRATCH);
+            same(Automix.volumeIn(s, 0.49), 0.0);
+            close(Automix.volumeOut(s, 0.4), 1.0);
+            same(Automix.volumeOut(s, 0.6), 0.0);
+        });
+        run("a scratch out plays the beat before it, back and forth, never what follows", () -> {
+            Automix.Shape s = Automix.shape(Automix.Preset.SCRATCH);
+            Automix.Plan plan = new Automix.Plan(Automix.Preset.SCRATCH, s, 0, 8000, 0);
+            // 1000 frames a second at 120 bpm: a beat is 500 frames. The beat before the scratch is at 0.3, the rest at 0.9.
+            Automix.Blend blend = new Automix.Blend(plan, 1, 1000, 1, 1, 120);
+            float[] a = new float[8000], out = new float[8000];
+            for (int i = 0; i < a.length; i++) a[i] = i >= 1500 && i < 2000 ? 0.3f : 0.9f;
+            blend.process(a, new float[8000], out, 8000);
+            double most = 0, moving = 0;
+            // Past the few milliseconds the hand takes to land.
+            for (int i = 2010; i < 4000; i++) {
+                most = Math.max(most, Math.abs(out[i]));
+                if (Math.abs(out[i]) > 0.2) moving++;
+            }
+            same(most <= 0.3001, true);
+            same(moving > 500, true);
+            // Two strokes a beat (250 frames each): the record is still, and silent, at each turn.
+            close(out[2000 + 125], 0.0);
+            close(out[2000 + 250 + 125], 0.0);
+            // A baby scratch first: the pull back is heard. Then chirps: the pull back is silent.
+            same(Math.abs(out[2000 + 187]) > 0.2, true);
+            close(out[3000 + 187], 0.0);
+            same(Math.abs(out[3000 + 62]) > 0.2, true);
+        });
+        run("a scratch moves the record fast, as a hand does, over the start of the beat", () -> {
+            Automix.Shape s = Automix.shape(Automix.Preset.SCRATCH);
+            Automix.Plan plan = new Automix.Plan(Automix.Preset.SCRATCH, s, 0, 8000, 0);
+            Automix.Blend blend = new Automix.Blend(plan, 1, 1000, 1, 1, 120);
+            // The beat before the scratch is a ramp, so what's heard says where the record is.
+            float[] a = new float[8000], out = new float[8000];
+            for (int i = 1500; i < 2000; i++) a[i] = (i - 1500) / 1000f;
+            blend.process(a, new float[8000], out, 8000);
+            // The push's middle (a frame of song is 0.001 here): a few frames of record a frame.
+            double step = Math.abs(out[2000 + 63] - out[2000 + 62]) / 0.001;
+            same(step > 2.5, true);
+            // Never past the start of the beat: 0.18 seconds of it.
+            double furthest = 0;
+            for (int i = 2010; i < 4000; i++) furthest = Math.max(furthest, out[i]);
+            same(furthest <= 0.181, true);
+        });
+        run("a scratch out doesn't click", () -> {
+            same(mixJump(Automix.shape(Automix.Preset.SCRATCH)) < 0.2, true);
         });
         run("parts set by hand make a custom transition and are used as set", () -> {
             Automix.Profile a = song(100, 100_000, 0);

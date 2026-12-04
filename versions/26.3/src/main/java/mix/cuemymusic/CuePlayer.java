@@ -117,6 +117,9 @@ public final class CuePlayer {
     private int plannedBreak;
 
     private CuePlayer() {
+        // Shuffle leans towards songs that mix well into each other, when automix is on and their analysis is ready.
+        order.setFit((a, b) -> AutomixProfiles.applies(a) && AutomixProfiles.applies(b)
+                ? Automix.fit(AutomixProfiles.get(a), AutomixProfiles.get(b)) : 0);
     }
 
     public Track current() {
@@ -126,6 +129,20 @@ public final class CuePlayer {
     /** Seconds into the track, in the track's own time. */
     public double position() {
         return position;
+    }
+
+    /** How fast the song moves through its time: the speed being heard, as a change takes a few seconds to reach the speakers. */
+    private static double heardTempo() {
+        CueStream.Params heard = CueStream.heard();
+        return heard != null ? heard.tempo() : CueConfig.INSTANCE.tempo();
+    }
+
+    /** The position this instant, carried on from the last tick, for what moves every frame, such as lyrics. */
+    public synchronized double smoothPosition() {
+        if (!playing || paused) return position;
+        double at = position + Math.min(0.25, (System.nanoTime() - lastNanos) / 1e9) * heardTempo();
+        Track t = current;
+        return t != null && !Double.isNaN(t.seconds()) ? Math.min(at, t.seconds()) : at;
     }
 
     public boolean isPlaying() {
@@ -205,9 +222,7 @@ public final class CuePlayer {
         synchronized (this) {
             if (playing && !paused) {
                 heardSeconds = Math.min(1, (now - lastNanos) / 1e9);
-                // The speed being heard: a change takes a few seconds to reach the speakers.
-                CueStream.Params heard = CueStream.heard();
-                position += (now - lastNanos) / 1e9 * (heard != null ? heard.tempo() : CueConfig.INSTANCE.tempo());
+                position += (now - lastNanos) / 1e9 * heardTempo();
                 Track t = current;
                 if (t != null && !Double.isNaN(t.seconds())) position = Math.min(position, t.seconds());
             }
@@ -420,7 +435,7 @@ public final class CuePlayer {
         jump = null;
         if (j.stream() != activeStream) return;
         synchronized (this) {
-            position = j.seconds() + (now - j.atNanos()) / 1e9 * CueConfig.INSTANCE.tempo();
+            position = j.seconds() + (now - j.atNanos()) / 1e9 * heardTempo();
             lastNanos = now;
         }
     }
@@ -482,7 +497,7 @@ public final class CuePlayer {
         if (!picked && h.track().equals(planned)) replan();
         synchronized (this) {
             current = h.track();
-            position = h.seconds() + (now - h.atNanos()) / 1e9;
+            position = h.seconds() + (now - h.atNanos()) / 1e9 * heardTempo();
             lastNanos = now;
         }
     }
