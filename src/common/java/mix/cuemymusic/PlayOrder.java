@@ -18,7 +18,9 @@ import java.util.Objects;
  *
  * <p>Shuffle, as on Spotify, plays the song picked first and every other
  * song of the list in a random order, each once; turning it off goes back to
- * the list's own order after the song playing.
+ * the list's own order after the song playing. Without saying so, it leans
+ * towards orders that mix well: after each song, the best {@link #setFit fit}
+ * of the next few in the random order plays.
  *
  * <p>Plain Java, so the rules can be checked without the game.
  */
@@ -44,6 +46,10 @@ public final class PlayOrder<T> {
     /** While shuffled, the list in its own order, so turning shuffle off can go back to it. */
     private List<T> unshuffled = List.of();
     private final java.util.Random random;
+    /** How well one song goes into another, higher better; null, or 0 for songs it can't tell about. */
+    private java.util.function.ToDoubleBiFunction<T, T> fit;
+    /** How many songs of the random order shuffle picks the best fit from. */
+    static final int FIT_CHOICES = 3;
 
     public PlayOrder() {
         this(new java.util.Random());
@@ -58,6 +64,38 @@ public final class PlayOrder<T> {
         return shuffle;
     }
 
+    /** Sets how well one song goes into another, for shuffle to lean on. */
+    public void setFit(java.util.function.ToDoubleBiFunction<T, T> fit) {
+        this.fit = fit;
+    }
+
+    /**
+     * {@code first}, if not null, then {@code rest} in a random order that leans towards songs that fit the one
+     * before: each time, the best fit of the next {@link #FIT_CHOICES} in the random order, the first on a tie.
+     */
+    private List<T> mixed(T first, List<T> rest) {
+        List<T> left = new ArrayList<>(rest);
+        java.util.Collections.shuffle(left, random);
+        List<T> out = new ArrayList<>(left.size() + 1);
+        if (first != null) out.add(first);
+        while (!left.isEmpty()) {
+            int pick = 0;
+            if (fit != null && !out.isEmpty()) {
+                T last = out.getLast();
+                double best = fit.applyAsDouble(last, left.getFirst());
+                for (int i = 1; i < Math.min(FIT_CHOICES, left.size()); i++) {
+                    double f = fit.applyAsDouble(last, left.get(i));
+                    if (f > best) {
+                        best = f;
+                        pick = i;
+                    }
+                }
+            }
+            out.add(left.remove(pick));
+        }
+        return out;
+    }
+
     /** Mixes the list's other songs to come after the one playing, or puts the list back in its own order around it. */
     public void setShuffle(boolean on) {
         if (on == shuffle) return;
@@ -67,9 +105,7 @@ public final class PlayOrder<T> {
             unshuffled = list;
             List<T> rest = new ArrayList<>(list);
             T playing = cursor >= 0 && cursor < list.size() ? rest.remove(cursor) : null;
-            java.util.Collections.shuffle(rest, random);
-            if (playing != null) rest.addFirst(playing);
-            list = List.copyOf(rest);
+            list = List.copyOf(mixed(playing, rest));
             cursor = playing == null ? -1 : 0;
         } else {
             T playing = cursor >= 0 && cursor < list.size() ? list.get(cursor) : null;
@@ -104,10 +140,8 @@ public final class PlayOrder<T> {
             T picked = this.list.get(index);
             List<T> rest = new ArrayList<>(this.list);
             rest.remove(index);
-            java.util.Collections.shuffle(rest, random);
-            rest.addFirst(picked);
             unshuffled = this.list;
-            this.list = List.copyOf(rest);
+            this.list = List.copyOf(mixed(picked, rest));
             cursor = 0;
         }
         return this.list.get(cursor);

@@ -376,9 +376,11 @@ public final class CueStream implements FloatSampleSource {
                 return;
             }
             next = new Reader(s);
-            nextFrame = next.skip(plan.enterAt());
+            nextFrame = plan.enterAt() > 0 ? next.skip(plan.enterAt()) : 0;
             // Beatmatched: it plays at the first song's tempo until the transition is over.
             if (plan.stretch() != 1) next.stretch(plan.stretch(), rate);
+            // Dropped in on a bar after its start (a scratch out): silent until then.
+            if (plan.enterAt() < 0) next.silence(Math.round(-plan.enterAt() / plan.stretch()));
         } catch (IOException | RuntimeException e) {
             LOG.warn("Couldn't open {} to blend into", n.location(), e);
             next = null;
@@ -448,6 +450,8 @@ public final class CueStream implements FloatSampleSource {
         private long glideFrames, glided;
         /** How far into the song, in its own frames. */
         private double position;
+        /** Frames of silence still to play before the song starts. */
+        private long silence;
         private boolean finished;
 
         Reader(AudioStream source) {
@@ -476,8 +480,21 @@ public final class CueStream implements FloatSampleSource {
             return Math.round(position);
         }
 
+        /** Plays {@code frames} frames of silence before the song. */
+        void silence(long frames) {
+            silence = Math.max(0, frames);
+        }
+
         /** {@code count} frames, fewer only at the end, or null at the end. */
         float[] read(int count) throws IOException {
+            if (silence > 0) {
+                int k = (int) Math.min(count, silence);
+                silence -= k;
+                float[] rest = k < count ? read(count - k) : null;
+                float[] out = new float[k * channels + (rest == null ? 0 : rest.length)];
+                if (rest != null) System.arraycopy(rest, 0, out, k * channels, rest.length);
+                return out;
+            }
             if (stretcher == null) return direct(count);
             if (glideFrames > 0) {
                 glided = Math.min(glideFrames, glided + count);

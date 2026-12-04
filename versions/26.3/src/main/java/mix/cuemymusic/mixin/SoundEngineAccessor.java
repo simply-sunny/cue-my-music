@@ -24,6 +24,10 @@ public interface SoundEngineAccessor {
     @Accessor("queuedTickableSounds")
     List<TickableSoundInstance> cuemymusic$queuedTicking();
 
+    /** The audio library: which device it's on. */
+    @Accessor("library")
+    com.mojang.blaze3d.audio.Library cuemymusic$library();
+
     /** The loaded sounds, cleared on a resource reload so packs' changed sounds are read again. */
     @Accessor("soundBuffers")
     SoundBufferLibrary cuemymusic$soundBuffers();

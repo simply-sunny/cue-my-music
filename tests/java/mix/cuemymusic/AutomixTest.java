@@ -27,9 +27,113 @@ public final class AutomixTest {
             same(p.end(), 4L);
             same(p.frames(), 5L);
         });
+        run("tracks beats that drift, where a single tempo's grid falls off them", () -> {
+            // 120 BPM speeding up to 123 over 90 s, a kick on each beat and a quieter hit between.
+            int n = Automix.BEAT_RATE * 90;
+            float[] e = new float[n], low = new float[n];
+            java.util.List<Double> truth = new java.util.ArrayList<>();
+            for (double t = 0.3; t < 90; t += 60 / (120 + 3 * t / 90)) truth.add(t);
+            java.util.Random rnd = new java.util.Random(3);
+            for (int i = 0; i < n; i++) e[i] = low[i] = 0.05f + 0.01f * rnd.nextFloat();
+            for (double t : truth) {
+                for (int k = 0; k < 12; k++) {
+                    int i = (int) Math.round(t * Automix.BEAT_RATE) + k;
+                    if (i < n) {
+                        e[i] += (float) (0.5 * Math.exp(-k / 3.0));
+                        low[i] += (float) (0.6 * Math.exp(-k / 3.0));
+                    }
+                    int j = (int) Math.round((t + 0.24) * Automix.BEAT_RATE) + k;
+                    if (j < n) e[j] += (float) (0.15 * Math.exp(-k / 3.0));
+                }
+            }
+            float[] beats = Automix.trackBeats(e, low, 121.5, 0, 90);
+            check(beats.length > truth.size() - 6, "found most beats: " + beats.length + " of " + truth.size());
+            double worst = 0;
+            for (float b : beats) {
+                double nearest = Double.MAX_VALUE;
+                for (double t : truth) nearest = Math.min(nearest, Math.abs(t - b));
+                worst = Math.max(worst, nearest);
+            }
+            check(worst <= 0.02, "every beat within 20 ms, worst " + worst);
+            // Fitted over all of it, the tempo is the average: about 121.5.
+            close(Automix.fitBpm(beats), 121.5, 0.3);
+        });
+        run("the tempo lands to a hundredth from a rough guess several percent off, not on a grid of every third hit", () -> {
+            int n = Automix.BEAT_RATE * 120;
+            float[] e = new float[n], low = new float[n];
+            for (int i = 0; i < n; i++) e[i] = low[i] = 0.05f;
+            double beat = 60 / 128.0;
+            for (double t = 0.2; t < 119; t += beat) {
+                for (int k = 0; k < 10; k++) {
+                    int i = (int) Math.round(t * Automix.BEAT_RATE) + k, j = (int) Math.round((t + beat / 2) * Automix.BEAT_RATE) + k;
+                    e[i] += (float) (0.6 * Math.exp(-k / 2.0));
+                    low[i] += (float) (0.6 * Math.exp(-k / 2.0));
+                    e[j] += (float) (0.4 * Math.exp(-k / 2.0));
+                }
+            }
+            close(Automix.refineBpm(e, low, 122.5), 128, 0.05);
+            close(Automix.refineBpm(e, low, 127.7), 128, 0.05);
+        });
+        run("the bar starts on the beat with the kick, the snare on two and four", () -> {
+            int n = Automix.BEAT_RATE * 40;
+            float[] e = new float[n], low = new float[n], high = new float[n];
+            float[] beats = new float[80];
+            for (int i = 0; i < n; i++) e[i] = low[i] = high[i] = 0.05f;
+            for (int b = 0; b < beats.length; b++) {
+                beats[b] = 0.5f * b + 0.1f;
+                int at = Math.round(beats[b] * Automix.BEAT_RATE);
+                // Beat 0 of each bar is the third one tracked: the song starts on beat three.
+                int inBar = (b + 2) % 4;
+                for (int k = 0; k < 8; k++) {
+                    if (inBar == 0 || inBar == 2) low[at + k] += (float) ((inBar == 0 ? 0.8 : 0.5) * Math.exp(-k / 2.0));
+                    if (inBar == 1 || inBar == 3) high[at + k] += (float) (0.6 * Math.exp(-k / 2.0));
+                    e[at + k] += 0.4f * (float) Math.exp(-k / 2.0);
+                }
+            }
+            same(Automix.barPhase(e, low, high, beats), 2);
+        });
+        run("a grid fitted over where songs meet steps over a beat tracked a little off", () -> {
+            float[] beats = new float[64];
+            for (int i = 0; i < beats.length; i++) beats[i] = 1 + 0.5f * i;
+            beats[20] += 0.06f;
+            beats[21] -= 0.05f;
+            Automix.Profile p = new Automix.Profile(100, 2, 4000, 0, 4000, .1, .5, 120, "", new float[0], new float[0], new float[0], 1, beats);
+            Automix.Grid g = p.gridAround(5, 20);
+            close(g.beat(), 0.5, 0.002);
+            close(g.barNearest(11.1), 11, 0.01);
+            close(p.beatTime(4), 3, 1e-6);
+            close(p.beatIndex(3.25), 4.5, 1e-6);
+            // Past the tracked beats, the grid carries on at the last bar's tempo.
+            close(p.beatTime(70), 36, 1e-4);
+            close(p.onBeat(2.2), 2, 1e-6);
+        });
+        run("beatmatching matches the tempos where the songs meet and lines their bars up", () -> {
+            // The first song drags from 100 to 98 BPM by its end; the second holds 104.
+            float[] ba = new float[400], bb = new float[300];
+            double t = 0.2;
+            for (int i = 0; i < ba.length; i++) {
+                ba[i] = (float) t;
+                t += 60 / (100 - 2.0 * i / ba.length);
+            }
+            for (int i = 0; i < bb.length; i++) bb[i] = (float) (0.37 + i * 60 / 104.0);
+            int rate = 1000;
+            Automix.Profile a = new Automix.Profile(rate, 2, (long) (t * rate) + 2000, 0, (long) (t * rate), .1, .5, 99, "8A",
+                    new float[0], new float[0], new float[0], ba[0], ba);
+            Automix.Profile b = new Automix.Profile(rate, 2, 200_000, 0, 200_000, .1, .5, 104, "8A",
+                    new float[0], new float[0], new float[0], bb[0], bb);
+            Automix.Plan p = Automix.plan(a, b, Automix.Transition.AUTO);
+            same(p.preset(), Automix.Preset.BLEND);
+            // The first song's beat over the transition, about 98.1 BPM, not its 99 on the whole.
+            double aBeat = a.gridAround(a.seconds(p.fadeStart()), a.seconds(p.fadeStart() + p.fadeFrames())).beat();
+            close(p.stretch(), (60 / 104.0) / aBeat, 0.0005);
+            // The second song's first bar plays on a bar of the first.
+            double in = b.seconds(p.enterAt()), bar = (b.barAtOrAfter(p.enterAt()) / (double) rate - in) / p.stretch() + a.seconds(p.fadeStart());
+            double ia = a.beatIndex(bar);
+            close(ia / 4, Math.round(ia / 4), 0.01);
+        });
         run("a profile reads back as it was written; another format reads as none", () -> {
             Automix.Profile p = new Automix.Profile(48000, 2, 1_000_000, 1200, 990_000, .2, .9, 127.6, "4A",
-                    new float[] {.1f, .5f}, new float[] {.2f}, new float[0], 0.42);
+                    new float[] {.1f, .5f}, new float[] {.2f}, new float[0], 0.42, new float[] {0.42f, 0.89f});
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
             try {
                 p.write(new java.io.DataOutputStream(bytes));
@@ -43,6 +147,7 @@ public final class AutomixTest {
                 same(java.util.Arrays.toString(q.low()), java.util.Arrays.toString(p.low()));
                 same(q.high().length, 0);
                 same(q.downbeat(), 0.42);
+                same(java.util.Arrays.toString(q.beats()), java.util.Arrays.toString(p.beats()));
                 data[3]++;
                 same(Automix.Profile.read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(data))), null);
             } catch (java.io.IOException e) {
@@ -63,13 +168,19 @@ public final class AutomixTest {
         run("a raised song never clips", () -> {
             close(profile(0.1, 0.8).gain(), 0.98 / 0.8);
         });
-        run("auto length: a blend 32 beats (8 to 24 s), a fade 16 (6 to 12 s), 8 s with no tempo, in whole bars; never over a quarter of a song", () -> {
+        run("auto length: a blend 16 bars (8 when 16 run past 40 s), a fade 16 beats (6 to 12 s), 8 s with no tempo, in whole bars; never over a quarter of a song", () -> {
             Automix.Profile slow = song(100, 100_000, 60), fast = song(100, 100_000, 240), none = song(100, 100_000, 0);
             same(Automix.plan(none, none, Automix.Transition.AUTO).fadeFrames(), 800L);
-            same(Automix.plan(slow, slow, Automix.Transition.AUTO).fadeFrames(), 2400L);
-            same(Automix.plan(fast, fast, Automix.Transition.AUTO).fadeFrames(), 800L);
+            same(Automix.plan(slow, slow, Automix.Transition.AUTO).fadeFrames(), 3200L);
+            same(Automix.plan(fast, fast, Automix.Transition.AUTO).fadeFrames(), 1600L);
             same(Automix.plan(song(100, 100_000, 90), song(100, 100_000, 100), Automix.Transition.AUTO).fadeFrames(), 1067L);
             same(Automix.plan(none, song(100, 1_000, 0), Automix.Transition.AUTO).fadeFrames(), 250L);
+        });
+        run("auto's fade swaps the bass halfway between songs with beats, and not when one has none", () -> {
+            Automix.Profile a = song(100, 100_000, 90), b = song(100, 100_000, 120), none = song(100, 100_000, 0);
+            same(Automix.plan(a, b, Automix.Transition.AUTO).shape().eq(), Automix.Eq.CENTER_BASS_SWAP);
+            same(Automix.plan(a, none, Automix.Transition.AUTO).shape().eq(), Automix.Eq.NONE);
+            same(Automix.plan(a, b, Automix.Transition.AUTO.withPreset(Automix.Preset.FADE)).shape().eq(), Automix.Eq.NONE);
         });
         run("a crossfade is an equal-power fade over the song's last seconds, never over a quarter of it", () -> {
             Automix.Plan p = Automix.crossfade(100, 0, 10_000, 0, 4);
@@ -86,15 +197,40 @@ public final class AutomixTest {
             same(shortSong.fadeFrames(), 250L);
             same(shortSong.fadeStart(), 750L);
         });
-        run("auto start lines up both songs' bars", () -> {
+        run("auto start lines up both songs' bars, the next song's first on a phrase of the first song", () -> {
             Automix.Profile a = new Automix.Profile(100, 2, 100_000, 0, 100_000, .1, .5, 120, "", new float[0], new float[0], new float[0], 0.3);
             Automix.Profile b = new Automix.Profile(100, 2, 100_000, 0, 100_000, .1, .5, 120, "", new float[0], new float[0], new float[0], 0.5);
             Automix.Plan p = Automix.plan(a, b, Automix.Transition.AUTO);
-            same(p.fadeFrames(), 1600L);
+            same(p.fadeFrames(), 3200L);
             same(p.enterAt(), 0L);
-            // B's first bar is 50 frames in; A's bar there: bars at 30 + 200k.
-            same(Math.floorMod(p.fadeStart() + 50 - 30, 200L), 0L);
-            if (Math.abs(p.fadeStart() - 98_400) > 100) throw new AssertionError("moved too far: " + p.fadeStart());
+            // B's first bar is 50 frames in; A's phrase there: 4 bars from its first, at 30 + 800k.
+            same(Math.floorMod(p.fadeStart() + 50 - 30, 800L), 0L);
+            // At most three bars sooner, or a bar later.
+            if (p.fadeStart() < 96_800 - 600 || p.fadeStart() > 96_800 + 200) throw new AssertionError("moved too far: " + p.fadeStart());
+        });
+        run("a blend: the next song in at full at once, this one a quarter down, its bass out over the first half, thinned from its lows over the second", () -> {
+            Automix.Shape s = Automix.shape(Automix.Preset.BLEND);
+            close(Automix.volumeIn(s, 0.01), 1, 1e-9);
+            close(Automix.volumeOut(s, 0.3), 0.75, 1e-9);
+            close(Automix.volumeOut(s, 0.72), 0.4, 1e-9);
+            close(Automix.volumeOut(s, 1), 0, 1e-9);
+            close(Automix.bassOut(s, 0.05), 1, 1e-9);
+            close(Automix.bassOut(s, 0.5), 0, 1e-9);
+            close(Automix.bassIn(s, 0), 1, 1e-9);
+            close(Automix.filterOut(s, 0.4), 1, 1e-9);
+            close(Automix.filterOut(s, 1), 0, 1e-9);
+        });
+        run("a scratch drops the next song's first bar on the one of the first song's last phrase", () -> {
+            Automix.Profile a = new Automix.Profile(100, 2, 100_000, 0, 100_000, .1, .5, 120, "", new float[0], new float[0], new float[0], 0.3);
+            Automix.Profile b = new Automix.Profile(100, 2, 100_000, 0, 100_000, .1, .5, 120, "", new float[0], new float[0], new float[0], 0.5);
+            Automix.Plan p = Automix.plan(a, b, Automix.Transition.AUTO.withPreset(Automix.Preset.SCRATCH));
+            same(p.fadeFrames(), 800L);
+            long drop = p.fadeStart() + p.fadeFrames() / 2;
+            // Phrases of A at 30 + 800k; the last one its music reaches.
+            same(Math.floorMod(drop - 30, 800L), 0L);
+            if (drop > 100_000 || drop < 100_000 - 800) throw new AssertionError("not the last phrase: " + drop);
+            // B's first bar, 50 frames in, is what plays at the drop: it starts late, silent until then.
+            same(p.enterAt() + p.fadeFrames() / 2, 50L);
         });
         run("a long fade-out: the transition ends where the music fades, not in the quiet tail", () -> {
             float[] low = new float[80 * 25];
@@ -118,13 +254,16 @@ public final class AutomixTest {
             if (Math.abs(db - 0.3) > 0.03) throw new AssertionError("downbeat at " + db);
             same(Automix.downbeat(e, 0), -1.0);
         });
-        run("keys that mix: same, relative, one step; tempo gaps count double time", () -> {
+        run("keys that mix share six of seven notes: same number, or one step either letter; tempo gaps count double time", () -> {
             same(Automix.keysMix("4A", "4A"), true);
             same(Automix.keysMix("4A", "4B"), true);
             same(Automix.keysMix("4A", "5A"), true);
             same(Automix.keysMix("12A", "1A"), true);
             same(Automix.keysMix("4A", "6A"), false);
-            same(Automix.keysMix("4A", "5B"), false);
+            same(Automix.keysMix("4A", "5B"), true);
+            same(Automix.keysMix("5A", "4B"), true);
+            same(Automix.keysMix("4A", "6B"), false);
+            same(Automix.keysMix("8B", "3A"), false);
             same(Automix.keysMix("", "5B"), true);
             close(Automix.tempoGap(90, 180), 0);
             close(Automix.tempoGap(100, 110), 1 / 11.0);
@@ -159,7 +298,10 @@ public final class AutomixTest {
             same(Automix.autoPreset(keyed(120, "4A"), keyed(122, "5A")), Automix.Preset.BLEND);
             same(Automix.autoPreset(keyed(120, "4A"), keyed(122, "9B")), Automix.Preset.RISE);
             same(Automix.autoPreset(song(1, 1, 100), song(1, 1, 110)), Automix.Preset.FADE);
-            same(Automix.autoPreset(song(1, 1, 90), song(1, 1, 120)), Automix.Preset.ECHO);
+            same(Automix.autoPreset(song(1, 1, 90), song(1, 1, 120)), Automix.Preset.FADE);
+            same(Automix.autoPreset(keyed(90, "4A"), keyed(120, "5A")), Automix.Preset.FADE);
+            same(Automix.autoPreset(keyed(90, "4A"), keyed(120, "9B")), Automix.Preset.ECHO);
+            same(Automix.autoPreset(keyed(100, "4A"), keyed(110, "9B")), Automix.Preset.RISE);
             same(Automix.autoPreset(song(1, 1, 0), song(1, 1, 120)), Automix.Preset.FADE);
         });
         run("beatmatching: the next song meets the first's tempo within 8%, counting double time; otherwise its own speed", () -> {
@@ -173,7 +315,7 @@ public final class AutomixTest {
         });
         run("without beatmatching, auto only blends beats that stay together; with it, close tempos blend", () -> {
             same(Automix.autoPreset(song(1, 1, 120), song(1, 1, 124), false), Automix.Preset.FADE);
-            same(Automix.autoPreset(song(1, 1, 120), song(1, 1, 120.5), false), Automix.Preset.BLEND);
+            same(Automix.autoPreset(song(1, 1, 120), song(1, 1, 120.25), false), Automix.Preset.BLEND);
             same(Automix.autoPreset(song(1, 1, 120), song(1, 1, 124), true), Automix.Preset.BLEND);
         });
         run("automatic lengths are whole bars", () -> {
@@ -200,6 +342,73 @@ public final class AutomixTest {
                 double t = at / 4000.0, out1 = Automix.volumeOut(s, t);
                 close(out[at], 0.1 * out1 * Automix.overlapTrim(out1, Automix.volumeIn(s, t)));
             }
+        });
+        run("a scratch preset is four bars, scratches, then drops the next song in", () -> {
+            Automix.Profile a = song(100, 1_000_000, 120);
+            same(Automix.shape(Automix.Preset.SCRATCH).effect(), Automix.Effect.SCRATCH_OUT);
+            close(Automix.autoSeconds(a, Automix.shape(Automix.Preset.SCRATCH), Automix.Preset.SCRATCH), 8.0);
+            Automix.Shape s = Automix.shape(Automix.Preset.SCRATCH);
+            same(Automix.volumeIn(s, 0.49), 0.0);
+            close(Automix.volumeOut(s, 0.4), 1.0);
+            same(Automix.volumeOut(s, 0.6), 0.0);
+        });
+        run("a scratch out plays only the two beats before it, back and forth, never what follows", () -> {
+            // 8000 frames a second at 120 bpm: a beat is 4000 frames, a stroke 2000. The scratch runs from 16000 to 32000.
+            int rate = 8000, len = 64_000, from = 16_000;
+            Automix.Plan plan = new Automix.Plan(Automix.Preset.SCRATCH, Automix.shape(Automix.Preset.SCRATCH), 0, len, 0);
+            Automix.Blend blend = new Automix.Blend(plan, 1, rate, 1, 1, 120);
+            float[] a = new float[len], out = new float[len];
+            for (int i = 0; i < len; i++) a[i] = (float) Math.sin(2 * Math.PI * 600 * i / rate) * (i >= from - 8000 && i < from ? 0.3f : 0.9f);
+            blend.process(a, new float[len], out, len);
+            double most = 0, heard = 0;
+            for (int i = from + 100; i < 32_000; i++) {
+                most = Math.max(most, Math.abs(out[i]));
+                if (Math.abs(out[i]) > 0.1) heard++;
+            }
+            check(most < 0.4, "only the kept beats, as loud as they were: " + most);
+            check(heard > 2000, "heard while the record moves: " + heard);
+            // Near silent at each turn, where the record stops.
+            close(peak(out, from + 1000, 2), 0, 0.02);
+            close(peak(out, from + 2000 + 1000, 2), 0, 0.02);
+            // A baby scratch first: the pull back is heard. Then chirps: the pull back is silent.
+            check(peak(out, from + 1500, 60) > 0.1, "pull back heard in the baby scratch");
+            close(peak(out, from + 4 * 2000 + 1500, 200), 0, 1e-3);
+            check(peak(out, from + 4 * 2000 + 500, 60) > 0.1, "push heard in the chirps");
+        });
+        run("a scratch moves the record fast, as a hand does, through the sharpest hit in the mids", () -> {
+            for (double bpm : new double[] {70, 140}) {
+                int rate = 8000, len = 64_000, from = 16_000;
+                Automix.Plan plan = new Automix.Plan(Automix.Preset.SCRATCH, Automix.shape(Automix.Preset.SCRATCH), 0, len, 0);
+                Automix.Blend blend = new Automix.Blend(plan, 1, rate, 1, 1, bpm);
+                // The kept beats: a low thump at their start, a 300 Hz tone (a voice) further in.
+                float[] a = new float[len], out = new float[len];
+                int beat = (int) Math.round(60 / bpm * rate);
+                for (int i = from - 2 * beat; i < from; i++) {
+                    int k = i - (from - 2 * beat);
+                    a[i] = k < 800 ? (float) Math.sin(2 * Math.PI * 50 * k / rate) : k > beat / 2 && k < beat * 3 / 2 ? (float) Math.sin(2 * Math.PI * 300 * k / rate) * 0.5f : 0;
+                }
+                blend.process(a, new float[len], out, len);
+                // The middle of the first push, where the record moves fastest: count how often it crosses zero.
+                int mid = from + (int) Math.round(beat / 2.0 * 0.25), w = 120, crossings = 0;
+                for (int i = mid - w; i < mid + w; i++) if ((out[i] >= 0) != (out[i + 1] >= 0)) crossings++;
+                double hz = crossings / 2.0 / (2 * w / (double) rate);
+                // The tone plays at about the record's speed times 300 Hz: over twice as fast at either tempo.
+                check(hz > 2 * 300, bpm + " bpm: the tone comes out at " + hz + " Hz");
+            }
+        });
+        run("a sped-up record doesn't fold its highs into harsh tones", () -> {
+            int rate = 8000, len = 64_000, from = 16_000;
+            Automix.Plan plan = new Automix.Plan(Automix.Preset.SCRATCH, Automix.shape(Automix.Preset.SCRATCH), 0, len, 0);
+            Automix.Blend blend = new Automix.Blend(plan, 1, rate, 1, 1, 120);
+            // A 3 kHz tone, near the top: played 3x faster it would be 9 kHz, past the top, and fold back down.
+            float[] a = new float[len], out = new float[len];
+            for (int i = from - 8000; i < from; i++) a[i] = (float) Math.sin(2 * Math.PI * 3000 * i / rate) * 0.5f;
+            blend.process(a, new float[len], out, len);
+            int mid = from + 250;
+            check(peak(out, mid, 40) < 0.1, "fast part filtered: " + peak(out, mid, 40));
+        });
+        run("a scratch out doesn't click", () -> {
+            same(mixJump(Automix.shape(Automix.Preset.SCRATCH)) < 0.2, true);
         });
         run("parts set by hand make a custom transition and are used as set", () -> {
             Automix.Profile a = song(100, 100_000, 0);
@@ -429,6 +638,20 @@ public final class AutomixTest {
 
     private static void close(double actual, double expected) {
         if (Math.abs(actual - expected) > 1e-3) throw new AssertionError("expected " + expected + ", got " + actual);
+    }
+
+    private static void close(double actual, double expected, double within) {
+        if (Math.abs(actual - expected) > within) throw new AssertionError("expected " + expected + " ± " + within + ", got " + actual);
+    }
+
+    private static double peak(float[] x, int at, int half) {
+        double m = 0;
+        for (int i = at - half; i <= at + half; i++) m = Math.max(m, Math.abs(x[i]));
+        return m;
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
     }
 
     private static void run(String name, Runnable test) {

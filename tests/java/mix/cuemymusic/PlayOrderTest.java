@@ -203,6 +203,29 @@ public final class PlayOrderTest {
             same(new java.util.TreeSet<>(rest), new java.util.TreeSet<>(List.of("a", "b", "d")));
             same(o.next(), null);
         });
+        run("shuffle leans towards songs that fit the one before, each song still once", () -> {
+            // Each song fits best into the next letter; out of the next three in the random order, that one plays.
+            List<String> letters = List.of("a", "b", "c", "d", "e", "f", "g", "h");
+            int fitted = 0, plain = 0;
+            for (int seed = 0; seed < 40; seed++) {
+                for (boolean lean : new boolean[] {true, false}) {
+                    PlayOrder<String> o = new PlayOrder<>(new java.util.Random(seed));
+                    if (lean) o.setFit((x, y) -> y.charAt(0) == x.charAt(0) + 1 ? 1 : 0);
+                    o.setShuffle(true);
+                    String last = o.play("album", letters, 0);
+                    List<String> heard = new java.util.ArrayList<>(List.of(last));
+                    for (String s; (s = o.next()) != null; last = s) {
+                        heard.add(s);
+                        if (s.charAt(0) == last.charAt(0) + 1) {
+                            if (lean) fitted++;
+                            else plain++;
+                        }
+                    }
+                    same(new java.util.TreeSet<>(heard), new java.util.TreeSet<>(letters));
+                }
+            }
+            same(fitted > 2 * plain, true);
+        });
         run("shuffling mid-list keeps the song playing and mixes only the rest", () -> {
             PlayOrder<String> o = new PlayOrder<>(new java.util.Random(2));
             o.play("album", ALBUM, 0);

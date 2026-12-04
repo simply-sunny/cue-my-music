@@ -41,6 +41,7 @@ public final class CueMyMusicClient implements ClientModInitializer {
     public void onInitializeClient() {
         CueConfig.INSTANCE.load();
         StatsFile.load();
+        Updates.check();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             StatsFile.save();
             OutsideAudio.shutdown();
@@ -62,7 +63,7 @@ public final class CueMyMusicClient implements ClientModInitializer {
             if (screen instanceof CueScreen) return;
             if (screen instanceof TitleScreen) addToIconRow(screen);
             ScreenKeyboardEvents.afterKeyPress(screen).register((s, event) -> {
-                if (typing(s)) return;
+                if (typing(s, event)) return;
                 if (openPlayer.matches(event)) client.gui.setScreen(new CueScreen(s));
                 else mediaKey(event);
             });
@@ -104,9 +105,21 @@ public final class CueMyMusicClient implements ClientModInitializer {
         }
     }
 
-    /** True while a key press goes somewhere else: into a text box, or into a key being rebound. */
-    private static boolean typing(Screen screen) {
-        return screen instanceof KeyBindsScreen || screen.getFocused() instanceof EditBox || screen.getFocused() instanceof MultiLineEditBox;
+    /** True while {@code event} goes somewhere else: into a key being rebound, or typed into a text box. */
+    private static boolean typing(Screen screen, KeyEvent event) {
+        if (screen instanceof KeyBindsScreen) return true;
+        boolean box = screen.getFocused() instanceof EditBox || screen.getFocused() instanceof MultiLineEditBox;
+        return box && typesText(event);
+    }
+
+    /**
+     * True if {@code event} would type into a text box. A function key, or a key with Ctrl, Cmd or
+     * Alt held, doesn't, so the player's keys bound to those work while typing too.
+     */
+    static boolean typesText(KeyEvent event) {
+        int k = event.key();
+        boolean function = k >= InputConstants.KEY_F1 && k <= InputConstants.KEY_F12 || k >= InputConstants.KEY_F13 && k <= InputConstants.KEY_F24;
+        return !function && !event.hasControlDownWithQuirk() && !event.hasAltDown();
     }
 
     /** True if {@code event} is the open player key. */
@@ -153,10 +166,22 @@ public final class CueMyMusicClient implements ClientModInitializer {
         return true;
     }
 
+    private static boolean updateSaid;
+
     private static void tick(Minecraft client) {
         CuePlayer player = CuePlayer.INSTANCE;
         if (!CueConfig.INSTANCE.vanilla) player.tick();
+        Devices.tick();
+        // A newer version, said once a session, outside the player; inside it, Settings offers it.
+        Updates.Release update = Updates.available();
+        if (update != null && !updateSaid && !(client.gui.screen() instanceof CueScreen)) {
+            updateSaid = true;
+            client.gui.toastManager().addToast(new net.minecraft.client.gui.components.toasts.SystemToast(
+                    net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                    Component.translatable("cuemymusic.update.title", update.version()), Component.translatable("cuemymusic.update.toast")));
+        }
         AutomixProfiles.tick(client);
+        EvergreenMedia.tick();
         while (openPlayer.consumeClick()) {
             client.gui.setScreen(new CueScreen(client.gui.screen()));
         }

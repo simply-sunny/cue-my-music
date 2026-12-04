@@ -73,7 +73,7 @@ subprojects {
 // Headless checks run the real DSP code; nothing from Minecraft is needed.
 def regressionProject = subprojects.first()
 def compileRegressionTests = regressionProject.tasks.register('compileRegressionTests', JavaCompile) {
-	source rootProject.file('src/common/java/mix/cuemymusic/dsp'), rootProject.file('src/common/java/mix/cuemymusic/library/PackNames.java'), rootProject.file('src/common/java/mix/cuemymusic/PlayOrder.java'), rootProject.file('src/common/java/mix/cuemymusic/ListeningStats.java'), rootProject.file('src/common/java/mix/cuemymusic/Automix.java'), rootProject.file('src/common/java/mix/cuemymusic/Radio.java'), rootProject.file('src/common/java/mix/cuemymusic/TrackPools.java'), rootProject.file('src/common/java/mix/cuemymusic/UiAudit.java'), rootProject.file('src/common/java/mix/cuemymusic/PanelLayout.java'), rootProject.file('tests/java')
+	source rootProject.file('src/common/java/mix/cuemymusic/dsp'), rootProject.file('src/common/java/mix/cuemymusic/library/PackNames.java'), rootProject.file('src/common/java/mix/cuemymusic/PlayOrder.java'), rootProject.file('src/common/java/mix/cuemymusic/ListeningStats.java'), rootProject.file('src/common/java/mix/cuemymusic/Automix.java'), rootProject.file('src/common/java/mix/cuemymusic/Radio.java'), rootProject.file('src/common/java/mix/cuemymusic/TrackPools.java'), rootProject.file('src/common/java/mix/cuemymusic/UiAudit.java'), rootProject.file('src/common/java/mix/cuemymusic/PanelLayout.java'), rootProject.file('src/common/java/mix/cuemymusic/Lyrics.java'), rootProject.file('src/common/java/mix/cuemymusic/downloads'), rootProject.file('src/common/java/mix/cuemymusic/flow'), rootProject.file('tests/java')
 	classpath = files()
 	destinationDirectory = rootProject.layout.buildDirectory.dir('classes/regression')
 	options.release = minecraftTargets[regressionProject.name].java
@@ -127,16 +127,48 @@ def panelLayoutTest = regressionProject.tasks.register('panelLayoutTest', JavaEx
 	mainClass = 'mix.cuemymusic.PanelLayoutTest'
 }
 
+def lyricsTest = regressionProject.tasks.register('lyricsTest', JavaExec) {
+	dependsOn compileRegressionTests
+	classpath = files(compileRegressionTests.flatMap { it.destinationDirectory })
+	mainClass = 'mix.cuemymusic.LyricsTest'
+}
+
+def matchingTest = regressionProject.tasks.register('matchingTest', JavaExec) {
+	dependsOn compileRegressionTests
+	classpath = files(compileRegressionTests.flatMap { it.destinationDirectory })
+	mainClass = 'mix.cuemymusic.downloads.MatchingTest'
+}
+
+// The screens' and downloads' state machines, checked and walked as a player would. See design/STATE_MACHINES.md.
+def flowTest = regressionProject.tasks.register('flowTest', JavaExec) {
+	dependsOn compileRegressionTests
+	classpath = files(compileRegressionTests.flatMap { it.destinationDirectory })
+	mainClass = 'mix.cuemymusic.FlowTest'
+	workingDir = rootProject.projectDir
+}
+
 tasks.register('test') {
-	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest
+	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest, lyricsTest, matchingTest, flowTest
 }
 
 tasks.named('check') {
-	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest
+	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest, lyricsTest, matchingTest, flowTest
+}
+
+// Ornithe uses a separate Loom build from the modern, unobfuscated game.
+def legacyBuild = tasks.register('buildLegacy', Exec) {
+	group = 'build'
+	description = 'Builds the Ornithe 1.8.9 jar.'
+	commandLine rootProject.file('gradlew').absolutePath, '-p', rootProject.file('versions/1.8.9').absolutePath, 'build', '--console=plain'
 }
 
 tasks.register('buildAll', Sync) {
-	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest
+	dependsOn legacyBuild
+	from(file('versions/1.8.9/build/libs')) {
+		include '*.jar'
+		exclude '*-sources.jar', '*-dev.jar'
+	}
+	dependsOn regressionTest, playOrderTest, statsTest, automixTest, radioTest, trackPoolsTest, uiAuditTest, panelLayoutTest, lyricsTest, matchingTest, flowTest
 	group = 'build'
 	description = 'Builds every supported Minecraft version and collects the release JARs.'
 

@@ -1,5 +1,13 @@
 package mix.cuemymusic;
 
+import mix.cuemymusic.flow.Flows;
+import mix.cuemymusic.flow.Flows.HoldEvent;
+import mix.cuemymusic.flow.Flows.HoldState;
+import mix.cuemymusic.flow.Flows.OverlayEvent;
+import mix.cuemymusic.flow.Flows.OverlayState;
+import mix.cuemymusic.flow.Flows.PointerEvent;
+import mix.cuemymusic.flow.Flows.PointerState;
+import mix.cuemymusic.flow.Machine;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -34,6 +42,7 @@ import net.minecraft.sounds.SoundSource;
 import mix.cuemymusic.api.CuePanel;
 import mix.cuemymusic.api.CuePanels;
 import mix.cuemymusic.api.PanelCanvas;
+import mix.cuemymusic.downloads.DownloadsPanel;
 import mix.cuemymusic.dsp.Equalizer;
 import mix.cuemymusic.library.Art;
 import mix.cuemymusic.library.Catalog;
@@ -79,8 +88,9 @@ public final class CueScreen extends Screen {
     private static final Map<Identifier, Boolean> TEXTURE_EXISTS = new HashMap<>();
     private static final Map<Identifier, Integer> SHEET_HEIGHTS = new java.util.HashMap<>();
     private static final int LIB_ROW = 12;
-    private static final int LIB_SECTION = 14;
-    private static final Art NEW_PLAYLIST_ART = new Art.Initials("+", 0xFF2E2E2E, 0xFF242424);
+    /** A library row as Spotify's: a 22-pixel picture beside the name and what it is. */
+    private static final int LIB_ITEM = 28;
+    private static final int LIB_ART = 22;
     /** A block for each of the game's places, so each track pool looks like where it plays. */
     private static final Map<String, String> POOL_BLOCKS = Map.ofEntries(
             Map.entry("music.menu", "bookshelf"), Map.entry("music.game", "grass_block_side"),
@@ -111,7 +121,7 @@ public final class CueScreen extends Screen {
     }
 
     /** PLAYLIST is all game music; LIST is one of the player's own playlists; PANEL is an add-on's page. */
-    private enum View { PLAYLIST, LIKED, DISLIKED, RADIO, LIST, ARTIST, PACK, STATS, SEARCH, SETTINGS, PANEL, HOME, POOL }
+    private enum View { PLAYLIST, LIKED, DISLIKED, RADIO, LIST, ARTIST, PACK, STATS, SEARCH, SETTINGS, PANEL, POOL, LYRICS }
 
     /** A library row's right-click menu, cut to where it's on screen. */
     private record LibraryMenu(int x0, int y0, int x1, int y1, java.util.function.Supplier<List<MenuItem>> items) {
@@ -153,7 +163,8 @@ public final class CueScreen extends Screen {
     }
 
     /** Where an add-on page's text field was drawn, for clicks. */
-    private record FieldHit(int x0, int y0, int x1, int y1, String key) {
+    /** A text box's click area; {@code order} is how many clicks were drawn before it, so one drawn over it wins. */
+    private record FieldHit(int x0, int y0, int x1, int y1, String key, int order) {
         boolean contains(double x, double y) {
             return x >= x0 && x < x1 && y >= y0 && y < y1;
         }
@@ -192,9 +203,19 @@ public final class CueScreen extends Screen {
     private final Screen parent;
     private final CueConfig cfg = CueConfig.INSTANCE;
     private final CuePlayer player = CuePlayer.INSTANCE;
+    // The screen's flows: see Flows and design/STATE_MACHINES.md. Every change of mode goes through fire; the
+    // fields beside them (which divider, which row, which slider) say what the mode is about.
+    private final Machine.Run<PointerState, PointerEvent> pointer = Flows.POINTER.start();
+    private final Machine.Run<OverlayState, OverlayEvent> overlay = Flows.OVERLAY.start();
+    private final Machine.Run<HoldState, HoldEvent> hold = Flows.HOLD.start();
     private List<Hit> hits = new ArrayList<>();
     private List<Drag> drags = new ArrayList<>();
     private List<Hit> nextHits = new ArrayList<>();
+    /** The page's list as last drawn, so Space with nothing playing plays the page, as on Spotify. */
+    private String shownListKey, nextShownListKey;
+    /** How many clicks were drawn up to the last song row: any drawn later, over a row, is on top of it, as a popup. */
+    private int rowsEnd = Integer.MAX_VALUE, nextRowsEnd = Integer.MAX_VALUE;
+    private List<Track> shownList = List.of(), nextShownList = List.of();
     private List<Drag> nextDrags = new ArrayList<>();
     private Drag dragging;
     private View view = View.PLAYLIST;
@@ -204,6 +225,17 @@ public final class CueScreen extends Screen {
     private boolean ascending = true;
     private double scroll;
     private int scrollMax;
+    // The Lyrics page: the page it was opened from, which its button goes back to, and when you last scrolled it.
+    private View lyricsFrom = View.PLAYLIST;
+    private String lyricsFromKey;
+    private long lyricsScrolledAt;
+    /** The right panel shows the queue in place of the song playing. */
+    private boolean queueOpen;
+    /** The lyrics card in the right panel shows more than a preview. */
+    private boolean lyricsCardOpen;
+    /** The Now playing view's scroll, how far it goes, and where it is. */
+    private double npScroll;
+    private int npScrollMax, npX0, npX1, npTop, npBottom;
     private int centerX0, centerY0, centerX1, centerY1;
     private double seekPreview = -1;
     // A pitch, speed or EQ change on its way to the speakers.
@@ -211,6 +243,21 @@ public final class CueScreen extends Screen {
     private long applyStart;
     private String toast;
     private long toastUntil;
+    /** A message for the player from outside it, shown as its toast the next frame it draws. */
+    private static volatile String pendingNotice;
+    /** The tour's card showing, from 0, or -1 when it isn't on. */
+    private int tourStep = -1;
+    /** Where each part the tour points at was drawn this frame, as x0, y0, x1, y1. */
+    private final Map<String, int[]> tourTargets = new HashMap<>();
+    /** Pages opened before and after this one, newest first, for Cmd/Ctrl+←/→ as in a browser. */
+    private record Visit(View view, String key) {}
+    private final java.util.ArrayDeque<Visit> backPages = new java.util.ArrayDeque<>(), forwardPages = new java.util.ArrayDeque<>();
+    private boolean revisiting;
+    /** Previous (-1) or next (1) held, on the bar or by its key (-1 for the mouse), or 0. */
+    private int holdDir, holdKey;
+    private long holdSince, lastHoldSeek;
+    private static final long HOLD_MILLIS = 400, HOLD_STEP_MILLIS = 250;
+    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac");
     private List<RowHit> rowHits = new ArrayList<>();
     private List<RowHit> nextRowHits = new ArrayList<>();
     private List<LibraryMenu> libraryMenus = new ArrayList<>();
@@ -275,6 +322,8 @@ public final class CueScreen extends Screen {
     private boolean reordering;
     // The search box in a page's toolbar: whether it's open, and whether to put the cursor in it.
     private boolean pageFilterOpen;
+    /** The add-on page's own text box this frame, such as Downloads' filter: it takes the page's search. Null if it has none. */
+    private String panelField;
     private boolean focusPageFilter;
     private static final String PAGE_FILTER = "page-filter";
     /** The page's track list as shown last frame, and the y of its first row. */
@@ -328,9 +377,9 @@ public final class CueScreen extends Screen {
         auditStep = 0;
         for (String mode : Modes.available().stream().filter(x -> !x.equals("vanilla")).toList()) {
             String m = mode.equals("fx") ? "Vanilla + FX" : "Add-ons";
-            auditStep(m + " / Home", () -> {
+            auditStep(m + " / Start", () -> {
                 Modes.set(mode);
-                open(View.HOME, null);
+                openStart();
             });
             for (View v : List.of(View.PLAYLIST, View.LIKED, View.DISLIKED, View.RADIO, View.SEARCH, View.STATS, View.SETTINGS)) {
                 auditStep(m + " / " + words(v.name().toLowerCase(java.util.Locale.ROOT)), () -> open(v, null));
@@ -381,7 +430,7 @@ public final class CueScreen extends Screen {
         try {
             open(View.valueOf(colon < 0 ? page : page.substring(0, colon)), colon < 0 ? null : page.substring(colon + 1));
         } catch (IllegalArgumentException e) {
-            open(View.HOME, null);
+            openStart();
         }
         cfg.save();
         List<UiAudit.Finding> found = UiAudit.check(auditPages);
@@ -405,6 +454,9 @@ public final class CueScreen extends Screen {
 
     @Override
     protected void init() {
+        // Laid out again, or back from the game's key binds: a drag or a held button may have been let go elsewhere.
+        cancelPointer();
+        if (hold.fire(HoldEvent.CANCEL)) holdDir = 0;
         // Once per opening, not on every resize: reloads keep the library up to date in between.
         if (!restored) {
             restored = true;
@@ -413,7 +465,8 @@ public final class CueScreen extends Screen {
                 startAudit();
             }
             MusicLibrary.refresh();
-            String page = cfg.lastPage.isEmpty() ? View.HOME.name() : cfg.lastPage;
+            if (!cfg.tourDone && !cfg.vanilla) startTour();
+            String page = cfg.lastPage;
             int colon = page.indexOf(':');
             try {
                 View v = View.valueOf(colon < 0 ? page : page.substring(0, colon));
@@ -421,13 +474,16 @@ public final class CueScreen extends Screen {
                 if (v == View.SEARCH) openSearch();
                 else open(v, colon < 0 ? null : page.substring(colon + 1));
             } catch (IllegalArgumentException e) {
-                // Nothing saved yet, or a page that's gone: all game music.
+                // Nothing saved yet, or a page that's gone: the mode's own music.
+                openStart();
             }
         }
     }
 
     @Override
     public void onClose() {
+        cancelPointer();
+        hold.fire(HoldEvent.CANCEL);
         closeTransition();
         cfg.save();
         StatsFile.save();
@@ -436,13 +492,66 @@ public final class CueScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, BLACK);
+        g.fill(0, 0, g.guiWidth(), g.guiHeight(), BLACK);
+    }
+
+    /**
+     * How much bigger the player is drawn than the rest of the game: its own GUI scale over the game's.
+     * A scale too big for the window is the biggest that fits, as in the game's own setting.
+     */
+    private float scale() {
+        int game = minecraft.getWindow().getGuiScale();
+        if (cfg.playerScale == 0 || game == 0) return 1;
+        int most = minecraft.getWindow().calculateScale(0, minecraft.options.forceUnicodeFont().get());
+        return Math.min(cfg.playerScale, most) / (float) game;
+    }
+
+    /** The player in its own GUI scale: the page is laid out in the room that leaves, and drawn scaled to fill the window. */
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        float f = scale();
+        width = Math.round(g.guiWidth() / f);
+        height = Math.round(g.guiHeight() / f);
+        g.pose().pushMatrix();
+        g.pose().scale(f, f);
+        extractScaled(g, (int) (mouseX / f), (int) (mouseY / f), partialTick);
+        g.pose().popMatrix();
+    }
+
+    private MouseButtonEvent scaled(MouseButtonEvent e) {
+        float f = scale();
+        return f == 1 ? e : new MouseButtonEvent(e.x() / f, e.y() / f, e.buttonInfo());
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        return clicked(scaled(event), doubleClick);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        float f = scale();
+        return dragged(scaled(event), dx / f, dy / f);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        return released(scaled(event));
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        float f = scale();
+        return scrolled(x / f, y / f, horizontal, vertical);
+    }
+
+    private void extractScaled(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        holdTick();
         nextHits = new ArrayList<>();
         nextDrags = new ArrayList<>();
+        nextShownListKey = null;
+        nextShownList = List.of();
+        nextRowsEnd = Integer.MAX_VALUE;
         nextRowHits = new ArrayList<>();
         nextLibraryMenus = new ArrayList<>();
         nextFieldHits = new ArrayList<>();
@@ -454,6 +563,9 @@ public final class CueScreen extends Screen {
         if (cfg.vanilla) {
             drawVanilla(g, mouseX, mouseY);
             hits = nextHits;
+            shownListKey = nextShownListKey;
+            shownList = nextShownList;
+            rowsEnd = nextRowsEnd;
             drags = nextDrags;
             rowHits = nextRowHits;
             fieldHits = nextFieldHits;
@@ -466,8 +578,13 @@ public final class CueScreen extends Screen {
         int sideW = widths.library();
         int rightW = widths.nowPlaying();
         tooltip = null;
+        tooltipAnchorX = -1;
         int top = GAP;
         int bottom = height - BOTTOM;
+        tourTargets.clear();
+        tourTargets.put("library", new int[] {GAP, top, GAP + sideW, bottom - GAP});
+        tourTargets.put("bar", new int[] {0, bottom, width, height});
+        if (rightW > 0 && rightW != PanelLayout.NOW_STRIP) tourTargets.put("now", new int[] {width - GAP - rightW, top, width - GAP, bottom - GAP});
 
         drawLibrary(g, GAP, top, GAP + sideW, bottom - GAP, mouseX, mouseY);
         centerX0 = GAP * 2 + sideW;
@@ -479,6 +596,7 @@ public final class CueScreen extends Screen {
             if (mouseY < centerY0 + 10) scroll = Math.max(0, scroll - 6);
             else if (mouseY > centerY1 - 10) scroll = Math.min(scrollMax, scroll + 6);
         }
+        tourTargets.put("songs", new int[] {centerX0, centerY0, centerX1, centerY1});
         drawCenter(g, mouseX, mouseY);
         if (selectDragging) {
             int row = rowAt(mouseY);
@@ -499,14 +617,25 @@ public final class CueScreen extends Screen {
         }
         drawBottomBar(g, 0, bottom, width, height, mouseX, mouseY);
         drawDividers(g, mouseX, mouseY, sideW, rightW, top, bottom - GAP);
+        drawDevices(g, mouseX, mouseY);
+        String notice = pendingNotice;
+        if (notice != null) {
+            pendingNotice = null;
+            showToast(notice);
+        }
         if (renameBox != null) renameBox.extractRenderState(g, mouseX, mouseY, partialTick);
         drawSelectionBar(g);
         drawReorder(g, mouseX, mouseY);
         drawMenu(g, mouseX, mouseY);
+        drawShortcuts(g, mouseX, mouseY);
+        drawTour(g, mouseX, mouseY);
         drawToast(g);
-        if (tooltip != null && menu == null && dividerDrag == 0) drawTooltip(g, mouseX, mouseY);
+        if (tooltip != null && menu == null && pointer.is(PointerState.IDLE) && !touring()) drawTooltip(g, mouseX, mouseY);
 
         hits = nextHits;
+        shownListKey = nextShownListKey;
+        shownList = nextShownList;
+        rowsEnd = nextRowsEnd;
         drags = nextDrags;
         rowHits = nextRowHits;
         libraryMenus = nextLibraryMenus;
@@ -538,6 +667,9 @@ public final class CueScreen extends Screen {
 
     private void setVanilla(boolean on) {
         Modes.setVanilla(on);
+        // Back on, the mode it's back in replaces "Cue My Music is off".
+        if (!on) showToast(tr("cuemymusic.mode." + mode() + ".toast"));
+        if (!on && !cfg.tourDone) startTour();
     }
 
     // ---------------------------------------------------------------- panel dividers
@@ -548,6 +680,8 @@ public final class CueScreen extends Screen {
     private int libDivX = -1, nowDivX = -1, dividerTop, dividerBottom;
     /** Full text of a clipped or icon-only library row under the mouse, drawn on top at the end of the frame. */
     private List<String> tooltip;
+    /** Where the tooltip goes beside what it's for, or -1 to follow the pointer. */
+    private int tooltipAnchorX = -1, tooltipAnchorY;
 
     private void drawDividers(GuiGraphicsExtractor g, int mx, int my, int sideW, int rightW, int top, int bottom) {
         dividerTop = top;
@@ -581,16 +715,32 @@ public final class CueScreen extends Screen {
         }
     }
 
+    /**
+     * The tooltip, as Spotify's: a dark box with softened corners and a faint shadow, the
+     * name in white and anything below it dimmed. Beside what it's for when that's set
+     * (a picture in the narrow library), otherwise below and right of the pointer.
+     */
     private void drawTooltip(GuiGraphicsExtractor g, int mx, int my) {
         int w = 0;
         for (String l : tooltip) w = Math.max(w, font.width(l));
-        w += 10;
-        int h = tooltip.size() * 11 + 6;
-        int x = Math.min(mx + 10, width - w - 2), y = Math.min(my + 10, height - h - 2);
-        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, MENU_LINE);
-        g.fill(x, y, x + w, y + h, MENU_BG);
-        for (int i = 0; i < tooltip.size(); i++) g.text(font, tooltip.get(i), x + 5, y + 4 + i * 11, i == 0 ? WHITE : DIM, false);
+        w += 12;
+        int h = tooltip.size() * 11 + 8;
+        int x, y;
+        if (tooltipAnchorX >= 0) {
+            x = Math.min(tooltipAnchorX, width - w - 2);
+            y = Math.clamp(tooltipAnchorY - h / 2, 2, height - h - 2);
+        } else {
+            x = Math.min(mx + 10, width - w - 2);
+            y = Math.min(my + 12, height - h - 2);
+        }
+        g.nextStratum();
+        g.fill(x + 1, y + 2, x + w + 1, y + h + 2, 0x55000000);
+        g.fill(x + 1, y, x + w - 1, y + h, TOOLTIP_BG);
+        g.fill(x, y + 1, x + w, y + h - 1, TOOLTIP_BG);
+        for (int i = 0; i < tooltip.size(); i++) g.text(font, tooltip.get(i), x + 6, y + 5 + i * 11, i == 0 ? WHITE : DIM, false);
     }
+
+    private static final int TOOLTIP_BG = 0xFF282828;
 
     // ---------------------------------------------------------------- library
 
@@ -598,18 +748,27 @@ public final class CueScreen extends Screen {
         g.fill(x0, y0, x1, y1, PANEL);
         boolean icons = PanelLayout.iconOnly(x1 - x0);
         libraryIcons = icons;
-        if (!icons) g.text(font, clip(tr("cuemymusic.library"), x1 - x0 - 42), x0 + 6, y0 + 7, WHITE, false);
-        // Search, at the right of the heading; with pictures only, under home.
-        int sx = icons ? (x0 + x1) / 2 - 4 : x1 - 15, sy = icons ? y0 + 20 : y0 + 5;
-        boolean searchHover = mx >= sx - 3 && mx < sx + 12 && my >= sy - 3 && my < sy + 12;
-        searchIcon(g, sx, sy, view == View.SEARCH ? GREEN : searchHover ? WHITE : DIM);
-        nextHits.add(new Hit(sx - 3, sy - 3, sx + 12, sy + 12, this::openSearch));
-        // Home, left of search.
-        int hx = icons ? sx : sx - 15, hy = icons ? y0 + 5 : sy;
-        boolean homeHover = mx >= hx - 3 && mx < hx + 12 && my >= hy - 3 && my < hy + 12;
-        pixels(g, hx, hy, view == View.HOME ? GREEN : homeHover ? WHITE : DIM,
-                "....X....", "...XXX...", "..XXXXX..", ".XXXXXXX.", "XXXXXXXXX", ".XX...XX.", ".XX...XX.", ".XX...XX.", ".XXXXXXX.");
-        nextHits.add(new Hit(hx - 3, hy - 3, hx + 12, hy + 12, () -> open(View.HOME, null)));
+        if (!icons) g.text(font, clip(tr("cuemymusic.library"), x1 - x0 - 46), x0 + 7, y0 + 8, WHITE, false);
+        // As Spotify's: + for a new playlist at the right of the heading. With pictures only: home, search, then +.
+        int px = icons ? (x0 + x1) / 2 - 7 : x1 - 19, py = icons ? y0 + 19 : y0 + 4;
+        boolean plusHover = mx >= px && mx < px + 15 && my >= py && my < py + 15;
+        roundButton(g, px, py, 15, plusHover ? 0xFF3A3A3A : 0xFF242424);
+        g.fill(px + 4, py + 7, px + 11, py + 8, plusHover ? WHITE : DIM);
+        g.fill(px + 7, py + 4, px + 8, py + 11, plusHover ? WHITE : DIM);
+        nextHits.add(new Hit(px, py, px + 15, py + 15, this::newPlaylist));
+        if (plusHover) {
+            tooltip = List.of(tr("cuemymusic.playlists.new"));
+            tooltipAnchorX = icons ? x1 + 4 : -1;
+            tooltipAnchorY = py + 7;
+        }
+        // Search: with pictures only, on top; otherwise on the row under the chips, drawn there.
+        int sx = icons ? (x0 + x1) / 2 - 4 : -100, sy = icons ? y0 + 5 : -100;
+        if (icons) {
+            boolean searchHover = mx >= sx - 3 && mx < sx + 12 && my >= sy - 3 && my < sy + 12;
+            searchIcon(g, sx, sy, view == View.SEARCH ? GREEN : searchHover ? WHITE : DIM);
+            nextHits.add(new Hit(sx - 3, sy - 3, sx + 12, sy + 12, this::openSearch));
+            tourTargets.put("search", new int[] {sx - 3, sy - 3, sx + 12, sy + 12});
+        }
 
         List<Track> all = MusicLibrary.gameMusic();
         // Each mode shows its own music: the game's artists, or the add-ons' artists and packs.
@@ -634,95 +793,99 @@ public final class CueScreen extends Screen {
 
         // Stats and Settings stay at the bottom; everything above them scrolls.
         int big = icons || y1 - y0 > 200 ? 22 : 14;
-        int rowH = icons ? 22 : LIB_ROW;
+        int rowH = icons ? 22 : LIB_ITEM;
         int settingsY = y1 - big - 2;
         int statsY = settingsY - big;
         libraryX0 = x0;
         libraryX1 = x1;
-        libraryTop = icons ? y0 + 34 : drawLibraryTools(g, x0, y0 + 18, x1, mx, my);
+        libraryTop = icons ? y0 + 37 : drawLibraryTools(g, x0, y0 + 22, x1, mx, my);
         libraryBottom = statsY - 2;
         g.enableScissor(x0, libraryTop, x1, libraryBottom);
         int y = libraryTop + 2 - (int) libraryScroll;
         int start = y;
 
-        String filter = cfg.libraryFilter;
-        boolean showQuick = icons || !filter.equals("artists"), showArtists = icons || !filter.equals("playlists");
-        boolean showLists = icons || !filter.equals("artists");
-        if (showQuick) {
+        // One list, as Spotify's: the lists everyone has pinned on top, then artists, packs, playlists and
+        // track pools together in the library's order, each saying what it is. The chips narrow it.
+        String filter = icons ? "all" : cfg.libraryFilter;
+        List<LibEntry> pinned = new ArrayList<>(), rest = new ArrayList<>();
+        if (!filter.equals("artists")) {
             if (!addons) {
-                y = libraryItem(g, x0, y, x1, big, PLAYLIST_ART, tr("cuemymusic.playlist.title"),
-                        tr("cuemymusic.playlist.subtitle", all.size()), view == View.PLAYLIST, mx, my, () -> open(View.PLAYLIST, null),
-                        () -> listMenu(CuePlayer.ALL, all, null));
+                pinned.add(new LibEntry(CuePlayer.ALL, tr("cuemymusic.playlist.title"), PLAYLIST_ART, kindCount("playlist", all.size()), false,
+                        view == View.PLAYLIST, () -> open(View.PLAYLIST, null), () -> listMenu(CuePlayer.ALL, all, null), ""));
             }
             // Liked Songs is there once something is liked, like any playlist.
             List<Track> liked = liked();
             if (!liked.isEmpty() || view == View.LIKED) {
-                y = libraryItem(g, x0, y, x1, big, LIKED_ART, tr("cuemymusic.liked.title"),
-                        tr("cuemymusic.playlist.subtitle", liked.size()), view == View.LIKED, mx, my, () -> open(View.LIKED, null),
-                        () -> listMenu("liked", liked, null));
+                pinned.add(new LibEntry("liked", tr("cuemymusic.liked.title"), LIKED_ART, kindCount("playlist", liked.size()), false,
+                        view == View.LIKED, () -> open(View.LIKED, null), () -> listMenu("liked", liked, null), ""));
             }
             // Radio is for add-on songs; the game's music already comes on its own in Vanilla + FX.
-            if (addons) y = libraryItem(g, x0, y, x1, big, RADIO_ART, tr("cuemymusic.radio.title"), tr("cuemymusic.radio.subtitle"),
-                    view == View.RADIO, mx, my, () -> open(View.RADIO, null), () -> List.of(
+            if (addons) pinned.add(new LibEntry(CuePlayer.RADIO, tr("cuemymusic.radio.title"), RADIO_ART, tr("cuemymusic.radio.subtitle"), false,
+                    view == View.RADIO, () -> open(View.RADIO, null), () -> List.of(
                             new MenuItem(MenuIcon.RADIO, tr("cuemymusic.radio.start_all"), () -> {
                                 player.startRadio(null);
                                 open(View.RADIO, null);
-                            })));
+                            })), ""));
             if (!disliked.isEmpty() || view == View.DISLIKED) {
-                y = libraryItem(g, x0, y, x1, big, DISLIKED_ART, tr("cuemymusic.disliked.title"),
-                        tr("cuemymusic.playlist.subtitle", disliked.size()), view == View.DISLIKED, mx, my, () -> open(View.DISLIKED, null));
+                pinned.add(new LibEntry("disliked", tr("cuemymusic.disliked.title"), DISLIKED_ART, kindCount("playlist", disliked.size()), false,
+                        view == View.DISLIKED, () -> open(View.DISLIKED, null), null, ""));
             }
             for (CuePanel panel : addons ? panels : List.<CuePanel>of()) {
-                y = libraryItem(g, x0, y, x1, big, panel.icon(), panel.title(), panel.subtitle(),
-                        view == View.PANEL && panel.id().equals(key), mx, my, () -> open(View.PANEL, panel.id()));
-            }
-            y += 4;
-        }
-
-        if (showArtists && !artists.isEmpty()) {
-            y = librarySection(g, x0, y, x1, "artists", tr("cuemymusic.section.artists"), artists.size(), mx, my);
-            if (!folded("artists")) {
-                for (String a : artists) {
-                    Art art = artistArt(a);
-                    y = libraryItem(g, x0, y, x1, rowH, art, a, null, view == View.ARTIST && a.equals(key), mx, my,
-                            () -> open(View.ARTIST, a), () -> listMenu("artist:" + a, Modes.only(MusicLibrary.songsBy(a)), null));
-                }
+                pinned.add(new LibEntry("panel:" + panel.id(), panel.title(), panel.icon(), panel.subtitle(), false,
+                        view == View.PANEL && panel.id().equals(key), () -> open(View.PANEL, panel.id()), null, ""));
             }
         }
-        if (showArtists && !addons && !packs.isEmpty()) {
-            y = librarySection(g, x0, y, x1, "packs", tr("cuemymusic.section.packs"), packs.size(), mx, my);
-            if (!folded("packs")) {
-                for (PackInfo p : packs) {
-                    y = libraryItem(g, x0, y, x1, rowH, p.art(), p.name(), null, view == View.PACK && p.id().equals(key), mx, my,
-                            () -> open(View.PACK, p.id()), () -> listMenu("pack:" + p.id(), Modes.only(MusicLibrary.byPack(p.id())), null));
-                }
+        // Artists sit in one folder, closed unless opened, so a long list of them doesn't bury the playlists.
+        // The Artists chip shows them all.
+        List<LibEntry> artistRows = new ArrayList<>();
+        if (!filter.equals("playlists")) {
+            for (String a : artists) {
+                artistRows.add(new LibEntry("artist:" + a, a, artistArt(a), tr("cuemymusic.library.kind.artist"), true,
+                        view == View.ARTIST && a.equals(key), () -> open(View.ARTIST, a),
+                        () -> listMenu("artist:" + a, Modes.only(MusicLibrary.songsBy(a)), null), ""));
             }
         }
-        if (showLists) {
-            // Your playlists and, in Vanilla + FX, the game's track pools: playlists too, that you can change.
-            List<LibraryList> lists = new ArrayList<>();
+        if (!filter.equals("artists")) {
+            // Resource packs' pages sit in the mode their songs play in.
+            for (PackInfo p : addons == cfg.packMusicInAddOns ? packs : List.<PackInfo>of()) {
+                List<Track> songs = Modes.only(MusicLibrary.byPack(p.id()));
+                rest.add(new LibEntry("pack:" + p.id(), p.name(), p.art(), kindCount("pack", songs.size()), false,
+                        view == View.PACK && p.id().equals(key), () -> open(View.PACK, p.id()), () -> listMenu("pack:" + p.id(), songs, null), ""));
+            }
             for (CueConfig.Playlist p : playlists) {
-                lists.add(new LibraryList("list:" + p.id(), p.name(), Art.initials(p.name()), "", view == View.LIST && p.id().equals(key),
-                        () -> open(View.LIST, p.id()), () -> listMenu("list:" + p.id(), Modes.only(MusicLibrary.tracks(p.songs())), p)));
+                rest.add(new LibEntry("list:" + p.id(), p.name(), Art.initials(p.name()), kindCount("playlist", p.songs().size()), false,
+                        view == View.LIST && p.id().equals(key), () -> open(View.LIST, p.id()),
+                        () -> listMenu("list:" + p.id(), Modes.only(MusicLibrary.tracks(p.songs())), p), ""));
             }
+            // In Vanilla + FX, the game's track pools: playlists too, that you can change.
             for (Identifier p : addons ? List.<Identifier>of() : sortedPools()) {
                 String id = p.toString();
                 String name = cfg.poolEdit(id).isEmpty() ? poolName(p) : tr("cuemymusic.pool.edited_name", poolName(p));
-                lists.add(new LibraryList("pool:" + id, name, poolArt(p), p.getNamespace().equals("minecraft") ? "game" : "addon",
-                        view == View.POOL && id.equals(key), () -> open(View.POOL, id), () -> poolListMenu(p)));
-            }
-            lists = librarySorted(lists, LibraryList::name, LibraryList::key);
-            y = librarySection(g, x0, y, x1, "playlists", tr("cuemymusic.section.playlists"), lists.size(), mx, my);
-            if (!folded("playlists") || lists.isEmpty()) {
-                for (LibraryList l : lists) {
-                    auditOrigin = l.origin();
-                    y = libraryItem(g, x0, y, x1, rowH, l.art(), l.name(), null, l.selected(), mx, my, l.open(), l.menu());
-                }
-                auditOrigin = "";
-                y = libraryItem(g, x0, y, x1, rowH, NEW_PLAYLIST_ART, tr("cuemymusic.playlists.new"), null, false, mx, my,
-                        this::newPlaylist);
+                rest.add(new LibEntry("pool:" + id, name, poolArt(p), tr("cuemymusic.library.kind.pool"), false,
+                        view == View.POOL && id.equals(key), () -> open(View.POOL, id), () -> poolListMenu(p),
+                        p.getNamespace().equals("minecraft") ? "game" : "addon"));
             }
         }
+        auditSection = "library";
+        for (LibEntry e : pinned) y = libraryEntry(g, x0, y, x1, rowH, e, mx, my);
+        artistRows = librarySorted(artistRows, LibEntry::name, LibEntry::key);
+        if (filter.equals("artists")) {
+            for (LibEntry e : artistRows) y = libraryEntry(g, x0, y, x1, rowH, e, mx, my);
+        } else if (!artistRows.isEmpty()) {
+            boolean open = cfg.isCollapsed(ARTISTS_OPEN);
+            y = libraryEntry(g, x0, y, x1, rowH, new LibEntry("folder:artists", tr("cuemymusic.library.artists"), ARTISTS_ART,
+                    tr("cuemymusic.library.folder", artistRows.size()), false, false, () -> cfg.toggleCollapsed(ARTISTS_OPEN), null, ""), mx, my);
+            if (!libraryIcons) folderChevron(g, x1 - 14, y - rowH / 2 - 2, open);
+            if (open) {
+                for (LibEntry e : artistRows) y = libraryEntry(g, x0, y, x1, rowH, e, mx, my);
+                if (libraryIcons) {
+                    // With pictures only, a line closes the folder's artists off.
+                    g.fill(x0 + 8, y + 1, x1 - 8, y + 2, 0xFF3A3A3A);
+                    y += 3;
+                }
+            }
+        }
+        for (LibEntry e : librarySorted(rest, LibEntry::name, LibEntry::key)) y = libraryEntry(g, x0, y, x1, rowH, e, mx, my);
         auditOrigin = "";
         auditSection = "bottom";
         g.disableScissor();
@@ -741,8 +904,14 @@ public final class CueScreen extends Screen {
         libraryBottom = y1;
         libraryItem(g, x0, statsY, x1, big, STATS_ART, tr("cuemymusic.stats.title"), tr("cuemymusic.stats.subtitle"),
                 view == View.STATS, mx, my, () -> open(View.STATS, null));
+        tourTargets.put("settings", new int[] {x0, settingsY, x1, settingsY + big});
         libraryItem(g, x0, settingsY, x1, big, SETTINGS_ART, tr("cuemymusic.settings"), tr("cuemymusic.settings.subtitle"),
                 view == View.SETTINGS, mx, my, () -> open(View.SETTINGS, null));
+        // A newer version: a green dot on Settings, where it's offered.
+        if (Updates.available() != null) {
+            int dx = libraryIcons ? x1 - 9 : x1 - 12, dy = libraryIcons ? settingsY + 4 : settingsY + big / 2 - 2;
+            g.fill(dx, dy, dx + 4, dy + 4, GREEN);
+        }
     }
 
     /** The add-on page that stands in for pack {@code packId}, or null. */
@@ -753,12 +922,61 @@ public final class CueScreen extends Screen {
         return null;
     }
 
-    /** A playlist in the library: one of yours, or one of the game's track pools. */
-    private record LibraryList(String key, String name, Art art, String origin, boolean selected, Runnable open,
-            java.util.function.Supplier<List<MenuItem>> menu) {
+    private static final List<String> LIBRARY_SORTS = List.of("recents", "alphabetical", "default");
+
+    /** A row in the library: what it is under its name, and whether its picture is round, as an artist's. */
+    private record LibEntry(String key, String name, Art art, String subtitle, boolean round, boolean selected, Runnable open,
+            java.util.function.Supplier<List<MenuItem>> menu, String origin) {
     }
 
-    private static final List<String> LIBRARY_SORTS = List.of("recents", "alphabetical", "default");
+    /** In the config's list of folded sections while the Artists folder is open: it starts closed. */
+    private static final String ARTISTS_OPEN = "artists_open";
+    private static final Art ARTISTS_ART = new Art.Initials("A", 0xFF3A3A3A, 0xFF242424);
+
+    /** A chevron at the right of the Artists folder: down when open, right when closed. */
+    private static void folderChevron(GuiGraphicsExtractor g, int x, int y, boolean open) {
+        for (int i = 0; i < 3; i++) {
+            if (open) g.fill(x + i, y + i, x + 5 - i, y + i + 1, DIM);
+            else g.fill(x + i, y - 1 + i, x + i + 1, y + 4 - i, DIM);
+        }
+    }
+
+    /** "Playlist · 9 songs", "Pack · 12 songs". */
+    private String kindCount(String kind, int songs) {
+        return tr("cuemymusic.library.kind." + kind) + " · " + tr(songs == 1 ? "cuemymusic.playlist.subtitle_one" : "cuemymusic.playlist.subtitle", songs);
+    }
+
+    private int libraryEntry(GuiGraphicsExtractor g, int x0, int y, int x1, int h, LibEntry e, int mx, int my) {
+        auditOrigin = e.origin();
+        int at = y;
+        y = libraryItem(g, x0, y, x1, h, e.art(), e.name(), e.subtitle(), e.selected(), mx, my, e.open(), e.menu());
+        if (e.key().equals("panel:" + DownloadsPanel.INSTANCE.id())) tourTargets.put("downloads", new int[] {x0, at, x1, at + h});
+        auditOrigin = "";
+        if (e.round() && at + h >= libraryTop && at <= libraryBottom) {
+            // An artist's picture is round: its corners painted over in what's behind the row.
+            boolean hover = libraryHover(x0, at, x1, at + h, mx, my);
+            int bg = e.selected() ? SELECTED : hover ? ROW_HOVER : PANEL;
+            int size = libraryIcons ? Math.min(16, h - 2) : LIB_ART;
+            int ax = libraryIcons ? (x0 + x1 - size) / 2 : x0 + 6, ay = at + (h - size) / 2;
+            if (libraryIcons && (e.selected() || hover)) bg = e.selected() ? SELECTED : ROW_HOVER;
+            g.enableScissor(x0, libraryTop, x1, libraryBottom);
+            roundCorners(g, ax, ay, size, bg);
+            g.disableScissor();
+        }
+        return y;
+    }
+
+    /** Paints the corners of a {@code size} square outside its circle in {@code bg}. */
+    private static void roundCorners(GuiGraphicsExtractor g, int x, int y, int size, int bg) {
+        double r = size / 2.0;
+        for (int row = 0; row < size; row++) {
+            double dy = row + 0.5 - r;
+            int inset = (int) Math.round(r - Math.sqrt(Math.max(0, r * r - dy * dy)));
+            if (inset <= 0) continue;
+            g.fill(x, y + row, x + inset, y + row + 1, bg);
+            g.fill(x + size - inset, y + row, x + size, y + row + 1, bg);
+        }
+    }
 
     /** The mode: "vanilla" (pure vanilla, the mod off), "fx" (the game's music with effects) or "addons". */
     private String mode() {
@@ -769,7 +987,7 @@ public final class CueScreen extends Screen {
     private void setMode(String m) {
         if (!Modes.set(m)) return;
         libraryScroll = 0;
-        if (!m.equals("vanilla") && view != View.SETTINGS) open(View.HOME, null);
+        if (!m.equals("vanilla") && view != View.SETTINGS) openStart();
         showToast(tr("cuemymusic.mode." + m + ".toast"));
     }
 
@@ -785,7 +1003,9 @@ public final class CueScreen extends Screen {
         boolean full = modes.stream().allMatch(m -> font.width(tr("cuemymusic.mode." + m)) + 6 <= w / 3);
         List<String> labels = modes.stream().map(m -> tr("cuemymusic.mode." + m + (full ? "" : ".short"))).toList();
         y = segmented(g, x0, y, x1, mx, my, labels, modes.indexOf(current), i -> setMode(modes.get(i)));
-        Component what = Component.translatable("cuemymusic.mode." + current + ".desc");
+        // Sound packs' songs play in the mode Resource pack music picks, so the two descriptions say where.
+        boolean packs = cfg.packMusicInAddOns && !current.equals("vanilla");
+        Component what = Component.translatable("cuemymusic.mode." + current + (packs ? ".packs" : "") + ".desc");
         g.textWithWordWrap(font, what, x0, y, w, FAINT, false);
         return y + font.wordWrapHeight(what, w) + 4;
     }
@@ -821,7 +1041,7 @@ public final class CueScreen extends Screen {
             int cw = font.width(label) + 10;
             if (cx + cw > x1 - 4) break;
             boolean on = cfg.libraryFilter.equals(f), over = mx >= cx && mx < cx + cw && my >= y && my < y + 13;
-            g.fill(cx, y, cx + cw, y + 13, on ? WHITE : over ? 0xFF3A3A3A : 0xFF2A2A2A);
+            chip(g, cx, y, cw, on ? WHITE : over ? 0xFF3A3A3A : 0xFF2A2A2A);
             g.text(font, label, cx + 5, y + 3, on ? BLACK : WHITE, false);
             nextHits.add(new Hit(cx, y, cx + cw, y + 13, () -> {
                 cfg.libraryFilter = on ? "all" : f;
@@ -830,13 +1050,24 @@ public final class CueScreen extends Screen {
             }));
             cx += cw + 4;
         }
-        y += 17;
-        String sort = tr("cuemymusic.library.sort." + cfg.librarySort) + " \u25BC";
-        int sw = font.width(sort);
-        boolean hover = mx >= x0 + 4 && mx < x0 + 8 + sw && my >= y - 1 && my < y + 10;
-        g.text(font, clip(sort, x1 - x0 - 12), x0 + 6, y, hover ? WHITE : DIM, false);
-        int menuY = y + 11;
-        nextHits.add(new Hit(x0 + 4, y - 1, x0 + 8 + sw, y + 10, () -> {
+        y += 19;
+        // Search at the left, the order at the right with a list icon, as Spotify's.
+        int sx = x0 + 8;
+        boolean searchHover = mx >= sx - 3 && mx < sx + 12 && my >= y - 3 && my < y + 12;
+        searchIcon(g, sx, y, view == View.SEARCH ? GREEN : searchHover ? WHITE : DIM);
+        nextHits.add(new Hit(sx - 3, y - 3, sx + 12, y + 12, this::openSearch));
+        tourTargets.put("search", new int[] {sx - 3, y - 3, sx + 12, y + 12});
+        String sort = tr("cuemymusic.library.sort." + cfg.librarySort);
+        int sw = font.width(sort), lx = x1 - 14, tx = lx - 5 - sw;
+        boolean hover = mx >= tx - 2 && mx < x1 - 4 && my >= y - 2 && my < y + 11;
+        int color = hover ? WHITE : DIM;
+        if (tx > sx + 16) g.text(font, sort, tx, y + 1, color, false);
+        for (int k = 0; k < 3; k++) {
+            g.fill(lx, y + 1 + k * 3, lx + 1, y + 2 + k * 3, color);
+            g.fill(lx + 2, y + 1 + k * 3, lx + 8 - k * 2, y + 2 + k * 3, color);
+        }
+        int menuY = y + 12;
+        nextHits.add(new Hit(tx - 2, y - 2, x1 - 4, y + 11, () -> {
             List<MenuItem> items = new ArrayList<>();
             for (String option : LIBRARY_SORTS) {
                 String label = (option.equals(cfg.librarySort) ? "\u2713 " : "    ") + tr("cuemymusic.library.sort." + option);
@@ -845,9 +1076,15 @@ public final class CueScreen extends Screen {
                     cfg.save();
                 }));
             }
-            showMenu(new Menu(x0 + 4, menuY, items));
+            showMenu(new Menu(tx - 2, menuY, items));
         }));
-        return y + 12;
+        return y + 15;
+    }
+
+    /** A pill: a box with its corners taken off, as Spotify's chips. */
+    private static void chip(GuiGraphicsExtractor g, int x, int y, int w, int color) {
+        g.fill(x + 1, y, x + w - 1, y + 13, color);
+        g.fill(x, y + 1, x + w, y + 12, color);
     }
 
     /** {@code items} in the library's order: as they come, by name, or most recently played first. */
@@ -864,35 +1101,6 @@ public final class CueScreen extends Screen {
 
     /** True while the library shows pictures only; set each frame. */
     private boolean libraryIcons;
-
-    /** A section is folded only when the library has room for its heading to say so. */
-    private boolean folded(String id) {
-        return !libraryIcons && cfg.isCollapsed(id);
-    }
-
-    /** A section heading that folds its rows away when clicked. Shows the count while folded. */
-    private int librarySection(GuiGraphicsExtractor g, int x0, int y, int x1, String id, String label, int count, int mx, int my) {
-        // An empty section stays open, so what would go in it (such as New playlist) shows.
-        boolean folded = folded(id) && count > 0;
-        auditSection = id;
-        if (libraryIcons) {
-            if (y + LIB_SECTION >= libraryTop && y <= libraryBottom) g.fill(x0 + 8, y + LIB_SECTION / 2, x1 - 8, y + LIB_SECTION / 2 + 1, 0xFF3A3A3A);
-            return y + LIB_SECTION;
-        }
-        if (audit != null && folded) audit.fact("count " + label, count);
-        boolean hover = libraryHover(x0, y, x1, y + LIB_SECTION, mx, my);
-        int color = hover ? WHITE : DIM;
-        int ay = y + 5;
-        if (folded) {
-            for (int i = 0; i < 3; i++) g.fill(x0 + 7 + i, ay + i - 1, x0 + 8 + i, ay + 4 - i, color);
-        } else {
-            for (int i = 0; i < 3; i++) g.fill(x0 + 6 + i, ay + i, x0 + 11 - i, ay + i + 1, color);
-        }
-        String text = folded ? label + "  " + count : label;
-        g.text(font, clip("heading", text, x1 - x0 - 20), x0 + 15, y + 3, color, false);
-        libraryHit(x0, y, x1, y + LIB_SECTION, () -> cfg.toggleCollapsed(id));
-        return y + LIB_SECTION;
-    }
 
     private boolean libraryHover(int x0, int y0, int x1, int y1, int mx, int my) {
         return mx >= x0 && mx < x1 && my >= Math.max(y0, libraryTop) && my < Math.min(y1, libraryBottom);
@@ -919,7 +1127,7 @@ public final class CueScreen extends Screen {
             items.add(new MenuItem(MenuIcon.PLAY, tr("cuemymusic.menu.play"), () -> player.playAll(listKey, tracks)));
             items.add(new MenuItem(MenuIcon.PLUS, tr("cuemymusic.queue.add_all"), () -> {
                 player.enqueueAll(tracks);
-                showToast(tr("cuemymusic.queue.added_all", tracks.size()));
+                showToast(tr(tracks.size() == 1 ? "cuemymusic.queue.added_all_one" : "cuemymusic.queue.added_all", tracks.size()));
             }));
             if (radioHere()) {
                 items.add(new MenuItem(MenuIcon.RADIO, tr("cuemymusic.menu.radio"), () -> {
@@ -945,6 +1153,14 @@ public final class CueScreen extends Screen {
         return items;
     }
 
+    /**
+     * A delete that asks once more, as deleting a playlist does: the menu turns into the one item
+     * that does it, so a stray click deletes nothing.
+     */
+    private MenuItem confirmDelete(String label, String confirm, Runnable run) {
+        return new MenuItem(MenuIcon.DELETE, label, () -> showMenu(new Menu(menuX, menuY, List.of(new MenuItem(MenuIcon.DELETE, confirm, run)))));
+    }
+
     /** Where the last menu opened, so a confirmation can open in its place. */
     private int menuX, menuY;
 
@@ -961,21 +1177,26 @@ public final class CueScreen extends Screen {
         } else if (selected || hover) {
             g.fill(x0 + 2, y, x1 - 2, y + h, selected ? SELECTED : ROW_HOVER);
         }
-        int artSize = Math.min(16, h - 2);
+        int artSize = libraryIcons || subtitle == null || h < LIB_ITEM ? Math.min(16, h - 2) : LIB_ART;
         if (libraryIcons) {
             // Pictures only: the name is in a tooltip.
             art(g, art, (x0 + x1 - artSize) / 2, y + (h - artSize) / 2, artSize);
-            if (hover) tooltip = subtitle == null ? List.of(title) : List.of(title, subtitle);
+            if (hover) {
+                tooltip = subtitle == null ? List.of(title) : List.of(title, subtitle);
+                tooltipAnchorX = x1 + 4;
+                tooltipAnchorY = y + h / 2;
+            }
         } else {
-            int ax = subtitle == null ? x0 + 15 : x0 + 5;
+            int ax = subtitle == null ? x0 + 15 : h >= LIB_ITEM ? x0 + 6 : x0 + 5;
             art(g, art, ax, y + (h - artSize) / 2, artSize);
-            int tx = ax + artSize + 4;
+            int tx = ax + artSize + (h >= LIB_ITEM ? 6 : 4);
             int w = x1 - tx - 5;
             boolean two = subtitle != null && h >= 21;
             String shownTitle = clip(two ? "label" : "row", title, w), shownSub = two ? clip(subtitle, w) : null;
             if (two) {
-                g.text(font, shownTitle, tx, y + 3, selected ? GREEN : WHITE, false);
-                g.text(font, shownSub, tx, y + 12, DIM, false);
+                int ty = y + (h - 19) / 2;
+                g.text(font, shownTitle, tx, ty, selected ? GREEN : WHITE, false);
+                g.text(font, shownSub, tx, ty + 11, DIM, false);
             } else {
                 g.text(font, shownTitle, tx, y + (h - 8) / 2, selected ? GREEN : subtitle == null && !hover ? DIM : WHITE, false);
             }
@@ -995,8 +1216,17 @@ public final class CueScreen extends Screen {
         return mode().equals("addons");
     }
 
+    /** The mode's own music: all the game's songs, or in Add-ons your downloads. */
+    private void openStart() {
+        if (mode().equals("addons")) open(View.PANEL, DownloadsPanel.INSTANCE.id());
+        else open(View.PLAYLIST, null);
+    }
+
     private void open(View v, String k) {
-        if (v == View.RADIO && !radioHere()) v = View.HOME;
+        if (v == View.RADIO && !radioHere()) {
+            openStart();
+            return;
+        }
         // A pack an add-on's page stands in for opens as that page: one place for its songs.
         CuePanel standIn = v == View.PACK && k != null ? panelFor(k) : null;
         if (standIn != null) {
@@ -1006,13 +1236,20 @@ public final class CueScreen extends Screen {
         // Each mode's own pages: the game's lists in Vanilla + FX, the packs in Add-ons.
         boolean addons = mode().equals("addons");
         if (addons && (v == View.PLAYLIST || v == View.POOL) || !addons && (v == View.PACK || v == View.PANEL)) {
-            v = View.HOME;
-            k = null;
+            v = addons ? View.PANEL : View.PLAYLIST;
+            k = addons ? DownloadsPanel.INSTANCE.id() : null;
         }
         cfg.lastPage = k == null ? v.name() : v.name() + ":" + k;
         finishRename(true);
         clearSelection();
         if (v != view || !java.util.Objects.equals(k, key)) {
+            if (!revisiting && view != null) {
+                backPages.push(new Visit(view, key));
+                if (backPages.size() > 50) backPages.removeLast();
+                forwardPages.clear();
+            }
+            // A drag on the old page ends with it, rather than dropping or clicking on the new one.
+            cancelPointer();
             fields.clear();
             fieldSubmits.clear();
             unfocusField();
@@ -1022,6 +1259,16 @@ public final class CueScreen extends Screen {
         view = v;
         key = k;
         scroll = 0;
+    }
+
+    /** Back (-1) or forward (1) through the pages opened, as a browser's arrows. */
+    private void revisit(int dir) {
+        Visit to = (dir < 0 ? backPages : forwardPages).poll();
+        if (to == null) return;
+        (dir < 0 ? forwardPages : backPages).push(new Visit(view, key));
+        revisiting = true;
+        open(to.view(), to.key());
+        revisiting = false;
     }
 
     // -------------------------------------------------------------- playlists
@@ -1079,7 +1326,7 @@ public final class CueScreen extends Screen {
             player.enqueue(t);
             showToast(tr("cuemymusic.queue.added"));
         }));
-        if (Modes.allows(t)) {
+        if (dislikable(t)) {
             boolean disliked = isDisliked(t);
             items.add(new MenuItem(disliked ? MenuIcon.DISLIKED : MenuIcon.DISLIKE,
                     tr(disliked ? "cuemymusic.menu.undislike" : "cuemymusic.menu.dislike"), () -> toggleDisliked(t)));
@@ -1110,7 +1357,7 @@ public final class CueScreen extends Screen {
         if (panel != null) {
             for (CuePanel.Action a : panel.songActions(t)) removing.add(new MenuItem(a.label(), a.run()));
             CuePanel.Action delete = panel.deleteAction(List.of(t));
-            if (delete != null) removing.add(new MenuItem(MenuIcon.DELETE, delete.label(), delete.run()));
+            if (delete != null) removing.add(confirmDelete(delete.label(), tr("cuemymusic.playlists.delete_named", t.title()), delete.run()));
         }
         if (!removing.isEmpty()) {
             items.add(MenuItem.DIVIDER);
@@ -1120,6 +1367,8 @@ public final class CueScreen extends Screen {
     }
 
     private void showMenu(Menu m) {
+        // Not over the devices list, the shortcuts or the tour: a click there only closes them.
+        if (!overlay.fire(OverlayEvent.OPEN_MENU)) return;
         menu = m;
         menuX = m.x();
         menuY = m.y();
@@ -1337,20 +1586,20 @@ public final class CueScreen extends Screen {
         if (sub != null && sub.contains(mx, my)) {
             MenuRow r = sub.at(mx, my);
             if (r != null && r.item().action() != null && r.item() != MenuItem.FIELD) {
-                menu = null;
+                closeMenu();
                 r.item().action().run();
             }
             return;
         }
         MenuRow r = main.at(mx, my);
         if (r == null) {
-            menu = null;
+            closeMenu();
             return;
         }
         if (r.item().pick() != null) {
             subOpen = true;
         } else if (r.item().action() != null) {
-            menu = null;
+            closeMenu();
             r.item().action().run();
         }
     }
@@ -1390,9 +1639,10 @@ public final class CueScreen extends Screen {
             case STATS -> drawStats(g, x0, contentTop, x1, mx, my);
             case SEARCH -> drawSearch(g, x0, contentTop, x1, mx, my);
             case RADIO -> drawRadio(g, x0, contentTop, x1, mx, my);
-            case HOME -> drawHome(g, x0, contentTop, x1, mx, my);
+            case LYRICS -> drawLyrics(g, x0, contentTop, x1, mx, my);
             case PANEL -> {
                 Canvas canvas = new Canvas(g, x0, contentTop, x1, mx, my);
+                panelField = null;
                 try {
                     panel.draw(canvas);
                 } catch (RuntimeException e) {
@@ -1418,7 +1668,7 @@ public final class CueScreen extends Screen {
                     view = View.PLAYLIST;
                     yield contentTop;
                 }
-                yield drawTrackPage(g, x0, contentTop, x1, mx, my, "pool:" + key, poolTracks(p), poolArt(p), tr("cuemymusic.playlist"),
+                yield drawTrackPage(g, x0, contentTop, x1, mx, my, "pool:" + key, poolTracks(p), poolArt(p), tr("cuemymusic.library.kind.pool"),
                         poolName(p), tr(cfg.poolEdit(key).isEmpty() ? "cuemymusic.pool.byline" : "cuemymusic.pool.byline_edited"),
                         0xFF24384A);
             }
@@ -1433,6 +1683,7 @@ public final class CueScreen extends Screen {
             }
         };
         g.disableScissor();
+        if (view == View.LYRICS) lyricsClose(g, x1, mx, my);
         clipToCenter(hitsFrom, dragsFrom, fieldsFrom);
         scrollMax = Math.max(0, contentBottom + (int) scroll - y1 + 8);
         scroll = Math.clamp(scroll, 0, scrollMax);
@@ -1460,7 +1711,7 @@ public final class CueScreen extends Screen {
             FieldHit f = nextFieldHits.get(i);
             int x0 = Math.max(f.x0(), cx0), y0 = Math.max(f.y0(), cy0), x1 = Math.min(f.x1(), cx1), y1 = Math.min(f.y1(), cy1);
             if (x0 >= x1 || y0 >= y1) nextFieldHits.remove(i);
-            else nextFieldHits.set(i, new FieldHit(x0, y0, x1, y1, f.key()));
+            else nextFieldHits.set(i, new FieldHit(x0, y0, x1, y1, f.key(), f.order()));
         }
     }
 
@@ -1468,7 +1719,7 @@ public final class CueScreen extends Screen {
     private int drawTrackPage(GuiGraphicsExtractor g, int x0, int y, int x1, int mx, int my, String listKey, List<Track> unsorted,
             Art art, String kind, String title, String byline, int color) {
         double total = unsorted.stream().mapToDouble(t -> Double.isNaN(t.seconds()) ? 0 : t.seconds()).sum();
-        String summary = tr("cuemymusic.page.summary", unsorted.size(), longDuration(total));
+        String summary = unsorted.size() == 1 ? tr("cuemymusic.page.summary_one", longDuration(total)) : tr("cuemymusic.page.summary", unsorted.size(), longDuration(total));
         if (byline != null) summary = tr("cuemymusic.page.byline", byline, summary);
         y = drawHeader(g, x0, y, x1, art, kind, title, summary, color);
         return drawTrackList(g, x0, y, x1, mx, my, listKey, unsorted);
@@ -1554,6 +1805,8 @@ public final class CueScreen extends Screen {
                 .filter(t -> filterTerms.isEmpty() || matches(normalize(t.title() + " " + t.artist() + " " + t.album()), filterTerms))
                 .toList();
         int toolRight = x1 - 10;
+        nextShownListKey = listKey;
+        nextShownList = tracks;
 
         // Big play button for the whole list: pauses and resumes it once it's the one playing.
         int pb = 18;
@@ -1614,12 +1867,17 @@ public final class CueScreen extends Screen {
             mixMode = canMix && cfg.isMixPage(listKey);
             String mixLabel = tr("cuemymusic.mix.open");
             int mixW = canMix ? 14 + font.width(mixLabel) + 12 : 0;
+            // Sync: a playlist downloaded from a link catches up with it.
+            boolean linked = DownloadsPanel.isSynced(listKey);
+            boolean busy = linked && DownloadsPanel.syncing();
+            String syncLabel = tr(busy ? "cuemymusic.option.sync.running" : "cuemymusic.playlist.sync");
+            int syncW = linked ? 14 + font.width(syncLabel) + 12 : 0;
             // Too narrow for the words: Add all to queue is just its +, so nothing runs into the search.
-            if (qx + qw + mixW > toolRight - 20) {
+            if (qx + qw + mixW + syncW > toolRight - 20) {
                 label = "";
                 qw = 9;
             }
-            int chipsRight = qx + qw + mixW;
+            int chipsRight = qx + qw + mixW + syncW;
             // Without room for an open search box, it takes these buttons' place until it closes.
             if (!pageFilterOpen || toolRight - chipsRight - 12 >= 100) {
                 boolean qHover = mx >= qx - 2 && mx < qx + qw + 2 && my >= qy && my < qy + pb;
@@ -1628,7 +1886,7 @@ public final class CueScreen extends Screen {
                 g.text(font, label, qx + 13, qy + 6, qHover ? WHITE : DIM, false);
                 nextHits.add(new Hit(qx - 2, qy, qx + qw + 2, qy + pb, () -> {
                     player.enqueueAll(tracks);
-                    showToast(tr("cuemymusic.queue.added_all", tracks.size()));
+                    showToast(tr(tracks.size() == 1 ? "cuemymusic.queue.added_all_one" : "cuemymusic.queue.added_all", tracks.size()));
                 }));
                 toolLeft = qx + qw;
                 if (canMix) {
@@ -1639,6 +1897,13 @@ public final class CueScreen extends Screen {
                         scroll = 0;
                     });
                 }
+                if (linked) {
+                    toolLeft += 14 + chip(g, toolLeft + 14, qy + 3, syncLabel, busy, mx, my, () -> {
+                        if (DownloadsPanel.syncing()) return;
+                        DownloadsPanel.syncNow(listKey);
+                        showToast(tr("cuemymusic.playlist.sync.started", cfg.playlist(listKey).name()));
+                    });
+                }
             }
         }
         // All game music narrows to one of the game's music pools.
@@ -1647,7 +1912,8 @@ public final class CueScreen extends Screen {
             int px = toolLeft + 12, py = y + 9;
             toolLeft = px + chip(g, px, py, poolLabel, gamePool != null, mx, my, () -> openPoolMenu(px, py + 15));
         }
-        drawPageFilter(g, toolLeft + 12, toolRight, y + 6, mx, my);
+        // An add-on page with a box of its own, as Downloads' filter, has no second search for its songs.
+        if (view != View.PANEL || panelField == null) drawPageFilter(g, toolLeft + 12, toolRight, y + 6, mx, my);
         y += pb + 12;
         if (mixMode) {
             mixTracks = tracks;
@@ -1714,7 +1980,7 @@ public final class CueScreen extends Screen {
                 // Like: always shown once liked, otherwise on hover, left of add to queue.
                 boolean liked = isLiked(t);
                 // Dislike: always shown once disliked, otherwise on hover, left of the heart. Only for songs the mode can pick.
-                if ((hover || disliked) && Modes.allows(t)) {
+                if ((hover || disliked) && dislikable(t)) {
                     int dx = colTime - 72, dy = y + 5;
                     boolean dislikeHover = hover && mx >= dx - 2 && mx < dx + 11 && my >= dy - 2 && my < dy + 11;
                     dislikeIcon(g, dx, dy, disliked, disliked ? RED : dislikeHover ? WHITE : DIM);
@@ -1741,6 +2007,7 @@ public final class CueScreen extends Screen {
             }
             y += ROW;
         }
+        nextRowsEnd = nextHits.size();
         if (tracks.isEmpty() && (view == View.LIKED || view == View.LIST || view == View.DISLIKED)) {
             // Songs the mode leaves out aren't gone: say where they are.
             CueConfig.Playlist p = view == View.LIST ? cfg.playlist(key) : null;
@@ -1796,6 +2063,14 @@ public final class CueScreen extends Screen {
 
     private List<Track> disliked() {
         return Modes.only(MusicLibrary.tracks(cfg.disliked));
+    }
+
+    /**
+     * Dislike is for the game's own music, which the game picks for you: one disliked isn't picked
+     * again. Your own songs only play when you pick them. One disliked before can still be undone.
+     */
+    private boolean dislikable(Track t) {
+        return Modes.allows(t) && (MusicLibrary.isGameMusic(t) || isDisliked(t));
     }
 
     private boolean isDisliked(Track t) {
@@ -2114,6 +2389,7 @@ public final class CueScreen extends Screen {
             nextHits.add(new Hit(cx, cy, cx + w, cy + 14, () -> openTransition(from, to)));
             y += gap;
         }
+        nextRowsEnd = nextHits.size();
         if (!cfg.automix) {
             y += 6;
             g.text(font, clip(tr("cuemymusic.mix.off.hint"), right - left), left, y, DIM, false);
@@ -2205,6 +2481,7 @@ public final class CueScreen extends Screen {
         mixFrom = mixTo = null;
         mixDraft = null;
         laneDrag = 0;
+        if (pointer.is(PointerState.MIX_LANE)) pointer.fire(PointerEvent.CANCEL);
     }
 
     /** Changes the draft, which is what plays while the editor is open. */
@@ -2278,10 +2555,16 @@ public final class CueScreen extends Screen {
         int ox0 = timeX(start, t0, span, wx0, wx1), ox1 = timeX(start + len, t0, span, wx0, wx1);
         box(g, ox0, laneA - 4, ox1, boxBottom, 0xFF262626);
         // Beat lines across the transition, brighter on each bar.
-        if (pa.bpm() > 0) {
-            double beat = pa.beat(), origin = pa.hasBars() ? pa.downbeat() : start;
-            for (long k = (long) Math.ceil((start - origin) / beat); origin + k * beat <= start + len; k++) {
-                int x = timeX(origin + k * beat, t0, span, wx0, wx1);
+        if (pa.hasBars()) {
+            // The song's own beats, so the lines sit on its hits where its tempo wanders.
+            for (long k = (long) Math.ceil(pa.beatIndex(start) - 1e-6); pa.beatTime(k) <= start + len; k++) {
+                int x = timeX(pa.beatTime(k), t0, span, wx0, wx1);
+                g.fill(x, laneA - 4, x + 1, boxBottom - 4, Math.floorMod(k, 4) == 0 ? 0x30FFFFFF : 0x12FFFFFF);
+            }
+        } else if (pa.bpm() > 0) {
+            double beat = pa.beat();
+            for (long k = 0; start + k * beat <= start + len; k++) {
+                int x = timeX(start + k * beat, t0, span, wx0, wx1);
                 g.fill(x, laneA - 4, x + 1, boxBottom - 4, Math.floorMod(k, 4) == 0 ? 0x30FFFFFF : 0x12FFFFFF);
             }
         }
@@ -2292,6 +2575,11 @@ public final class CueScreen extends Screen {
             int lx = timeX(start + pa.seconds(Automix.loopFrames(pa, plan.fadeFrames())), t0, span, wx0, wx1);
             g.fill(ox0, laneA - 2, lx, laneA, CURVE_LOOP);
             g.fill(lx - 1, laneA - 2, lx, laneA + 4, CURVE_LOOP);
+        }
+        if (shape.effect() == Automix.Effect.SCRATCH_OUT) {
+            // Where the first song is scratched.
+            int sx0 = timeX(start + len * Automix.SCRATCH_FROM, t0, span, wx0, wx1), sx1 = timeX(start + len * Automix.SCRATCH_TO, t0, span, wx0, wx1);
+            g.fill(sx0, laneA - 2, sx1, laneA, CURVE_EFFECT);
         }
         // Where the music is now, if it's in this stretch.
         Track now = player.current();
@@ -2452,7 +2740,7 @@ public final class CueScreen extends Screen {
             double t0, double span, double origin, double rate, int x0, int y, int x1, int h, int rx0, int rx1) {
         int mid = y + h / 2, half = h / 2 - 1;
         double step = span / (x1 - x0);
-        boolean filtered = outgoing ? shape.filter().lowPassOut() : shape.filter() != Automix.Filter.NONE && !shape.filter().equals(Automix.Filter.FALL);
+        boolean filtered = outgoing ? shape.filter().lowPassOut() || shape.filter().highPassOut() : shape.filter().highPassIn() || shape.filter().lowPassIn();
         int lastVol = -1, lastEq = -1, lastFilter = -1;
         for (int x = x0; x < x1; x++) {
             double tau = t0 + (x - x0 + 0.5) * step, songT = origin + (tau - start) * rate;
@@ -2550,8 +2838,7 @@ public final class CueScreen extends Screen {
 
     /** {@code seconds} moved onto the nearest of {@code p}'s beats, if they're known. */
     private static double onBeat(Automix.Profile p, double seconds) {
-        if (!p.hasBars()) return seconds;
-        return p.downbeat() + Math.round((seconds - p.downbeat()) / p.beat()) * p.beat();
+        return p.onBeat(seconds);
     }
 
     private static int timeX(double seconds, double t0, double span, int x0, int x1) {
@@ -2579,6 +2866,14 @@ public final class CueScreen extends Screen {
         focusSearch = true;
     }
 
+    /** The artist's page on YouTube Music, from Search: their songs to download, as from the artist card in the results. */
+    private void openArtistOnline(String artist) {
+        fields.remove(SEARCH_FIELD);
+        searchQuery = artist;
+        open(View.SEARCH, null);
+        DownloadsPanel.INSTANCE.openArtist(artist);
+    }
+
     /** True if the page open is a list of songs, with its own search. */
     private boolean hasSongList() {
         return switch (view) {
@@ -2587,19 +2882,31 @@ public final class CueScreen extends Screen {
         };
     }
 
-    /** A search box, the artists whose names match, and every song whose title, artist or album does. */
+    /**
+     * A search box, the artists whose names match, and every song whose title, artist or album does;
+     * then the same search on YouTube Music, to download from, or a pasted link to download.
+     */
     private int drawSearch(GuiGraphicsExtractor g, int x0, int y, int x1, int mx, int my) {
         Canvas c = new Canvas(g, x0, y, x1, mx, my);
         bigText(g, tr("cuemymusic.search.title"), c.left(), y + 10, 2, WHITE);
         c.y += 36;
         boolean fresh = !fields.containsKey(SEARCH_FIELD);
-        // Enter plays the results from the top.
-        String typed = c.textField(SEARCH_FIELD, Component.translatable("cuemymusic.search.hint"), c.right() - c.left(), text -> {
-            List<Track> songs = searchSongs(text);
-            if (!songs.isEmpty()) player.play("search:" + text, songs, 0);
+        DownloadsPanel online = DownloadsPanel.INSTANCE;
+        // YouTube Music is searched only in Add-ons, where downloads play; Vanilla + FX searches the game's music alone.
+        boolean web = mode().equals("addons");
+        // Enter plays the results from the top and searches online at once; a link downloads.
+        int boxY = c.y, clearW = 20;
+        Component hint = Component.translatable(web ? "cuemymusic.search.hint" : "cuemymusic.search.hint_local");
+        String typed = c.textField(SEARCH_FIELD, hint, c.right() - c.left() - clearW + 1, text -> {
+            if (!text.strip().toLowerCase(java.util.Locale.ROOT).matches("https?://.*")) {
+                List<Track> songs = searchSongs(text);
+                if (!songs.isEmpty()) player.play("search:" + text, songs, 0);
+            }
+            if (web) online.submit(text);
         });
         if (fresh && !searchQuery.isEmpty()) c.setText(SEARCH_FIELD, searchQuery);
         else searchQuery = typed;
+        searchClear(g, c, boxY, clearW, mx, my);
         List<Track> found = searchSongs(searchQuery);
         if (focusSearch) {
             focusSearch = false;
@@ -2611,15 +2918,21 @@ public final class CueScreen extends Screen {
         }
         c.space(c.buttonHeight() + 12);
 
+        // An artist or album page from the online results takes the whole page.
+        if (web && online.browsing()) {
+            online.drawOnline(c, searchQuery);
+            suggestions(c, boxY);
+            return c.y;
+        }
         List<String> terms = terms(searchQuery);
         List<String> artists = MusicLibrary.all().stream().filter(Modes::allows).map(Track::artist).distinct()
                 .filter(a -> terms.isEmpty() || matches(normalize(a), terms)).sorted(String.CASE_INSENSITIVE_ORDER).limit(24).toList();
         if (terms.isEmpty()) {
-            c.text(Component.translatable("cuemymusic.search.empty"), DIM);
+            c.text(Component.translatable(web ? "cuemymusic.search.empty" : "cuemymusic.search.empty_local", MAC ? "Cmd" : "Ctrl"), DIM);
             c.space(6);
         } else if (artists.isEmpty() && found.isEmpty()) {
             c.text(Component.translatable("cuemymusic.search.none", searchQuery.strip()), DIM);
-            return c.y;
+            c.space(6);
         }
         if (!artists.isEmpty()) {
             c.heading(tr(terms.isEmpty() ? "cuemymusic.search.browse" : "cuemymusic.search.artists"));
@@ -2628,10 +2941,59 @@ public final class CueScreen extends Screen {
         if (!found.isEmpty()) {
             c.heading(tr("cuemymusic.search.songs", found.size()));
             c.y -= 6;
-            c.tracks("search:" + searchQuery, found);
+            // A long list of your own songs is cut short, so the online results aren't far below.
+            List<Track> shown = web && found.size() > SEARCH_SHOWN && !searchAllShown ? found.subList(0, SEARCH_SHOWN) : found;
+            c.tracks("search:" + searchQuery, shown);
+            if (web && found.size() > SEARCH_SHOWN) {
+                String more = tr(searchAllShown ? "cuemymusic.now_playing.show_less" : "cuemymusic.now_playing.show_more");
+                c.button(c.left(), more, PanelCanvas.ButtonStyle.SECONDARY, true, () -> searchAllShown = !searchAllShown);
+                c.space(c.buttonHeight() + 6);
+            }
+            c.space(6);
         }
+        if (!web) {
+            online.noSuggestions();
+            return c.y;
+        }
+        c.heading(tr("cuemymusic.search.online"));
+        online.drawOnline(c, searchQuery);
+        suggestions(c, boxY);
         return c.y;
     }
+
+    /**
+     * The rest of the search box, past where it takes typing: × to empty it and the search,
+     * as Spotify's. Drawn as one with the box, so it reads as inside it.
+     */
+    private void searchClear(GuiGraphicsExtractor g, Canvas c, int y, int w, int mx, int my) {
+        EditBox box = fields.get(SEARCH_FIELD);
+        boolean focused = box != null && box == focusedField;
+        int x0 = c.right() - w, x1 = c.right(), h = c.buttonHeight();
+        boolean boxHover = mx >= c.left() && mx < x1 && my >= y && my < y + h;
+        g.fill(x0 - 1, y, x1, y + h, focused ? WHITE : boxHover ? 0xFF8A8A8A : 0xFF3A3A3A);
+        g.fill(x0 - 1, y + 1, x1 - 1, y + h - 1, 0xFF242424);
+        if (searchQuery.isEmpty()) return;
+        boolean hover = mx >= x0 && mx < x1 && my >= y && my < y + h;
+        g.text(font, "×", x0 + (w - font.width("×")) / 2 - 1, y + (h - 8) / 2, hover ? WHITE : DIM, false);
+        c.click(x0, y, x1, y + h, () -> {
+            if (box != null) box.setValue("");
+            searchQuery = "";
+            DownloadsPanel.INSTANCE.clearSearch();
+        });
+    }
+
+    /** Spotify's dropdown under the search box, while it has the keyboard. */
+    private void suggestions(Canvas c, int boxY) {
+        EditBox box = fields.get(SEARCH_FIELD);
+        if (box == null || box != focusedField) {
+            DownloadsPanel.INSTANCE.noSuggestions();
+            return;
+        }
+        DownloadsPanel.INSTANCE.drawSuggestions(c, c.left(), boxY + c.buttonHeight() + 2, c.right(), box.getValue());
+    }
+
+    private static final int SEARCH_SHOWN = 5;
+    private boolean searchAllShown;
 
     /** Artists as clickable chips, wrapping onto new lines. Returns the y below them. */
     private int artistChips(GuiGraphicsExtractor g, int x0, int y, int x1, int mx, int my, List<String> artists) {
@@ -2735,139 +3097,6 @@ public final class CueScreen extends Screen {
 
     // ------------------------------------------------------------------- home
 
-    /** A list Home can show: what it's called, its art, and how to open and play it. */
-    private record HomeList(String key, String name, Art art, Runnable open, Runnable play) {
-    }
-
-    /** The list a player key names, if it's still there; null for one that isn't, or isn't a list of the library's. */
-    private HomeList homeList(String k) {
-        int colon = k.indexOf(':');
-        String kind = colon < 0 ? k : k.substring(0, colon), rest = colon < 0 ? "" : k.substring(colon + 1);
-        return switch (kind) {
-            case CuePlayer.ALL -> mode().equals("addons") ? null : new HomeList(k, tr("cuemymusic.playlist.title"), PLAYLIST_ART, () -> open(View.PLAYLIST, null),
-                    () -> player.playAll(k, gameMusicShown()));
-            case "liked" -> liked().isEmpty() ? null : new HomeList(k, tr("cuemymusic.liked.title"), LIKED_ART,
-                    () -> open(View.LIKED, null), () -> player.playAll(k, liked()));
-            case CuePlayer.RADIO -> !radioHere() ? null : new HomeList(k, tr("cuemymusic.radio.title"), RADIO_ART, () -> open(View.RADIO, null),
-                    () -> player.startRadio(player.radioSeed()));
-            case "artist" -> Modes.only(MusicLibrary.songsBy(rest)).isEmpty() ? null : new HomeList(k, rest, artistArt(rest),
-                    () -> open(View.ARTIST, rest), () -> player.playAll(k, Modes.only(MusicLibrary.songsBy(rest))));
-            case "pack" -> {
-                PackInfo p = MusicLibrary.pack(rest);
-                CuePanel panel = panelFor(rest);
-                yield p == null || Modes.only(MusicLibrary.byPack(rest)).isEmpty() ? null
-                        : new HomeList(k, panel != null ? panel.title() : p.name(), panel != null ? panel.icon() : p.art(), () -> open(View.PACK, rest),
-                        () -> player.playAll(k, Modes.only(MusicLibrary.byPack(rest))));
-            }
-            case "pool" -> {
-                Identifier p = Identifier.tryParse(rest);
-                yield p == null || !MusicLibrary.pools().contains(p) || mode().equals("addons") ? null : new HomeList(k, poolName(p), poolArt(p),
-                        () -> open(View.POOL, rest), () -> player.playAll(k, poolTracks(p)));
-            }
-            case "list" -> {
-                CueConfig.Playlist p = cfg.playlist(rest);
-                yield p == null ? null : new HomeList(k, p.name(), Art.initials(p.name()), () -> open(View.LIST, rest),
-                        () -> player.playAll(k, Modes.only(MusicLibrary.tracks(p.songs()))));
-            }
-            default -> null;
-        };
-    }
-
-    /**
-     * As Spotify's Home: a greeting, the lists played lately as tiles, then
-     * your top songs, your top artists, and radios from your top songs.
-     */
-    private int drawHome(GuiGraphicsExtractor g, int x0, int y, int x1, int mx, int my) {
-        int left = x0 + 12, right = x1 - 12, w = right - left;
-        g.fillGradient(x0, y, x1, y + 90, 0xFF1E3A2A, PANEL);
-        int hour = java.time.LocalTime.now().getHour();
-        String greeting = tr(hour < 5 || hour >= 18 ? "cuemymusic.home.evening" : hour < 12 ? "cuemymusic.home.morning"
-                : "cuemymusic.home.afternoon");
-        bigText(g, clip(greeting, w / 2), left, y + 14, 2, WHITE);
-        y += 38;
-
-        // Lists played lately, then the ones everyone has, up to 8.
-        List<HomeList> tiles = new ArrayList<>();
-        List<String> recent = cfg.listsPlayed.entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue().reversed()).map(Map.Entry::getKey).toList();
-        List<String> keys = new ArrayList<>(recent);
-        keys.addAll(List.of("liked", CuePlayer.ALL, CuePlayer.RADIO));
-        for (String k : keys) {
-            if (tiles.size() >= 8 || tiles.stream().anyMatch(t -> t.key().equals(k))) continue;
-            HomeList l = homeList(k);
-            if (l != null) tiles.add(l);
-        }
-        int cols = w >= 360 ? 4 : 2, gap = 6, tileW = (w - gap * (cols - 1)) / cols, tileH = 28;
-        for (int i = 0; i < tiles.size(); i++) {
-            HomeList l = tiles.get(i);
-            int tx = left + (i % cols) * (tileW + gap), ty = y + (i / cols) * (tileH + gap);
-            boolean hover = mx >= tx && mx < tx + tileW && my >= ty && my < ty + tileH && my >= centerY0 && my < centerY1;
-            g.fill(tx, ty, tx + tileW, ty + tileH, hover ? 0xFF3A3A3A : 0xFF2A2A2A);
-            art(g, l.art(), tx, ty, tileH);
-            g.text(font, clip(l.name(), tileW - tileH - (hover ? 30 : 10)), tx + tileH + 6, ty + 10, WHITE, false);
-            nextHits.add(new Hit(tx, ty, tx + tileW, ty + tileH, l.open()));
-            if (hover) {
-                // Play, without opening it.
-                int pb = 18, px = tx + tileW - pb - 4, py = ty + 5;
-                roundButton(g, px, py, pb, GREEN);
-                playIcon(g, px + 7, py + 5, 8, BLACK);
-                nextHits.add(new Hit(px, py, px + pb, py + pb, l.play()));
-            }
-        }
-        y += (tiles.size() + cols - 1) / cols * (tileH + gap) + 14;
-
-        List<Track> top = ListeningStats.INSTANCE.top(24).stream().map(CueScreen::statsTrack).filter(t -> t != null && Modes.allows(t)).toList();
-        if (top.isEmpty()) {
-            g.textWithWordWrap(font, Component.translatable("cuemymusic.home.empty"), left, y, w, DIM, false);
-            return y + font.wordWrapHeight(Component.translatable("cuemymusic.home.empty"), w) + 8;
-        }
-        int card = 64, fit = Math.max(1, (w + 8) / (card + 8));
-        y = homeRow(g, left, y, right, tr("cuemymusic.home.top_songs"), top.subList(0, Math.min(fit, top.size())), mx, my,
-                Track::art, Track::title, Track::artist, (t, i) -> player.play("stats", top, i));
-
-        Map<String, Double> byArtist = new java.util.LinkedHashMap<>();
-        ListeningStats.INSTANCE.songs().forEach((id, song) -> {
-            Track t = statsTrack(id);
-            if (t != null && Modes.allows(t) && song.seconds > 0) byArtist.merge(t.artist(), song.seconds, Double::sum);
-        });
-        List<String> artists = byArtist.entrySet().stream().sorted(Map.Entry.<String, Double>comparingByValue().reversed())
-                .map(Map.Entry::getKey).limit(fit).toList();
-        y = homeRow(g, left, y, right, tr("cuemymusic.home.top_artists"), artists, mx, my, this::artistArt, a -> a,
-                a -> tr("cuemymusic.artist"), (a, i) -> open(View.ARTIST, a));
-
-        if (!radioHere()) return y;
-        List<Track> seeds = top.subList(0, Math.min(fit, top.size()));
-        return homeRow(g, left, y, right, tr("cuemymusic.home.radio"), seeds, mx, my, Track::art,
-                t -> tr("cuemymusic.radio.song", t.title()), Track::artist, (t, i) -> {
-                    player.startRadio(t);
-                    open(View.RADIO, null);
-                });
-    }
-
-    /** A titled row of cards, each art over two lines of text; clicking one runs {@code click} with it and its place. */
-    private <T> int homeRow(GuiGraphicsExtractor g, int left, int y, int right, String title, List<T> items, int mx, int my,
-            java.util.function.Function<T, Art> art, java.util.function.Function<T, String> line1,
-            java.util.function.Function<T, String> line2, java.util.function.BiConsumer<T, Integer> click) {
-        if (items.isEmpty()) return y;
-        bigText(g, title, left, y, 1.5f, WHITE);
-        y += 18;
-        int card = 64, cx = left;
-        for (int i = 0; i < items.size(); i++) {
-            T item = items.get(i);
-            int h = card + 30;
-            boolean hover = mx >= cx - 4 && mx < cx + card + 4 && my >= y - 4 && my < y + h && my >= centerY0 && my < centerY1;
-            if (hover) g.fill(cx - 4, y - 4, cx + card + 4, y + h, ROW_HOVER);
-            art(g, art.apply(item), cx, y, card);
-            g.text(font, clip(line1.apply(item), card), cx, y + card + 5, WHITE, false);
-            g.text(font, clip(line2.apply(item), card), cx, y + card + 16, DIM, false);
-            int index = i;
-            nextHits.add(new Hit(cx - 4, y - 4, cx + card + 4, y + h, () -> click.accept(item, index)));
-            cx += card + 8;
-            if (cx + card > right) break;
-        }
-        return y + card + 40;
-    }
-
     /** A 9×9 magnifying glass. */
     private static void searchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
         String[] rows = {".XXXX....", "X....X...", "X....X...", "X....X...", "X....X...", ".XXXX....", ".....XX..", "......XX.", ".......XX"};
@@ -2908,8 +3137,7 @@ public final class CueScreen extends Screen {
         Map<String, ListeningStats.Song> songs = s.songs();
 
         y = statTiles(g, left, y, right, s, songs.size(), today) + 8;
-        Component fun = Component.translatable("cuemymusic.stats.fun", String.format("%.1f", s.totalSeconds() / MINECRAFT_DAY),
-                String.format("%.1f", s.totalSeconds() / SWEDEN));
+        Component fun = Component.translatable("cuemymusic.stats.fun", times(s.totalSeconds() / MINECRAFT_DAY), times(s.totalSeconds() / SWEDEN));
         g.textWithWordWrap(font, fun, left, y, w, FAINT, false);
         y += font.wordWrapHeight(fun, w) + 14;
 
@@ -2946,7 +3174,7 @@ public final class CueScreen extends Screen {
             g.text(font, clip(skipped.artist(), tw), left + 22, c.y + 9, DIM, false);
             g.text(font, count, right - font.width(count), c.y + 4, DIM, false);
             c.y += 22;
-            if (Modes.allows(skipped) && !isDisliked(skipped)) {
+            if (dislikable(skipped) && !isDisliked(skipped)) {
                 c.text(Component.translatable("cuemymusic.stats.skipped.hint"), FAINT);
                 c.space(2);
                 c.button(left, tr("cuemymusic.menu.dislike"), PanelCanvas.ButtonStyle.SECONDARY, true, () -> toggleDisliked(skipped));
@@ -2976,6 +3204,11 @@ public final class CueScreen extends Screen {
     }
 
     /** Four tiles: time, plays, songs, and the streak. Two rows of two when narrow. */
+    /** A count for the stats' comparison: one decimal while it's small, whole from 10 up, as "103 times". */
+    private static String times(double n) {
+        return n >= 10 ? String.valueOf(Math.round(n)) : String.format("%.1f", n);
+    }
+
     private int statTiles(GuiGraphicsExtractor g, int x0, int y, int x1, ListeningStats s, int songCount, LocalDate today) {
         String[] values = {longDuration(s.totalSeconds()), Integer.toString(s.totalPlays()), Integer.toString(songCount),
                 Integer.toString(s.currentStreak(today))};
@@ -3267,20 +3500,93 @@ public final class CueScreen extends Screen {
         int left = x0 + pad;
         int right = x1 - pad;
         bigText(g, tr("cuemymusic.settings"), left, y + 10, 2, WHITE);
+        cardButton(g, right, y + 12, tr("cuemymusic.tour.take"), false, mx, my, this::startTour);
         y += 36;
+        Updates.Release update = Updates.available();
+        if (update != null) {
+            g.fill(left, y, right, y + 30, 0xFF1F3527);
+            g.text(font, tr("cuemymusic.update.title", update.version()), left + 10, y + 6, WHITE, false);
+            g.text(font, tr("cuemymusic.update.line"), left + 10, y + 17, DIM, false);
+            cardButton(g, right - 24, y + 6, tr("cuemymusic.update.get"), true, mx, my, () -> Updates.open(update));
+            closeButton(g, right - 18, y + 9, mx, my, () -> Updates.dismiss(update));
+            y += 30 + SECTION_GAP;
+        }
 
         // The mode first: everything below depends on it.
         g.text(font, tr("cuemymusic.settings.mode"), left, y, WHITE, false);
-        y += 14;
+        y = section(y);
         y = drawModeSwitch(g, left, y, right, mx, my);
         y = drawModeKey(g, left, y + 4, right, mx, my);
         y = toggleRow(g, left, y, right, tr("cuemymusic.option.mode_cycle"), tr("cuemymusic.option.mode_cycle.desc"),
                 cfg.modeKeyCyclesAll, () -> cfg.modeKeyCyclesAll = !cfg.modeKeyCyclesAll);
-        y += 10;
+        y = drawPackMusic(g, left, y + 4, right, mx, my);
+        y += SECTION_GAP;
 
         g.text(font, tr("cuemymusic.settings.playback"), left, y, WHITE, false);
-        y += 14;
+        y = section(y);
         if (mode().equals("fx")) y = drawSongGap(g, left, y, right);
+        y = sliderRow(g, left, y, right, tr("cuemymusic.option.crossfade"),
+                cfg.crossfadeSeconds == 0 ? tr("cuemymusic.option.crossfade.off")
+                        : tr("cuemymusic.option.crossfade.value", cfg.crossfadeSeconds),
+                cfg.crossfadeSeconds / 12.0, f -> cfg.crossfadeSeconds = (int) Math.round(f * 12), 4 / 12.0, -1, true,
+                "setting.crossfade", String.valueOf(cfg.crossfadeSeconds), text -> {
+                    double v = text.equalsIgnoreCase(tr("cuemymusic.option.crossfade.off")) ? 0 : number(text);
+                    if (Double.isFinite(v)) cfg.crossfadeSeconds = (int) Math.clamp(Math.round(v), 0, 12);
+                }, mx, my);
+        y = sliderRow(g, left, y, right, tr("cuemymusic.option.hold_seek"), tr("cuemymusic.option.crossfade.value", cfg.holdSeekSeconds),
+                (cfg.holdSeekSeconds - 1) / 14.0, f -> cfg.holdSeekSeconds = 1 + (int) Math.round(f * 14), 4 / 14.0, -1, true,
+                "setting.hold_seek", String.valueOf(cfg.holdSeekSeconds), text -> {
+                    double v = number(text);
+                    if (Double.isFinite(v)) cfg.holdSeekSeconds = (int) Math.clamp(Math.round(v), 1, 15);
+                }, mx, my);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.skip_blend"), tr("cuemymusic.option.skip_blend.desc"),
+                cfg.skipWithTransition, () -> cfg.skipWithTransition = !cfg.skipWithTransition);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.autoplay"), tr("cuemymusic.option.autoplay.desc"),
+                cfg.autoplay, () -> cfg.autoplay = !cfg.autoplay);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.travel"), tr("cuemymusic.option.travel.desc"), cfg.pauseOnTravel,
+                () -> cfg.pauseOnTravel = !cfg.pauseOnTravel);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.focus"), tr("cuemymusic.option.focus.desc"), cfg.pauseOnLostFocus,
+                () -> cfg.pauseOnLostFocus = !cfg.pauseOnLostFocus);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.device.pause"), tr("cuemymusic.device.pause.desc"), cfg.pauseWhenDeviceGoes,
+                () -> cfg.pauseWhenDeviceGoes = !cfg.pauseWhenDeviceGoes);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.skyblock"), tr("cuemymusic.option.skyblock.desc"),
+                cfg.stopSkyBlockMusic, () -> cfg.stopSkyBlockMusic = !cfg.stopSkyBlockMusic);
+        if (!CuePanels.all().isEmpty()) {
+            // Only songs on add-on pages are affected, so these only show with an add-on.
+            y = toggleRow(g, left, y, right, tr("cuemymusic.option.automix"), tr("cuemymusic.option.automix.desc"), cfg.automix,
+                    () -> cfg.automix = !cfg.automix);
+            y = toggleRow(g, left, y, right, tr("cuemymusic.option.outside"), tr("cuemymusic.option.outside.desc"),
+                    cfg.keepOutOfRecordings, () -> cfg.keepOutOfRecordings = !cfg.keepOutOfRecordings);
+        }
+        y += SECTION_GAP;
+
+        // Playlists downloaded from a link, brought up to date.
+        g.text(font, tr("cuemymusic.settings.downloads"), left, y, WHITE, false);
+        y = section(y);
+        y = syncRow(g, left, y, right, mx, my);
+        y += SECTION_GAP;
+
+        g.text(font, tr("cuemymusic.settings.lyrics"), left, y, WHITE, false);
+        y = section(y);
+        y = drawLyricsStyle(g, left, y, right, mx, my);
+        y += SECTION_GAP;
+
+        g.text(font, tr("cuemymusic.settings.display"), left, y, WHITE, false);
+        y = section(y);
+        y = drawPlayerScale(g, left, y, right, mx, my);
+        y += SECTION_GAP;
+
+        g.text(font, tr("cuemymusic.settings.updates"), left, y, WHITE, false);
+        y = section(y);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.updates"), tr("cuemymusic.option.updates.desc"), cfg.checkUpdates, () -> {
+            cfg.checkUpdates = !cfg.checkUpdates;
+            Updates.check();
+        });
+        y += SECTION_GAP;
+
+        // Pitch, speed and the equalizer: what changes the sound itself.
+        g.text(font, tr("cuemymusic.settings.sound"), left, y, WHITE, false);
+        y = section(y);
         y = toggleRow(g, left, y, right, tr("cuemymusic.option.enabled"), tr("cuemymusic.option.enabled.desc"), cfg.enabled,
                 () -> cfg.enabled = !cfg.enabled);
         double applying = applying();
@@ -3289,31 +3595,20 @@ public final class CueScreen extends Screen {
         y = sliderRow(g, left, y, right, tr("cuemymusic.option.pitch"),
                 tr("cuemymusic.option.pitch.value", signed(cfg.pitchSemitones)), (cfg.pitchSemitones + 12) / 24.0,
                 f -> cfg.pitchSemitones = (int) Math.round(f * 24) - 12, 0.5,
-                live && heard.pitch() != target.pitch() ? applying : -1);
+                live && heard.pitch() != target.pitch() ? applying : -1, cfg.enabled,
+                "setting.pitch", signed(cfg.pitchSemitones), text -> {
+                    double v = number(text);
+                    if (Double.isFinite(v)) cfg.pitchSemitones = (int) Math.clamp(Math.round(v), -12, 12);
+                }, mx, my);
         y = sliderRow(g, left, y, right, tr("cuemymusic.option.speed"),
                 tr("cuemymusic.option.speed.value", String.format("%.2f", cfg.speed)), (cfg.speed - 0.5) / 1.5,
                 f -> cfg.speed = Math.round((0.5 + f * 1.5) * 20) / 20.0, (1.0 - 0.5) / 1.5,
-                live && heard.tempo() != target.tempo() ? applying : -1);
-        y = toggleRow(g, left, y, right, tr("cuemymusic.option.travel"), tr("cuemymusic.option.travel.desc"), cfg.pauseOnTravel,
-                () -> cfg.pauseOnTravel = !cfg.pauseOnTravel);
-        y = toggleRow(g, left, y, right, tr("cuemymusic.option.focus"), tr("cuemymusic.option.focus.desc"), cfg.pauseOnLostFocus,
-                () -> cfg.pauseOnLostFocus = !cfg.pauseOnLostFocus);
-        y = sliderRow(g, left, y, right, tr("cuemymusic.option.crossfade"),
-                cfg.crossfadeSeconds == 0 ? tr("cuemymusic.option.crossfade.off")
-                        : tr("cuemymusic.option.crossfade.value", cfg.crossfadeSeconds),
-                cfg.crossfadeSeconds / 12.0, f -> cfg.crossfadeSeconds = (int) Math.round(f * 12), 4 / 12.0, -1);
-        y = toggleRow(g, left, y, right, tr("cuemymusic.option.skip_blend"), tr("cuemymusic.option.skip_blend.desc"),
-                cfg.skipWithTransition, () -> cfg.skipWithTransition = !cfg.skipWithTransition);
-        y = toggleRow(g, left, y, right, tr("cuemymusic.option.autoplay"), tr("cuemymusic.option.autoplay.desc"),
-                cfg.autoplay, () -> cfg.autoplay = !cfg.autoplay);
-        if (!CuePanels.all().isEmpty()) {
-            // Only songs on add-on pages are affected, so these only show with an add-on.
-            y = toggleRow(g, left, y, right, tr("cuemymusic.option.automix"), tr("cuemymusic.option.automix.desc"), cfg.automix,
-                    () -> cfg.automix = !cfg.automix);
-            y = toggleRow(g, left, y, right, tr("cuemymusic.option.outside"), tr("cuemymusic.option.outside.desc"),
-                    cfg.keepOutOfRecordings, () -> cfg.keepOutOfRecordings = !cfg.keepOutOfRecordings);
-        }
-        y += 10;
+                live && heard.tempo() != target.tempo() ? applying : -1, cfg.enabled,
+                "setting.speed", String.format("%.2f", cfg.speed), text -> {
+                    double v = number(text);
+                    if (Double.isFinite(v)) cfg.speed = Math.clamp(Math.round(v * 20) / 20.0, 0.5, 2.0);
+                }, mx, my);
+        y += SECTION_GAP;
 
         g.text(font, tr("cuemymusic.settings.equalizer"), left, y, WHITE, false);
         if (live && !java.util.Arrays.equals(heard.eq(), target.eq())) {
@@ -3382,6 +3677,286 @@ public final class CueScreen extends Screen {
         return y;
     }
 
+    // ----------------------------------------------------------------- lyrics
+
+    /** The lyrics button: opens the Lyrics page, or goes back to the page it was opened from. */
+    private void toggleLyrics() {
+        if (view == View.LYRICS) {
+            // Reopened on the Lyrics page, there's no page they came from: Home.
+            if (lyricsFrom == null || lyricsFrom == View.LYRICS) openStart();
+            else open(lyricsFrom, lyricsFromKey);
+        } else {
+            lyricsFrom = view;
+            lyricsFromKey = key;
+            open(View.LYRICS, null);
+            lyricsScrolledAt = 0;
+        }
+    }
+
+    /**
+     * The song's lyrics, following the singing, in the look picked in Settings.
+     * Line by line, as Spotify: big lines on the song's colour, the line being
+     * sung in white, those sung already faded, those to come dark. Word by
+     * word, as Apple Music: every line soft, and the line being sung filling
+     * in with white a word at a time as each is sung. The page keeps the line
+     * being sung in view unless you've just scrolled; a click on a line plays
+     * from it.
+     */
+    private int drawLyrics(GuiGraphicsExtractor g, int x0, int y, int x1, int mx, int my) {
+        Track t = player.current();
+        boolean byWord = cfg.lyricsAnimation.equals("word");
+        int[] colors = PackNames.gradient(t == null ? "" : t.title());
+        if (t == null) g.fill(x0, centerY0, x1, centerY1, 0xFF2A2A2A);
+        else if (byWord) g.fillGradient(x0, centerY0, x1, centerY1, shade(colors[0], 0.45f), shade(colors[1], 0.5f));
+        else g.fill(x0, centerY0, x1, centerY1, shade(colors[0], 0.8f));
+        int pad = 16, left = x0 + pad, w = x1 - x0 - 2 * pad, top = y;
+        float scale = w >= 300 ? 2f : 1.5f;
+        int wrap = (int) (w / scale);
+        y += 20;
+        if (t == null) return message(g, left, y, wrap, scale, tr("cuemymusic.lyrics.nothing"));
+        LyricsLookup.Result r = CueLyrics.of(t);
+        switch (r.status()) {
+            case LOADING -> {
+                return message(g, left, y, wrap, scale, tr("cuemymusic.lyrics.loading"));
+            }
+            case INSTRUMENTAL -> {
+                return message(g, left, y, wrap, scale, tr("cuemymusic.lyrics.instrumental"));
+            }
+            case NONE -> {
+                return message(g, left, y, wrap, scale, tr("cuemymusic.lyrics.none"));
+            }
+            case FAILED -> {
+                y = message(g, left, y, wrap, scale, tr("cuemymusic.lyrics.failed"));
+                String again = tr("cuemymusic.lyrics.retry");
+                int bw = font.width(again) + 16;
+                boolean hover = mx >= left && mx < left + bw && my >= y && my < y + 16;
+                g.fill(left, y, left + bw, y + 16, hover ? 0xFFFFFFFF : 0xE6FFFFFF);
+                g.text(font, again, left + 8, y + 4, BLACK, false);
+                nextHits.add(new Hit(left, y, left + bw, y + 16, () -> CueLyrics.retry(t)));
+                return y + 24;
+            }
+            default -> {
+            }
+        }
+        Lyrics lyrics = r.lyrics();
+        if (!lyrics.timed()) {
+            g.text(font, tr("cuemymusic.lyrics.untimed"), left, y, 0xB3FFFFFF, false);
+            y += 16;
+        }
+        long ms = (long) ((seekPreview >= 0 ? seekPreview : player.smoothPosition()) * 1000);
+        int now = lyrics.lineAt(ms);
+        int nowY = -1;
+        int rowH = (int) Math.ceil(font.lineHeight * scale);
+        for (int i = 0; i < lyrics.lines().size(); i++) {
+            Lyrics.Line line = lyrics.lines().get(i);
+            List<Placed> words = layout(line, wrap);
+            int rows = words.isEmpty() ? 1 : words.getLast().row() + 1, h = rows * rowH;
+            boolean onScreen = y + h >= centerY0 && y < centerY1;
+            boolean hover = lyrics.timed() && onScreen && mx >= left && mx < left + w && my >= y && my < y + h;
+            if (i == now) nowY = y;
+            if (onScreen) {
+                for (Placed p : words) {
+                    int wx = left + Math.round(p.x() * scale), wy = y + p.row() * rowH;
+                    if (!lyrics.timed()) {
+                        word(g, p.word().text(), wx, wy, scale, WHITE);
+                    } else if (!byWord) {
+                        word(g, p.word().text(), wx, wy, scale,
+                                i == now ? WHITE : hover ? 0xE6FFFFFF : i < now ? 0xB3FFFFFF : 0xE6000000);
+                    } else {
+                        // The line being sung fills in; the one before fades back once the next starts.
+                        double lit = i == now ? 1 : i == now - 1 ? 1 - Math.clamp((ms - lyrics.lines().get(now).ms()) / LINE_FADE_MS, 0, 1) : 0;
+                        double sung = lit > 0 ? Lyrics.sung(p.word(), ms) : 0;
+                        boolean held = p.word().ms() >= 0 && p.word().endMs() - p.word().ms() >= HELD_MS;
+                        appleWord(g, p.word().text(), wx, wy, scale, hover ? 0x99 : 0x59, sung, lit, held);
+                    }
+                }
+            }
+            if (lyrics.timed()) {
+                double at = line.ms() / 1000.0;
+                nextHits.add(new Hit(left, y, left + w, y + h, () -> {
+                    player.seek(at);
+                    lyricsScrolledAt = 0;
+                }));
+            }
+            y += h + (int) (6 * scale);
+        }
+        y += 12;
+        g.text(font, tr("cuemymusic.lyrics.source", lyrics.source()), left, y, 0xB3FFFFFF, false);
+        y += 20;
+        // Following the singing: the line being sung a third of the way down, eased there.
+        int visible = centerY1 - centerY0;
+        if (nowY >= 0 && System.currentTimeMillis() - lyricsScrolledAt > 3000) {
+            double want = Math.max(0, nowY - top - visible / 3.0);
+            scroll += (want - scroll) * 0.15;
+        }
+        // Room below the last line, so it too can come up to the third.
+        return y + visible / 2;
+    }
+
+    /** A word of a line, where it goes: its row, and how far in at scale 1. */
+    private record Placed(Lyrics.Word word, int row, int x) {
+    }
+
+    /** A line's words in rows {@code wrap} wide at scale 1. Lines without words of their own are split into them, untimed. */
+    private List<Placed> layout(Lyrics.Line line, int wrap) {
+        List<Lyrics.Word> words = line.words();
+        if (words.isEmpty()) {
+            List<Lyrics.Word> split = new ArrayList<>();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+\\s*").matcher(line.text());
+            while (m.find()) split.add(new Lyrics.Word(-1, -1, m.group()));
+            words = split;
+        }
+        List<Placed> out = new ArrayList<>();
+        int row = 0, x = 0;
+        for (Lyrics.Word word : words) {
+            int ww = font.width(word.text().stripTrailing());
+            if (x > 0 && x + ww > wrap) {
+                row++;
+                x = 0;
+            }
+            out.add(new Placed(word, row, x));
+            x += font.width(word.text());
+        }
+        return out;
+    }
+
+    /** How long a sung line takes to fade back, and how long a held note must be to glow. */
+    private static final double LINE_FADE_MS = 450;
+    private static final long HELD_MS = 1000;
+    /** How wide the fill's soft edge is, and how far a sung word rises, at scale 1. */
+    private static final double FILL_EDGE = 5;
+    private static final float RISE = 1.5f;
+
+    /**
+     * A word as Apple Music sings it: lit white from its left as it's sung, the edge
+     * soft over a few pixels rather than a hard cut, rising a little as it fills,
+     * and glowing while a held note is sung. {@code soft} is the alpha of a word not
+     * lit; {@code lit} dims the whole word, for a line fading back.
+     */
+    private void appleWord(GuiGraphicsExtractor g, String text, int x, int y, float scale, int soft, double sung, double lit, boolean held) {
+        float rise = (float) (RISE * lit * (1 - Math.pow(1 - sung, 3)));
+        int total = font.width(text.stripTrailing());
+        g.pose().pushMatrix();
+        g.pose().translate(x, y - rise * scale);
+        g.pose().scale(scale, scale);
+        double glow = held ? lit * Math.sin(Math.PI * sung) : 0;
+        if (glow > 0.02) {
+            // A soft halo: the word again, faint, a little way round it.
+            int halo = (int) Math.round(0x40 * glow) << 24 | 0xFFFFFF;
+            for (float[] o : new float[][]{{-0.75f, 0}, {0.75f, 0}, {0, -0.75f}, {0, 0.75f}, {-0.5f, -0.5f}, {0.5f, 0.5f}}) {
+                g.pose().pushMatrix();
+                g.pose().translate(o[0], o[1]);
+                g.text(font, text, 0, 0, halo, false);
+                g.pose().popMatrix();
+            }
+        }
+        int cx = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            String letter = new String(Character.toChars(cp));
+            int w = font.width(letter);
+            double fill = total == 0 ? sung : Math.clamp((sung * total - (cx + w / 2.0)) / FILL_EDGE + 0.5, 0, 1);
+            int alpha = (int) Math.round(soft + (255 - soft) * fill * lit);
+            g.text(font, letter, cx, 0, alpha << 24 | 0xFFFFFF, false);
+            cx += w;
+            i += Character.charCount(cp);
+        }
+        g.pose().popMatrix();
+    }
+
+    private void word(GuiGraphicsExtractor g, String text, int x, int y, float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.text(font, text, 0, 0, color, false);
+        g.pose().popMatrix();
+    }
+
+    /** A message in place of lyrics, big as they'd be. Returns the y below. */
+    private int message(GuiGraphicsExtractor g, int left, int y, int wrap, float scale, String text) {
+        Component c = Component.literal(text);
+        g.pose().pushMatrix();
+        g.pose().translate(left, y);
+        g.pose().scale(scale, scale);
+        g.textWithWordWrap(font, c, 0, 0, wrap, WHITE, false);
+        g.pose().popMatrix();
+        return y + (int) Math.ceil(font.wordWrapHeight(c, wrap) * scale) + 12;
+    }
+
+    /** The player's own GUI scale: the game's, or 1 up to the biggest the window takes. */
+    private int drawPlayerScale(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
+        int most = Math.min(8, minecraft.getWindow().calculateScale(0, minecraft.options.forceUnicodeFont().get()));
+        // While dragging, the player keeps its size: it changes on letting go, so the slider stays under the mouse.
+        int at = Math.min(scaleDraft >= 0 ? scaleDraft : cfg.playerScale, most);
+        String game = tr("cuemymusic.option.scale.game");
+        y = sliderRow(g, left, y, right, tr("cuemymusic.option.scale"), at == 0 ? game : String.valueOf(at), at / (double) most,
+                f -> scaleDraft = (int) Math.round(f * most), 0, -1, true,
+                "setting.scale", at == 0 ? game : String.valueOf(at), text -> {
+                    double v = text.equalsIgnoreCase(game) ? 0 : number(text);
+                    if (Double.isFinite(v)) cfg.playerScale = (int) Math.clamp(Math.round(v), 0, most);
+                }, mx, my, () -> {
+                    if (scaleDraft >= 0) cfg.playerScale = scaleDraft;
+                    scaleDraft = -1;
+                    cfg.save();
+                });
+        Component what = Component.translatable("cuemymusic.option.scale.desc");
+        g.textWithWordWrap(font, what, left, y - 4, right - left, DIM, false);
+        return y - 4 + font.wordWrapHeight(what, right - left) + 6;
+    }
+
+    /** Which mode resource packs' songs play in: with the game's music, as the game plays them, or with downloads. */
+    private int drawPackMusic(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
+        g.text(font, tr("cuemymusic.option.pack_music"), left, y, WHITE, false);
+        y += 12;
+        y = segmented(g, left, y, right, mx, my, List.of(tr("cuemymusic.mode.fx"), tr("cuemymusic.mode.addons")),
+                cfg.packMusicInAddOns ? 1 : 0, i -> {
+                    cfg.packMusicInAddOns = i == 1;
+                    cfg.save();
+                });
+        Component how = Component.translatable(cfg.packMusicInAddOns ? "cuemymusic.option.pack_music.addons.desc"
+                : "cuemymusic.option.pack_music.fx.desc");
+        g.textWithWordWrap(font, how, left, y, right - left, FAINT, false);
+        return y + font.wordWrapHeight(how, right - left) + 8;
+    }
+
+    /** Where lyrics show in game, besides the Lyrics page, and how the page follows the singing. */
+    private int drawLyricsStyle(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.lyrics_subtitles"), tr("cuemymusic.option.lyrics_subtitles.desc"),
+                cfg.lyricsInSubtitles, () -> cfg.lyricsInSubtitles = !cfg.lyricsInSubtitles);
+        y = toggleRow(g, left, y, right, tr("cuemymusic.option.censor_lyrics"), tr("cuemymusic.option.censor_lyrics.desc"),
+                cfg.censorLyrics, () -> cfg.censorLyrics = !cfg.censorLyrics);
+        // The subtitles only show with the game's Show Subtitles on: offered here rather than turned on behind your back.
+        if (cfg.lyricsInSubtitles && !minecraft.options.showSubtitles().get()) {
+            String on = tr("cuemymusic.lyrics.subtitles_on");
+            int w = font.width(on) + 12;
+            boolean hover = mx >= left && mx < left + w && my >= y && my < y + 15;
+            g.fill(left, y, left + w, y + 15, hover ? 0xFF3A3A3A : 0xFF2A2A2A);
+            g.text(font, on, left + 6, y + 4, WHITE, false);
+            nextHits.add(new Hit(left, y, left + w, y + 15, () -> {
+                minecraft.options.showSubtitles().set(true);
+                minecraft.options.save();
+            }));
+            y += 21;
+        }
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("evergreenhud")) {
+            y = toggleRow(g, left, y, right, tr("cuemymusic.option.lyrics_evergreen"), tr("cuemymusic.option.lyrics_evergreen.desc"),
+                    cfg.lyricsInEvergreen, () -> cfg.lyricsInEvergreen = !cfg.lyricsInEvergreen);
+        }
+        // How the Lyrics page follows the singing.
+        g.text(font, tr("cuemymusic.lyrics.animation"), left, y, WHITE, false);
+        y += 12;
+        List<String> looks = List.of("line", "word");
+        y = segmented(g, left, y, right, mx, my, looks.stream().map(a -> tr("cuemymusic.lyrics.animation." + a)).toList(),
+                looks.indexOf(cfg.lyricsAnimation), i -> {
+                    cfg.lyricsAnimation = looks.get(i);
+                    cfg.save();
+                });
+        Component how = Component.translatable("cuemymusic.lyrics.animation." + cfg.lyricsAnimation + ".desc");
+        g.textWithWordWrap(font, how, left, y, right - left, FAINT, false);
+        y += font.wordWrapHeight(how, right - left) + 4;
+        return y;
+    }
+
     /** The mode key: what it's bound to, which opens the game's Controls to change it, and what it does. */
     private int drawModeKey(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
         net.minecraft.client.KeyMapping k = CueMyMusicClient.modeKey();
@@ -3395,9 +3970,29 @@ public final class CueScreen extends Screen {
         boolean hover = mx >= cx && mx < right && my >= y + 2 && my < y + 17;
         g.fill(cx, y + 2, right, y + 17, hover ? 0xFF3A3A3A : 0xFF2A2A2A);
         g.text(font, change, cx + 6, y + 6, WHITE, false);
-        nextHits.add(new Hit(cx, y + 2, right, y + 17,
-                () -> minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, minecraft.options))));
+        nextHits.add(new Hit(cx, y + 2, right, y + 17, () -> openKeyBinds(k)));
         return y + 24;
+    }
+
+    /** The game's Key Binds, scrolled so {@code key} is in the middle, rather than at the top of every key in the game. */
+    private void openKeyBinds(net.minecraft.client.KeyMapping key) {
+        var screen = new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, minecraft.options);
+        minecraft.gui.setScreen(screen);
+        try {
+            java.lang.reflect.Field listField = screen.getClass().getDeclaredField("keyBindsList");
+            listField.setAccessible(true);
+            var list = (net.minecraft.client.gui.screens.options.controls.KeyBindsList) listField.get(screen);
+            java.lang.reflect.Field field = net.minecraft.client.gui.screens.options.controls.KeyBindsList.KeyEntry.class.getDeclaredField("key");
+            field.setAccessible(true);
+            for (int i = 0; i < list.children().size(); i++) {
+                if (list.children().get(i) instanceof net.minecraft.client.gui.screens.options.controls.KeyBindsList.KeyEntry e && field.get(e) == key) {
+                    list.setScrollAmount(list.getRowTop(i) - list.getY() + list.scrollAmount() - list.getHeight() / 2.0 + 10);
+                    return;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Left at the top, as the game opens it.
+        }
     }
 
     /** Vanilla + FX's time between the game's songs: the game's Frequency, or a set time; short enough, its songs blend. */
@@ -3428,7 +4023,11 @@ public final class CueScreen extends Screen {
 
     private int toggleRow(GuiGraphicsExtractor g, int left, int y, int right, String label, String desc, boolean on, Runnable flip) {
         g.text(font, label, left, y + 1, WHITE, false);
-        g.text(font, clip(desc, right - left - 34), left, y + 11, DIM, false);
+        // The description wraps rather than being cut off, as a setting's text is the only place it's explained.
+        Component text = Component.literal(desc);
+        int tw = right - left - 34;
+        g.textWithWordWrap(font, text, left, y + 11, tw, DIM, false);
+        int more = Math.max(0, font.wordWrapHeight(text, tw) - font.lineHeight);
         int sw = 22, sh = 11;
         int sx = right - sw;
         g.fill(sx, y + 4, sx + sw, y + 4 + sh, on ? GREEN : TRACK_BG);
@@ -3438,25 +4037,118 @@ public final class CueScreen extends Screen {
             flip.run();
             cfg.save();
         }));
-        return y + 24;
+        return y + 24 + more;
     }
 
     private int sliderRow(GuiGraphicsExtractor g, int left, int y, int right, String label, String value, double fraction,
             DoubleConsumer set, double defaultFraction, double applying) {
+        return sliderRow(g, left, y, right, label, value, fraction, set, defaultFraction, applying, cfg.enabled, null, null, null, 0, 0, cfg::save);
+    }
+
+    /**
+     * A slider with its value at the right. With a {@code key}, the value can also be typed: clicked, it takes
+     * {@code edit} to change, and Enter hands the text to {@code typed}.
+     */
+    private int sliderRow(GuiGraphicsExtractor g, int left, int y, int right, String label, String value, double fraction,
+            DoubleConsumer set, double defaultFraction, double applying, boolean active, String key, String edit,
+            Consumer<String> typed, int mx, int my) {
+        return sliderRow(g, left, y, right, label, value, fraction, set, defaultFraction, applying, active, key, edit, typed, mx, my,
+                cfg::save);
+    }
+
+    private int sliderRow(GuiGraphicsExtractor g, int left, int y, int right, String label, String value, double fraction,
+            DoubleConsumer set, double defaultFraction, double applying, boolean active, String key, String edit,
+            Consumer<String> typed, int mx, int my, Runnable release) {
         g.text(font, label, left, y + 1, WHITE, false);
         // While the change is on its way, the value is dimmed with a ring that fills until it's heard.
-        g.text(font, value, right - font.width(value), y + 1, applying >= 0 ? DIM : GREEN, false);
-        if (applying >= 0) applyingIcon(g, right - font.width(value) - 11, y + 1, applying);
+        int color = applying >= 0 ? DIM : GREEN;
+        int vx = key == null ? right - font.width(value) : valueField(g, right, y, key, value, edit, color, typed, mx, my);
+        if (key == null) g.text(font, value, vx, y + 1, color, false);
+        if (applying >= 0) applyingIcon(g, vx - 11, y + 1, applying);
         int bx0 = left, bx1 = right, by = y + 15;
         g.fill(bx0, by, bx1, by + 3, TRACK_BG);
         int dx = bx0 + (int) Math.round(defaultFraction * (bx1 - bx0));
         g.fill(dx, by - 2, dx + 1, by + 5, FAINT);
         int kx = bx0 + (int) Math.round(Math.clamp(fraction, 0, 1) * (bx1 - bx0));
-        g.fill(bx0, by, kx, by + 3, cfg.enabled ? GREEN : FAINT);
+        g.fill(bx0, by, kx, by + 3, active ? GREEN : FAINT);
         g.fill(kx - 3, by - 3, kx + 3, by + 6, WHITE);
-        nextDrags.add(new Drag(bx0 - 4, by - 6, bx1 + 4, by + 9, false, set, cfg::save));
+        nextDrags.add(new Drag(bx0 - 4, by - 6, bx1 + 4, by + 9, false, set, release));
         return y + 26;
     }
+
+    /** A slider's value that can be typed into: the value, boxed on hover, an edit box once clicked. Returns its left edge. */
+    private int valueField(GuiGraphicsExtractor g, int right, int y, String key, String value, String edit, int color,
+            Consumer<String> typed, int mx, int my) {
+        EditBox box = fields.computeIfAbsent(key, k -> {
+            EditBox b = new EditBox(font, 0, 0, 40, 9, Component.empty());
+            b.setBordered(false);
+            b.setMaxLength(8);
+            b.setTextShadow(false);
+            return b;
+        });
+        fieldSubmits.put(key, text -> {
+            typed.accept(text.trim());
+            cfg.save();
+            unfocusField();
+        });
+        boolean focused = box == focusedField;
+        if (!focused) box.setValue(edit);
+        int x0 = right - Math.max(font.width(value), 24) - 8, y0 = y - 2, y1 = y + 11;
+        boolean hover = mx >= x0 && mx < right && my >= y0 && my < y1;
+        if (focused || hover) {
+            g.fill(x0, y0, right, y1, focused ? WHITE : 0xFF3A3A3A);
+            g.fill(x0 + 1, y0 + 1, right - 1, y1 - 1, 0xFF242424);
+        }
+        if (focused) {
+            box.setX(x0 + 4);
+            box.setY(y + 1);
+            box.setWidth(right - x0 - 8);
+            box.extractRenderState(g, mx, my, partialTick);
+        } else {
+            g.text(font, value, right - 4 - font.width(value), y + 1, color, false);
+        }
+        int top = Math.max(y0, centerY0), bottom = Math.min(y1, centerY1);
+        if (bottom > top) nextFieldHits.add(new FieldHit(x0, top, right, bottom, key, nextHits.size()));
+        return x0;
+    }
+
+    /** The number in typed text, ignoring signs of units like "x" or "s"; NaN with none. */
+    private static double number(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[-+]?\\d*[.,]?\\d+").matcher(text);
+        return m.find() ? Double.parseDouble(m.group().replace(',', '.')) : Double.NaN;
+    }
+
+    /** Sync playlists: what it does, and a button with how many there are, or how to get one. */
+    private int syncRow(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
+        int links = DownloadsPanel.syncedPlaylists();
+        g.text(font, tr("cuemymusic.option.sync"), left, y + 1, WHITE, false);
+        String desc = tr(links == 0 ? "cuemymusic.option.sync.none" : "cuemymusic.option.sync.desc");
+        boolean busy = DownloadsPanel.syncing();
+        String label = tr(busy ? "cuemymusic.option.sync.running" : "cuemymusic.option.sync.button", links);
+        int bw = font.width(label) + 12, bx = right - bw;
+        Component text = Component.literal(desc);
+        g.textWithWordWrap(font, text, left, y + 11, bx - left - 8, DIM, false);
+        int more = Math.max(0, font.wordWrapHeight(text, bx - left - 8) - font.lineHeight);
+        if (links > 0) {
+            boolean hover = !busy && mx >= bx && mx < right && my >= y + 3 && my < y + 18;
+            g.fill(bx, y + 3, right, y + 18, busy ? 0xFF242424 : hover ? 0xFF3A3A3A : 0xFF2A2A2A);
+            g.text(font, label, bx + 6, y + 7, busy ? DIM : WHITE, false);
+            if (!busy) nextHits.add(new Hit(bx, y + 3, right, y + 18, () -> {
+                DownloadsPanel.syncNow();
+                showToast(tr("cuemymusic_downloads.sync.started", links));
+            }));
+        }
+        return y + 24 + more;
+    }
+
+    /** The space below a section's heading. */
+    private static int section(int y) {
+        return y + 14;
+    }
+
+    private static final int SECTION_GAP = 10;
+    /** The GUI scale being dragged to, or -1. */
+    private int scaleDraft = -1;
 
     // ------------------------------------------------------ now playing, queue
 
@@ -3464,17 +4156,19 @@ public final class CueScreen extends Screen {
     private void drawCollapsedNowPlaying(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int mx, int my) {
         g.fill(x0, y0, x1, y1, PANEL);
         int bh = 28, by = (y0 + y1 - bh) / 2;
-        boolean hover = mx >= x0 && mx < x1 && my >= by && my < by + bh;
-        if (hover) g.fill(x0 + 1, by, x1 - 1, by + bh, ROW_HOVER);
+        boolean hover = mx >= x0 && mx < x1 && my >= y0 && my < y1;
+        if (hover) g.fill(x0, y0, x1, y1, ROW_HOVER);
         int color = hover ? WHITE : DIM, cx = (x0 + x1) / 2 - 2, cy = (by + bh / 2) - 3;
         // A chevron pointing left: the panel comes out that way.
         for (int i = 0; i < 4; i++) {
             g.fill(cx + i, cy + 3 - i, cx + i + 1, cy + 4 + i, color);
         }
-        nextHits.add(new Hit(x0, by, x1, by + bh, () -> {
+        // The whole strip opens the panel.
+        nextHits.add(new Hit(x0, y0, x1, y1, () -> {
             cfg.nowPlayingWidth = 0;
             cfg.save();
         }));
+        npScrollMax = 0;
     }
 
     private void drawNowPlaying(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int mx, int my) {
@@ -3494,14 +4188,25 @@ public final class CueScreen extends Screen {
             drawQueue(g, x0, y0 + 24 + font.wordWrapHeight(none, w) + 12, x1, y1, mx, my);
             return;
         }
-        // Where it's playing from, art, title, artist. Long titles and artists scroll.
+        if (queueOpen) {
+            drawQueuePanel(g, t, x0, y0, x1, y1, mx, my);
+            return;
+        }
+        // As Spotify's Now playing view: where it's playing from, the art, title and artist, then cards
+        // for the lyrics, the artist, the credits and the next song. It scrolls when it's taller than the panel.
+        npX0 = x0;
+        npX1 = x1;
+        npTop = y0;
+        npBottom = y1;
+        npScroll = Math.clamp(npScroll, 0, npScrollMax);
+        g.enableScissor(x0, y0, x1, y1);
+        int y = y0 + 7 - (int) Math.round(npScroll);
         Object list = player.playingList();
         String from = list == null ? tr("cuemymusic.now_playing.from_game") : tr("cuemymusic.now_playing.from", listName(list));
-        marquee(g, from, left, y0 + 7, w, WHITE, 1);
-        // The art gives up room to the queue when there is one.
-        int size = Math.min(w, (y1 - y0) * (player.queue().isEmpty() ? 2 : 1) / (player.queue().isEmpty() ? 5 : 4));
-        art(g, t.art(), left + (w - size) / 2, y0 + 20, size);
-        int y = y0 + 25 + size;
+        marquee(g, from, left, y, w, WHITE, 1);
+        int size = Math.min(w, (y1 - y0) * 3 / 5);
+        art(g, t.art(), left + (w - size) / 2, y + 13, size);
+        y += 18 + size;
         marquee(g, t.title(), left, y, w, WHITE, 1.5f);
         y += 15;
         marquee(g, t.artist(), left, y, w - 24, DIM, 1);
@@ -3509,15 +4214,256 @@ public final class CueScreen extends Screen {
         int hx = left + w - 7;
         boolean heartHover = mx >= hx - 2 && mx < hx + 9 && my >= y - 2 && my < y + 8;
         heartIcon(g, hx, y + 1, liked, liked ? GREEN : heartHover ? WHITE : DIM);
-        nextHits.add(new Hit(hx - 2, y - 2, hx + 9, y + 8, () -> toggleLiked(t)));
-        if (Modes.allows(t)) {
+        npHit(hx - 2, y - 2, hx + 9, y + 8, () -> toggleLiked(t));
+        if (dislikable(t)) {
             int dx = hx - 14;
             boolean disliked = isDisliked(t);
             boolean dislikeHover = mx >= dx - 2 && mx < dx + 11 && my >= y - 2 && my < y + 11;
             dislikeIcon(g, dx, y, disliked, disliked ? RED : dislikeHover ? WHITE : DIM);
-            nextHits.add(new Hit(dx - 2, y - 2, dx + 11, y + 11, () -> toggleDisliked(t)));
+            npHit(dx - 2, y - 2, dx + 11, y + 11, () -> toggleDisliked(t));
         }
-        y += 16;
+        y += 18;
+        y = lyricsCard(g, t, left, y, left + w, mx, my);
+        y = artistCard(g, t, left, y, left + w, mx, my);
+        y = creditsCard(g, t, left, y, left + w, mx, my);
+        y = nextCard(g, left, y, left + w, mx, my);
+        g.disableScissor();
+        npScrollMax = Math.max(0, y + (int) Math.round(npScroll) - y1);
+        if (npScrollMax > 0) {
+            // Scrollbar along the right edge.
+            int barH = y1 - y0, thumbH = Math.max(12, barH * barH / (barH + npScrollMax));
+            int thumbY = y0 + (int) Math.round((barH - thumbH) * npScroll / npScrollMax);
+            g.fill(x1 - 3, thumbY, x1 - 2, thumbY + thumbH, FAINT);
+        }
+    }
+
+    /** A click on the Now playing view, only where it's in sight. */
+    private void npHit(int x0, int y0, int x1, int y1, Runnable run) {
+        int top = Math.max(y0, npTop), bottom = Math.min(y1, npBottom);
+        if (bottom > top) nextHits.add(new Hit(x0, top, x1, bottom, run));
+    }
+
+    /** A card's background and heading, as Spotify's. Returns where its content starts. */
+    private int card(GuiGraphicsExtractor g, int left, int y, int right, int bottom, int color, String heading) {
+        g.fill(left, y, right, bottom, color);
+        g.text(font, clip(heading, right - left - 16), left + 8, y + 8, WHITE, false);
+        return y + 22;
+    }
+
+    private static final int CARD = 0xFF1F1F1F;
+
+    /** A key as the player's key handling takes it. */
+    private static final java.util.function.Function<KeyEvent, KeyEvent> MEDIA_KEY = e -> e;
+
+    /**
+     * The lines being sung, on the song's colour, as Spotify's lyrics card: a preview of three
+     * lines with Show more, which opens it in place to more lines, each a click away from
+     * playing, with Show less and a button to the Lyrics page. Only for songs with lyrics.
+     */
+    private int lyricsCard(GuiGraphicsExtractor g, Track t, int left, int y, int right, int mx, int my) {
+        LyricsLookup.Result r = CueLyrics.of(t);
+        if (r.lyrics() == null) return y;
+        Lyrics lyrics = r.lyrics();
+        List<Lyrics.Line> lines = lyrics.lines();
+        int wrap = right - left - 16;
+        long ms = (long) (player.smoothPosition() * 1000);
+        // From the line being sung; before the first, from the start.
+        int at = lyrics.timed() ? lyrics.lineAt(ms) : -1;
+        int most = lyricsCardOpen ? 10 : 3, mostRows = lyricsCardOpen ? 16 : 5;
+        List<Integer> shown = new ArrayList<>();
+        List<List<Placed>> placed = new ArrayList<>();
+        int rows = 0;
+        for (int i = Math.max(0, at); i < lines.size() && shown.size() < most && rows < mostRows; i++) {
+            if (lines.get(i).text().equals(Lyrics.BREAK) && i != at) continue;
+            List<Placed> p = layout(lines.get(i), wrap);
+            shown.add(i);
+            placed.add(p);
+            rows += p.isEmpty() ? 1 : p.getLast().row() + 1;
+        }
+        int h = 22 + rows * 11 + 4 + 18;
+        int[] colors = PackNames.gradient(t.title());
+        boolean hover = !lyricsCardOpen && mx >= left && mx < right && my >= y && my < y + h && my >= npTop && my < npBottom;
+        int top = card(g, left, y, right, y + h, shade(colors[0], hover ? 0.9f : 0.8f),
+                tr(lyricsCardOpen ? "cuemymusic.now_playing.lyrics" : "cuemymusic.now_playing.lyrics_preview"));
+        // A click on the preview opens it, as Show more does.
+        if (!lyricsCardOpen) npHit(left, y, right, y + h, () -> lyricsCardOpen = true);
+        int row = 0;
+        for (int k = 0; k < shown.size(); k++) {
+            int i = shown.get(k);
+            List<Placed> p = placed.get(k);
+            int lineRows = p.isEmpty() ? 1 : p.getLast().row() + 1, ly = top + row * 11;
+            boolean lineHover = lyricsCardOpen && lyrics.timed() && mx >= left && mx < right && my >= ly - 1 && my < ly + lineRows * 11
+                    && my >= npTop && my < npBottom;
+            // The line being sung in white, the rest dark, as on Spotify.
+            int color = at < 0 || i == at || lineHover ? WHITE : 0xE6000000;
+            for (Placed pl : p) g.text(font, pl.word().text(), left + 8 + pl.x(), ly + pl.row() * 11, color, false);
+            if (lyricsCardOpen && lyrics.timed()) {
+                double from = lines.get(i).ms() / 1000.0;
+                npHit(left, ly - 1, right, ly + lineRows * 11, () -> player.seek(from));
+            }
+            row += lineRows;
+        }
+        // Show more or less, a white pill at the bottom right.
+        String pill = tr(lyricsCardOpen ? "cuemymusic.now_playing.show_less" : "cuemymusic.now_playing.show_more");
+        int pw = font.width(pill) + 12, px = right - 8 - pw, py = y + h - 8 - 13;
+        boolean pillHover = mx >= px && mx < px + pw && my >= py && my < py + 13 && my >= npTop && my < npBottom;
+        g.fill(px + 1, py, px + pw - 1, py + 13, pillHover ? 0xFFFFFFFF : 0xFFF0F0F0);
+        g.fill(px, py + 1, px + pw, py + 12, pillHover ? 0xFFFFFFFF : 0xFFF0F0F0);
+        g.text(font, pill, px + 6, py + 3, BLACK, false);
+        npHit(px, py, px + pw, py + 13, () -> lyricsCardOpen = !lyricsCardOpen);
+        if (lyricsCardOpen) {
+            // To the Lyrics page, as Spotify's full screen button.
+            int ix = right - 15, iy = y + 8;
+            boolean iconHover = mx >= ix - 3 && mx < ix + 10 && my >= iy - 3 && my < iy + 10 && my >= npTop && my < npBottom;
+            expandIcon(g, ix, iy, iconHover ? WHITE : 0xCCFFFFFF);
+            if (iconHover) tooltip = List.of(tr("cuemymusic.lyrics.open"));
+            npHit(ix - 3, iy - 3, ix + 10, iy + 10, () -> {
+                if (view != View.LYRICS) toggleLyrics();
+            });
+        }
+        return y + h + 8;
+    }
+
+    /** The Lyrics page's ×, fixed at its top right over the lyrics: back to the page they were opened from. */
+    private void lyricsClose(GuiGraphicsExtractor g, int x1, int mx, int my) {
+        int cx = x1 - 20, cy = centerY0 + 12;
+        boolean hover = mx >= cx - 5 && mx < cx + 12 && my >= cy - 5 && my < cy + 12;
+        if (hover) g.fill(cx - 5, cy - 5, cx + 12, cy + 12, 0x33FFFFFF);
+        crossIcon(g, cx, cy, hover ? WHITE : 0xCCFFFFFF);
+        if (hover) tooltip = List.of(tr("cuemymusic.lyrics.close"));
+        nextHits.add(new Hit(cx - 5, cy - 5, cx + 12, cy + 12, this::toggleLyrics));
+    }
+
+    /** Two corners and a line between: open bigger. */
+    private static void expandIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        g.fill(x + 3, y, x + 7, y + 1, color);
+        g.fill(x + 6, y, x + 7, y + 4, color);
+        for (int k = 0; k < 5; k++) g.fill(x + 5 - k, y + 1 + k, x + 6 - k, y + 2 + k, color);
+        g.fill(x, y + 3, x + 1, y + 7, color);
+        g.fill(x, y + 6, x + 4, y + 7, color);
+    }
+
+    /** The artist: their picture, how many of their songs there are and how often you've played them. A click opens their page. */
+    private int artistCard(GuiGraphicsExtractor g, Track t, int left, int y, int right, int mx, int my) {
+        String artist = t.artist();
+        if (artist == null || artist.isBlank()) return y;
+        List<Track> songs = Modes.only(MusicLibrary.songsBy(artist));
+        Map<String, ListeningStats.Song> stats = ListeningStats.INSTANCE.songs();
+        int plays = 0;
+        for (Track s : songs) {
+            ListeningStats.Song st = stats.get(id(s));
+            if (st != null) plays += st.plays;
+        }
+        int h = 22 + 32 + 8 + 18;
+        boolean hover = mx >= left && mx < right && my >= y && my < y + h && my >= npTop && my < npBottom;
+        int top = card(g, left, y, right, y + h, hover ? ROW_HOVER : CARD, tr("cuemymusic.now_playing.about"));
+        art(g, artistArt(artist), left + 8, top, 32);
+        int tx = left + 48, tw = right - tx - 8;
+        g.text(font, clip(artist, tw), tx, top + 7, WHITE, false);
+        g.text(font, clip(tr("cuemymusic.now_playing.artist_stats", songs.size(), plays), tw), tx, top + 18, DIM, false);
+        npHit(left, y, right, y + h, () -> open(View.ARTIST, artist));
+        // Their page on YouTube Music: popular songs and albums, to download.
+        String more = clip(tr("cuemymusic.now_playing.artist_page"), right - left - 16);
+        int oy = top + 40, ow = font.width(more);
+        boolean oHover = mx >= left + 6 && mx < left + 10 + ow && my >= oy - 3 && my < oy + 12 && my >= npTop && my < npBottom;
+        g.text(font, more, left + 8, oy, oHover ? WHITE : DIM, false);
+        if (audit != null) audit.box(more, left + 8, oy, left + 8 + ow, oy + 9);
+        npHit(left + 6, oy - 3, left + 10 + ow, oy + 12, () -> openArtistOnline(artist));
+        return y + h + 8;
+    }
+
+    /** Who made the song and where it's from: the artist, the album, and the pack that adds it. */
+    private int creditsCard(GuiGraphicsExtractor g, Track t, int left, int y, int right, int mx, int my) {
+        List<String[]> credits = new ArrayList<>();
+        if (t.artist() != null && !t.artist().isBlank()) credits.add(new String[]{t.artist(), tr("cuemymusic.now_playing.main_artist")});
+        if (t.album() != null && !t.album().isBlank()) credits.add(new String[]{t.album(), tr("cuemymusic.now_playing.album")});
+        // Downloaded songs aren't credited to the pack they're kept in: it's the mod's own.
+        var pack = t.packId() == null || DownloadsPanel.isDownloadsPack(t.packId()) ? null : MusicLibrary.pack(t.packId());
+        if (pack != null) credits.add(new String[]{pack.name(), tr("cuemymusic.now_playing.pack")});
+        if (credits.isEmpty()) return y;
+        int h = 22 + credits.size() * 22;
+        int top = card(g, left, y, right, y + h, CARD, tr("cuemymusic.now_playing.credits"));
+        int w = right - left - 16;
+        for (int i = 0; i < credits.size(); i++) {
+            int ry = top + i * 22;
+            g.text(font, clip(credits.get(i)[0], w), left + 8, ry, WHITE, false);
+            g.text(font, clip(credits.get(i)[1], w), left + 8, ry + 10, DIM, false);
+        }
+        if (pack != null && panelFor(pack.id()) == null) {
+            int ry = top + (credits.size() - 1) * 22;
+            if (mx >= left && mx < right && my >= ry - 2 && my < ry + 20 && my >= npTop && my < npBottom) {
+                g.text(font, clip(credits.getLast()[0], w), left + 8, ry, GREEN, false);
+            }
+            npHit(left, ry - 2, right, ry + 20, () -> open(View.PACK, pack.id()));
+        }
+        return y + h + 8;
+    }
+
+    /** The song that plays next, with Open queue, as Spotify's Next in queue. */
+    private int nextCard(GuiGraphicsExtractor g, int left, int y, int right, int mx, int my) {
+        List<Track> queue = player.queue();
+        Track next = !queue.isEmpty() ? queue.getFirst() : player.listNext();
+        String below = next == null ? null : next.artist();
+        Runnable play = player::next;
+        if (next == null && player.upcoming() != null) {
+            next = player.upcoming();
+            below = gameWhen(queue);
+        }
+        int h = 22 + (next == null ? 12 : ROW) + 6;
+        int top = card(g, left, y, right, y + h, CARD, "");
+        String heading = tr("cuemymusic.now_playing.next"), open = tr("cuemymusic.now_playing.open_queue");
+        int ox = right - 8 - font.width(open);
+        // Open queue only where it fits beside the heading; the queue button in the bottom bar does the same.
+        if (left + 8 + font.width(heading) + 8 <= ox) {
+            boolean openHover = mx >= ox - 2 && mx < right && my >= y + 6 && my < y + 18;
+            g.text(font, open, ox, y + 8, openHover ? WHITE : DIM, false);
+            npHit(ox - 2, y + 6, right, y + 18, this::toggleQueue);
+        }
+        g.text(font, clip(heading, right - left - 16), left + 8, y + 8, WHITE, false);
+        if (next == null) {
+            g.text(font, clip(tr("cuemymusic.queue.empty"), right - left - 16), left + 8, top, FAINT, false);
+        } else {
+            boolean hover = mx >= left && mx < right && my >= top && my < top + ROW && my >= npTop && my < npBottom;
+            if (hover) g.fill(left + 4, top, right - 4, top + ROW, ROW_HOVER);
+            queueRow(g, next, left + 8, top, right - left - 16, WHITE, below == null ? "" : below);
+            npHit(left, top, right, top + ROW, play);
+        }
+        return y + h + 8;
+    }
+
+    /** When the game's next song comes: right after, after the break, or in so long. */
+    private String gameWhen(List<Track> queue) {
+        String wait = time(player.ticksUntilUpcoming() / 20.0);
+        return !player.waitingForGame() && player.ticksUntilUpcoming() < 20 ? tr("cuemymusic.queue.right_after")
+                : player.waitingForGame() && queue.isEmpty() ? tr("cuemymusic.queue.in", wait)
+                : tr("cuemymusic.queue.after_break", wait);
+    }
+
+    /** The queue button: the right panel shows the queue, or goes back to the song playing. */
+    private void toggleQueue() {
+        queueOpen = !queueOpen;
+        npScroll = 0;
+        if (queueOpen && cfg.nowPlayingWidth == PanelLayout.COLLAPSED) {
+            cfg.nowPlayingWidth = 0;
+            cfg.save();
+        }
+    }
+
+    /** Spotify's Queue panel: the song playing, then the queue and what follows. */
+    private void drawQueuePanel(GuiGraphicsExtractor g, Track t, int x0, int y0, int x1, int y1, int mx, int my) {
+        int left = x0 + 8, right = x1 - 8;
+        word(g, tr("cuemymusic.queue.title"), left, y0 + 7, 1.5f, WHITE);
+        // Close, back to the song playing.
+        int cx = right - 7;
+        boolean closeHover = mx >= cx - 3 && mx < right + 2 && my >= y0 + 5 && my < y0 + 17;
+        crossIcon(g, cx, y0 + 8, closeHover ? WHITE : DIM);
+        nextHits.add(new Hit(cx - 3, y0 + 5, right + 2, y0 + 17, this::toggleQueue));
+        int y = y0 + 26;
+        if (t != null) {
+            g.text(font, clip(tr("cuemymusic.now_playing"), right - left), left, y, WHITE, false);
+            queueRow(g, t, left, y + 12, right - left, GREEN, t.artist());
+            y += 12 + ROW + 10;
+        }
         drawQueue(g, x0, y, x1, y1, mx, my);
     }
 
@@ -3529,14 +4475,7 @@ public final class CueScreen extends Screen {
         List<Track> queue = player.queue();
         // The game's next song comes after the queue, with the break before it.
         Track game = player.upcoming();
-        String gameWhen = null;
-        if (game != null) {
-            String wait = time(player.ticksUntilUpcoming() / 20.0);
-            gameWhen = !player.waitingForGame() && player.ticksUntilUpcoming() < 20 ? tr("cuemymusic.queue.right_after")
-                    : player.waitingForGame() && queue.isEmpty()
-                    ? tr("cuemymusic.queue.in", wait)
-                    : tr("cuemymusic.queue.after_break", wait);
-        }
+        String gameWhen = game == null ? null : gameWhen(queue);
 
         Track listNext = player.listNext();
         if (queue.isEmpty() && listNext != null) {
@@ -3573,7 +4512,7 @@ public final class CueScreen extends Screen {
         }
 
         int gameH = game != null ? 12 + ROW + 6 : 0;
-        g.text(font, clip(tr("cuemymusic.queue"), right - left - 30), left, y, WHITE, false);
+        g.text(font, clip(tr("cuemymusic.now_playing.next"), right - left - 30), left, y, WHITE, false);
         // Clear, as on Spotify.
         String clear = tr("cuemymusic.queue.clear");
         int cw = font.width(clear), cx = right - cw;
@@ -3687,6 +4626,7 @@ public final class CueScreen extends Screen {
     /** Pressing a Next from row: it plays on release, or moves if it's dragged first. */
     private boolean nextFromClicked(double x, double y) {
         if (nextFromRows == 0 || x < nextFromX0 || x >= nextFromX1 || y < nextFromTop || y >= nextFromTop + nextFromRows * QROW) return false;
+        if (!pointer.fire(PointerEvent.GRAB_UP_NEXT)) return true;
         nextFromDrag = (int) ((y - nextFromTop) / QROW);
         nextFromDragY = nextFromPressY = y;
         return true;
@@ -3704,13 +4644,23 @@ public final class CueScreen extends Screen {
             case "disliked" -> tr("cuemymusic.disliked.title");
             case "artist" -> rest;
             case "pack" -> {
-                // An add-on's page names its list "pack:<id>", or "pack:<id>:filter:<words>" while filtered.
+                // An add-on's page names its list "pack:<id>", or "pack:<id>:filter:<words>" while filtered. A page
+                // can end it with its sort, as Downloads does with ":<order>", so a new order is a new list.
                 int filter = rest.indexOf(":filter:");
                 String id = filter < 0 ? rest : rest.substring(0, filter);
+                String words = filter < 0 ? null : rest.substring(filter + ":filter:".length());
                 CuePanel panel = panelFor(id);
                 PackInfo p = MusicLibrary.pack(id);
+                int sort = id.lastIndexOf(':');
+                if (panel == null && p == null && sort > 0) {
+                    id = id.substring(0, sort);
+                    panel = panelFor(id);
+                    p = MusicLibrary.pack(id);
+                } else if (words != null && panel != null && words.lastIndexOf(':') >= 0) {
+                    words = words.substring(0, words.lastIndexOf(':'));
+                }
                 String name = panel != null ? panel.title() : p != null ? p.name() : tr("cuemymusic.queue.a_pack");
-                yield filter < 0 ? name : tr("cuemymusic.queue.filtered", name, rest.substring(filter + ":filter:".length()));
+                yield words == null ? name : tr("cuemymusic.queue.filtered", name, words);
             }
             case "stats" -> tr("cuemymusic.home.top_songs");
             case "list" -> {
@@ -3768,7 +4718,8 @@ public final class CueScreen extends Screen {
     private void drawBottomBar(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int mx, int my) {
         Track t = player.current();
         // Current song on the left.
-        int barW = Math.min(360, (x1 - x0) * 2 / 5);
+        // Narrower on small windows, so the lyrics and volume keep their place beside it.
+        int barW = Math.min(360, (x1 - x0) * 2 / 5 - 80);
         // Stops short of the elapsed time left of the progress bar.
         int leftW = Math.min(170, (x0 + x1) / 2 - barW / 2 - 12 - font.width("00:00") - x0 - GAP);
         if (t != null) {
@@ -3792,13 +4743,13 @@ public final class CueScreen extends Screen {
         shuffleIcon(g, shx, cy + 2, player.shuffle() ? GREEN : hoverColor(shx - 2, cy, 13, 12, mx, my));
         if (player.shuffle()) g.fill(shx + 4, cy + 12, shx + 6, cy + 13, GREEN);
         nextHits.add(new Hit(shx - 2, cy, shx + 11, cy + 12, this::toggleShuffle));
-        nextHits.add(new Hit(cx - btn / 2 - 22, cy, cx - btn / 2 - 10, cy + 12, player::previous));
+        nextHits.add(new Hit(cx - btn / 2 - 22, cy, cx - btn / 2 - 10, cy + 12, () -> holdStart(-1, -1)));
         previousIcon(g, cx - btn / 2 - 20, cy + 2, 8, hoverColor(cx - btn / 2 - 22, cy, 12, 12, mx, my));
         roundButton(g, cx - btn / 2, cy - 1, btn, WHITE);
         if (player.isPlaying()) pauseIcon(g, cx - 3, cy + 2, 7, BLACK);
         else playIcon(g, cx - 2, cy + 2, 7, BLACK);
         nextHits.add(new Hit(cx - btn / 2, cy - 1, cx + btn / 2, cy - 1 + btn, player::togglePause));
-        nextHits.add(new Hit(cx + btn / 2 + 10, cy, cx + btn / 2 + 22, cy + 12, player::next));
+        nextHits.add(new Hit(cx + btn / 2 + 10, cy, cx + btn / 2 + 22, cy + 12, () -> holdStart(1, -1)));
         nextIcon(g, cx + btn / 2 + 12, cy + 2, 8, hoverColor(cx + btn / 2 + 10, cy, 12, 12, mx, my));
         // Repeat: off, all, one.
         // Radio never ends, so repeat is greyed out while it plays.
@@ -3829,20 +4780,20 @@ public final class CueScreen extends Screen {
         }
 
         // Right of the progress bar, from the right: pitch and speed (opens settings), the ring that shows a
-        // change on its way, the music volume. The volume always has its place; pitch and speed
+        // change on its way, the music volume, the queue, lyrics. Those always have their place; pitch and speed
         // are left out first when the bar is narrow, as on a big GUI scale.
         String fx = cfg.enabled ? tr("cuemymusic.bar.fx", signed(cfg.pitchSemitones), String.format("%.2f", cfg.speed))
                 : tr("cuemymusic.bar.fx_off");
         int roomLeft = bx1 + font.width(lenText) + 16;
         int right = x1 - GAP - 4;
-        // Speaker 15, slider 56, the ring's place 24: the ring has room kept for it, so nothing shifts when it shows.
+        // Lyrics, queue and device 60, speaker 15, slider 56, the ring's place 24: the ring has room kept for it, so nothing shifts when it shows.
         // Where the full readout doesn't fit, a short one: still says what it is, and still opens Settings.
-        if (right - font.width(fx) - 24 - 56 - 15 <= roomLeft) {
+        if (right - font.width(fx) - 24 - 56 - 15 - 60 <= roomLeft) {
             fx = cfg.enabled ? tr("cuemymusic.bar.fx_short", signed(cfg.pitchSemitones), String.format("%.2f", cfg.speed))
                     : tr("cuemymusic.bar.fx_off_short");
         }
         int fw = font.width(fx);
-        boolean showFx = right - fw - 24 - 24 - 15 > roomLeft;
+        boolean showFx = right - fw - 24 - 24 - 15 - 60 > roomLeft;
         int fx0 = showFx ? right - fw : right + 10;
         if (showFx) {
             if (audit != null) audit.text("readout", fx, fx);
@@ -3853,7 +4804,35 @@ public final class CueScreen extends Screen {
         double applying = applying();
         if (applying >= 0) applyingIcon(g, fx0 - 11, y0 + 17, applying);
         // The slider narrows before it would go.
-        int vx1 = fx0 - 24, vx0 = Math.min(vx1 - 24, Math.max(vx1 - 56, roomLeft + 15)), ix = vx0 - 15;
+        int vx1 = fx0 - 24, vx0 = Math.min(vx1 - 24, Math.max(vx1 - 56, roomLeft + 55)), ix = vx0 - 15;
+        // The output device, then lyrics and the queue, left of the volume, as on Spotify. The queue needs the right panel.
+        // When the bar is narrow, lyrics go first, then the queue, then the device.
+        int dx = ix - 20, qx = dx - 20, lx = PanelLayout.resolve(width, cfg.libraryWidth, cfg.nowPlayingWidth).nowPlaying() > 0 ? qx - 20 : qx;
+        if (dx - 2 > roomLeft) {
+            String device = Devices.current();
+            boolean away = device != null && !Devices.followsSystem();
+            deviceIcon(g, dx, y0 + 15, away || overlay.is(OverlayState.DEVICES) ? GREEN : hoverColor(dx - 2, y0 + 13, 13, 14, mx, my));
+            if (device != null && mx >= dx - 2 && mx < dx + 11 && my >= y0 + 13 && my < y0 + 27) {
+                tooltip = List.of(tr("cuemymusic.device.button", Devices.display(device)));
+            }
+            if (away) g.fill(dx + 3, y0 + 27, dx + 6, y0 + 28, GREEN);
+            deviceButton = new int[] {dx - 2, y0 + 13, dx + 11, y0 + 27};
+            nextHits.add(new Hit(dx - 2, y0 + 13, dx + 11, y0 + 27, this::toggleDevices));
+        }
+        if (lx != qx && qx - 2 > roomLeft) {
+            boolean open = queueOpen;
+            queueIcon(g, qx, y0 + 15, open ? GREEN : hoverColor(qx - 2, y0 + 13, 13, 14, mx, my));
+            if (mx >= qx - 2 && mx < qx + 11 && my >= y0 + 13 && my < y0 + 27) tooltip = List.of(tr("cuemymusic.queue.title"));
+            if (open) g.fill(qx + 4, y0 + 27, qx + 6, y0 + 28, GREEN);
+            nextHits.add(new Hit(qx - 2, y0 + 13, qx + 11, y0 + 27, this::toggleQueue));
+        }
+        if (ix > roomLeft - 2 && lx - 2 > roomLeft) {
+            boolean open = view == View.LYRICS;
+            micIcon(g, lx, y0 + 15, open ? GREEN : hoverColor(lx - 2, y0 + 13, 11, 14, mx, my));
+            if (mx >= lx - 2 && mx < lx + 9 && my >= y0 + 13 && my < y0 + 27) tooltip = List.of(tr("cuemymusic.lyrics.button"));
+            if (open) g.fill(lx + 2, y0 + 27, lx + 5, y0 + 28, GREEN);
+            nextHits.add(new Hit(lx - 2, y0 + 13, lx + 9, y0 + 27, this::toggleLyrics));
+        }
         if (ix > roomLeft - 2) {
             drawVolume(g, ix, vx0, vx1, y0 + 20, mx, my);
             if (audit != null) audit.box("Volume", ix - 2, y0 + 13, vx1 + 2, y0 + 28);
@@ -3906,6 +4885,118 @@ public final class CueScreen extends Screen {
         if (v > 0.66) g.fill(x + 11, y, x + 12, y + 11, color);
     }
 
+    /** Three lines, the top one after a small square: Spotify's queue. */
+    private static void queueIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        g.fill(x, y + 1, x + 3, y + 4, color);
+        g.fill(x + 4, y + 2, x + 10, y + 3, color);
+        g.fill(x, y + 6, x + 10, y + 7, color);
+        g.fill(x, y + 10, x + 10, y + 11, color);
+    }
+
+    /** A speaker with a small screen on top, as Spotify's devices button. 9 wide, 13 high. */
+    static void deviceIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        g.fill(x, y, x + 9, y + 1, color);
+        g.fill(x, y + 12, x + 9, y + 13, color);
+        g.fill(x, y, x + 1, y + 13, color);
+        g.fill(x + 8, y, x + 9, y + 13, color);
+        g.fill(x + 4, y + 2, x + 5, y + 3, color);
+        g.fill(x + 3, y + 6, x + 6, y + 7, color);
+        g.fill(x + 2, y + 7, x + 3, y + 10, color);
+        g.fill(x + 6, y + 7, x + 7, y + 10, color);
+        g.fill(x + 3, y + 10, x + 6, y + 11, color);
+    }
+
+    /** Where the device button was drawn, for its list to open above. */
+    private int[] deviceButton;
+
+    /**
+     * The output devices, above the device button: where music plays now, in green, the other devices
+     * a click away, and how it switches. Picking one sets the game's own Device option; the song carries
+     * on from the same place, and the EQ the device keeps comes with it.
+     */
+    private void drawDevices(GuiGraphicsExtractor g, int mx, int my) {
+        if (!overlay.is(OverlayState.DEVICES)) return;
+        if (deviceButton == null) {
+            closeOverlay(OverlayState.DEVICES);
+            return;
+        }
+        List<String> devices = Devices.all();
+        String now = Devices.current();
+        if (devices.isEmpty() || now == null) {
+            closeOverlay(OverlayState.DEVICES);
+            return;
+        }
+        int w = Math.min(240, width - 8), rowH = 26, toggleH = 20;
+        int others = devices.size() - 1;
+        int h = 10 + 12 + rowH + 6 + 12 + Math.max(1, others) * (others == 0 ? 14 : rowH) + 8 + 2 * toggleH + 6;
+        int x1 = Math.min(width - 4, deviceButton[2] + 30), x0 = Math.max(4, x1 - w), y1 = deviceButton[1] - 4, y0 = y1 - h;
+        g.nextStratum();
+        // A click anywhere else closes the list and does nothing more.
+        nextHits.add(new Hit(0, 0, width, height, () -> closeOverlay(OverlayState.DEVICES)));
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, MENU_LINE);
+        g.fill(x0, y0, x1, y1, MENU_BG);
+        nextHits.add(new Hit(x0, y0, x1, y1, () -> {
+        }));
+        int y = y0 + 10;
+        g.text(font, tr("cuemymusic.device.playing_on"), x0 + 10, y, DIM, false);
+        y += 12;
+        deviceRow(g, now, true, x0, y, x1, rowH, mx, my);
+        y += rowH + 6;
+        g.text(font, tr("cuemymusic.device.others"), x0 + 10, y, DIM, false);
+        y += 12;
+        if (others == 0) {
+            g.text(font, tr("cuemymusic.device.none_other"), x0 + 10, y + 2, FAINT, false);
+            y += 14;
+        }
+        for (String d : devices) {
+            if (d.equals(now)) continue;
+            deviceRow(g, d, false, x0, y, x1, rowH, mx, my);
+            y += rowH;
+        }
+        g.fill(x0 + 8, y + 3, x1 - 8, y + 4, MENU_LINE);
+        y += 8;
+        y = deviceToggle(g, tr("cuemymusic.device.follow"), Devices.followsSystem(), x0, y, x1, toggleH, () -> {
+            if (Devices.followsSystem()) Devices.use(now);
+            else Devices.followSystem();
+        });
+        deviceToggle(g, tr("cuemymusic.device.pause"), cfg.pauseWhenDeviceGoes, x0, y, x1, toggleH, () -> {
+            cfg.pauseWhenDeviceGoes = !cfg.pauseWhenDeviceGoes;
+            cfg.save();
+        });
+    }
+
+    /** A device in the list: its name, and the EQ it keeps. The one playing is green; the others switch on a click. */
+    private void deviceRow(GuiGraphicsExtractor g, String device, boolean current, int x0, int y, int x1, int h, int mx, int my) {
+        boolean hover = !current && mx >= x0 + 4 && mx < x1 - 4 && my >= y && my < y + h;
+        if (hover) g.fill(x0 + 4, y, x1 - 4, y + h, MENU_HOVER);
+        deviceIcon(g, x0 + 10, y + 6, current ? GREEN : DIM);
+        g.text(font, clip(Devices.display(device), x1 - x0 - 40), x0 + 28, y + 4, current ? GREEN : WHITE, false);
+        CueConfig.DeviceEq eq = Devices.eqOf(device);
+        String under = eq == null ? tr("cuemymusic.device.eq_as_now") : !eq.enabled() ? tr("cuemymusic.device.eq_off")
+                : tr("cuemymusic.device.eq", PRESETS.containsKey(eq.preset()) ? tr("cuemymusic.eq.preset." + eq.preset()) : tr("cuemymusic.eq.custom"));
+        g.text(font, clip(under, x1 - x0 - 40), x0 + 28, y + 14, DIM, false);
+        if (!current) nextHits.add(new Hit(x0 + 4, y, x1 - 4, y + h, () -> {
+            closeOverlay(OverlayState.DEVICES);
+            Devices.use(device);
+        }));
+    }
+
+    private int deviceToggle(GuiGraphicsExtractor g, String label, boolean on, int x0, int y, int x1, int h, Runnable flip) {
+        g.text(font, clip(label, x1 - x0 - 44), x0 + 10, y + 6, WHITE, false);
+        int sw = 18, sx = x1 - 10 - sw, sy = y + 4;
+        g.fill(sx + 1, sy, sx + sw - 1, sy + 10, on ? GREEN : TRACK_BG);
+        g.fill(sx, sy + 1, sx + sw, sy + 9, on ? GREEN : TRACK_BG);
+        int kx = on ? sx + sw - 9 : sx + 1;
+        g.fill(kx, sy + 1, kx + 8, sy + 9, on ? BLACK : WHITE);
+        nextHits.add(new Hit(x0 + 4, y, x1 - 4, y + h, flip));
+        return y + h;
+    }
+
+    private static void micIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+        pixels(g, x, y, color, "..XXX..", ".XXXXX.", ".XXXXX.", ".XXXXX.", "X.XXX.X", "X.....X", ".X...X.", "..XXX..", "...X...",
+                ".XXXXX.");
+    }
+
     private static int hoverColor(int x, int y, int w, int h, int mx, int my) {
         return mx >= x && mx < x + w && my >= y && my < y + h ? WHITE : DIM;
     }
@@ -3913,6 +5004,11 @@ public final class CueScreen extends Screen {
     private void showToast(String text) {
         toast = text;
         toastUntil = System.currentTimeMillis() + TOAST_MILLIS;
+    }
+
+    /** Says {@code text} in the player, from code outside it, such as a device change. */
+    public static void notice(String text) {
+        pendingNotice = text;
     }
 
     private void drawToast(GuiGraphicsExtractor g) {
@@ -3934,6 +5030,7 @@ public final class CueScreen extends Screen {
         anchor = -1;
         focusRow = -1;
         selectDragging = false;
+        if (pointer.is(PointerState.SELECTING)) pointer.fire(PointerEvent.CANCEL);
     }
 
     /** The selected songs, in the order shown. */
@@ -4007,6 +5104,14 @@ public final class CueScreen extends Screen {
      * selection along. Cmd (Ctrl elsewhere)+click adds or removes one row. A plain
      * click on a row clears the selection and plays the row as before.
      */
+    /** True if a click drawn after the first {@code order}, such as a popup's, covers the point. */
+    private boolean drawnOver(int order, double x, double y) {
+        for (int i = hits.size() - 1; i >= order; i--) {
+            if (hits.get(i).contains(x, y)) return true;
+        }
+        return false;
+    }
+
     private boolean rowClicked(MouseButtonEvent event) {
         boolean shift = event.hasShiftDown(), toggle = event.hasControlDownWithQuirk();
         for (RowHit r : rowHits) {
@@ -4017,6 +5122,7 @@ public final class CueScreen extends Screen {
                     return false;
                 }
                 // Wait to see if it's a click (play, like...) or a drag to move the song.
+                if (!pointer.fire(PointerEvent.PRESS_ROW)) return true;
                 pressed = r;
                 pressX = event.x();
                 pressY = event.y();
@@ -4031,7 +5137,7 @@ public final class CueScreen extends Screen {
                 if (anchor < 0) anchor = r.index();
                 focusRow = r.index();
                 selectRange(anchor, focusRow);
-                selectDragging = true;
+                selectDragging = pointer.fire(PointerEvent.SELECT);
             }
             return true;
         }
@@ -4039,15 +5145,29 @@ public final class CueScreen extends Screen {
     }
 
     /**
-     * Spotify's player keys, with Cmd (Ctrl elsewhere): left and right for
-     * previous and next, up and down for the music volume, S for shuffle and
-     * R for repeat.
+     * Spotify's keys. With Option (Alt elsewhere): left and right for previous and next, held to seek, up
+     * and down for the music volume, S for shuffle and R for repeat; with Shift too, the pages and panels.
+     * Cmd/Ctrl+left and right go back and forward through the pages opened, and with Shift seek.
+     * Cmd/Ctrl+/ or ? lists them.
      */
     private boolean playerKey(KeyEvent event) {
-        if (!event.hasControlDownWithQuirk() || event.hasShiftDown() || event.hasAltDown()) return false;
-        switch (event.key()) {
-            case InputConstants.KEY_LEFT -> player.previous();
-            case InputConstants.KEY_RIGHT -> player.next();
+        int k = event.key();
+        boolean cmd = event.hasControlDownWithQuirk(), alt = event.hasAltDown(), shift = event.hasShiftDown();
+        if (cmd && !alt && (k == InputConstants.KEY_LEFT || k == InputConstants.KEY_RIGHT)) {
+            int dir = k == InputConstants.KEY_LEFT ? -1 : 1;
+            if (shift) seekBy(dir * cfg.holdSeekSeconds);
+            else revisit(dir);
+            return true;
+        }
+        if (k == InputConstants.KEY_SLASH && !alt && cmd != shift) {
+            toggleShortcuts();
+            return true;
+        }
+        if (!alt || cmd) return false;
+        if (shift) return panelKey(k);
+        switch (k) {
+            case InputConstants.KEY_LEFT -> holdStart(-1, k);
+            case InputConstants.KEY_RIGHT -> holdStart(1, k);
             case InputConstants.KEY_UP, InputConstants.KEY_DOWN -> {
                 OptionInstance<Double> music = minecraft.options.getSoundSourceOptionInstance(SoundSource.MUSIC);
                 double step = event.key() == InputConstants.KEY_UP ? 0.1 : -0.1;
@@ -4062,6 +5182,276 @@ public final class CueScreen extends Screen {
             }
         }
         return true;
+    }
+
+    /** Option/Alt+Shift: like, the pages and the panels, as Spotify's. */
+    private boolean panelKey(int k) {
+        switch (k) {
+            case InputConstants.KEY_B -> {
+                Track t = player.current();
+                if (t != null) toggleLiked(t);
+            }
+            case InputConstants.KEY_S -> open(View.LIKED, null);
+            case InputConstants.KEY_P -> newPlaylist();
+            case InputConstants.KEY_Q -> toggleQueue();
+            case InputConstants.KEY_J -> {
+                boolean shown = !queueOpen && cfg.nowPlayingWidth != PanelLayout.COLLAPSED;
+                queueOpen = false;
+                npScroll = 0;
+                cfg.nowPlayingWidth = shown ? PanelLayout.COLLAPSED : 0;
+                cfg.save();
+            }
+            case InputConstants.KEY_D -> toggleDevices();
+            case InputConstants.KEY_L -> {
+                cfg.libraryWidth = PanelLayout.iconOnly(cfg.libraryWidth) ? 0 : PanelLayout.ICON_W;
+                cfg.save();
+            }
+            case InputConstants.KEY_R -> {
+                cfg.nowPlayingWidth = cfg.nowPlayingWidth == PanelLayout.COLLAPSED ? 0 : PanelLayout.COLLAPSED;
+                cfg.save();
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Previous or next pressed: a tap skips when let go, and a hold seeks a step at a time until then. */
+    private void holdStart(int dir, int key) {
+        // A held key repeats.
+        if (!hold.is(HoldState.IDLE) && holdDir == dir && holdKey == key) return;
+        hold.fire(HoldEvent.PRESS);
+        holdDir = dir;
+        holdKey = key;
+        holdSince = System.currentTimeMillis();
+    }
+
+    private void holdTick() {
+        long now = System.currentTimeMillis();
+        if (hold.is(HoldState.IDLE) || now - holdSince < HOLD_MILLIS || now - lastHoldSeek < HOLD_STEP_MILLIS) return;
+        lastHoldSeek = now;
+        hold.fire(HoldEvent.SEEK);
+        seekBy(holdDir * cfg.holdSeekSeconds);
+    }
+
+    private void holdEnd(int key) {
+        if (hold.is(HoldState.IDLE) || holdKey != key) return;
+        boolean tapped = hold.is(HoldState.HELD);
+        hold.fire(HoldEvent.RELEASE);
+        if (tapped) {
+            if (holdDir < 0) player.previous();
+            else player.next();
+        }
+        holdDir = 0;
+    }
+
+    private void seekBy(double seconds) {
+        if (player.current() != null) player.seek(player.position() + seconds);
+    }
+
+    /**
+     * The tour's cards, in order, each with the part it lights up; a part not on screen, such as a closed
+     * right panel, is left out. Add-ons adds downloading: its search, and the Downloads page.
+     */
+    private List<String[]> tourSteps() {
+        boolean addons = mode().equals("addons");
+        List<String[]> steps = new ArrayList<>();
+        for (String[] s : new String[][] {{"welcome", null}, {"library", "library"}, {"search", "search"},
+                {"downloads", addons ? "downloads" : ""}, {"songs", "songs"}, {"bar", "bar"}, {"now", "now"},
+                {"settings", "settings"}, {"keys", null}}) {
+            if (s[1] == null || tourTargets.containsKey(s[1])) steps.add(s);
+        }
+        return steps;
+    }
+
+    private void closeMenu() {
+        menu = null;
+        if (overlay.is(OverlayState.MENU)) overlay.fire(OverlayEvent.CLOSE);
+    }
+
+    private void toggleDevices() {
+        if (!overlay.fire(OverlayEvent.OPEN_DEVICES)) closeOverlay(OverlayState.DEVICES);
+    }
+
+    private void toggleShortcuts() {
+        if (!overlay.fire(OverlayEvent.OPEN_SHORTCUTS)) closeOverlay(OverlayState.SHORTCUTS);
+    }
+
+    /** Closes {@code which} if it's the one open. */
+    private void closeOverlay(OverlayState which) {
+        if (overlay.is(which)) overlay.fire(OverlayEvent.CLOSE);
+    }
+
+    /** The tour takes the player over, closing whatever was open. */
+    private void startTour() {
+        menu = null;
+        overlay.fire(OverlayEvent.START_TOUR);
+        tourStep = 0;
+    }
+
+    private boolean touring() {
+        return overlay.is(OverlayState.TOUR);
+    }
+
+    private void tourNext() {
+        if (tourStep + 1 >= tourSteps().size()) endTour();
+        else tourStep++;
+    }
+
+    private void endTour() {
+        overlay.fire(OverlayEvent.END_TOUR);
+        tourStep = -1;
+        cfg.tourDone = true;
+        cfg.save();
+    }
+
+    /** A card's title or text, Add-ons' own where it has one, the keys Cmd on a Mac and Ctrl elsewhere. */
+    private String tourText(String id, String part) {
+        String key = "cuemymusic.tour." + id + part, own = key + "." + mode(), cmd = MAC ? "Cmd" : "Ctrl";
+        String text = tr(own, cmd);
+        return text.equals(own) ? tr(key, cmd) : text;
+    }
+
+    /**
+     * The tour, on a player's first open: the rest of the player dimmed, the part a card is about lit and
+     * outlined in green, and the card beside it pointing at it, with dots for how far along it is.
+     */
+    private void drawTour(GuiGraphicsExtractor g, int mx, int my) {
+        if (!touring()) return;
+        List<String[]> steps = tourSteps();
+        if (tourStep >= steps.size()) tourStep = steps.size() - 1;
+        String id = steps.get(tourStep)[0];
+        int[] lit = steps.get(tourStep)[1] == null ? null : tourTargets.get(steps.get(tourStep)[1]);
+        // A little room around the part, inside the window.
+        int[] t = lit == null ? null : new int[] {Math.max(0, lit[0] - 2), Math.max(0, lit[1] - 2), Math.min(width, lit[2] + 2),
+                Math.min(height, lit[3] + 2)};
+        g.nextStratum();
+        int shade = 0xC0000000;
+        if (t == null) {
+            g.fill(0, 0, width, height, shade);
+        } else {
+            g.fill(0, 0, width, t[1], shade);
+            g.fill(0, t[3], width, height, shade);
+            g.fill(0, t[1], t[0], t[3], shade);
+            g.fill(t[2], t[1], width, t[3], shade);
+            g.fill(t[0], t[1], t[2], t[1] + 1, GREEN);
+            g.fill(t[0], t[3] - 1, t[2], t[3], GREEN);
+            g.fill(t[0], t[1], t[0] + 1, t[3], GREEN);
+            g.fill(t[2] - 1, t[1], t[2], t[3], GREEN);
+        }
+        nextHits.add(new Hit(0, 0, width, height, () -> {
+        }));
+
+        int pad = 12, w = Math.min(id.equals("welcome") ? 260 : 220, width - 24);
+        Component body = Component.literal(tourText(id, ""));
+        int bodyH = font.wordWrapHeight(body, w - 2 * pad);
+        int h = pad + 13 + 6 + bodyH + 14 + 18 + pad;
+        int[] at = tourCardAt(t, w, h);
+        int x0 = at[0], y0 = at[1], x1 = x0 + w, y1 = y0 + h;
+        g.fill(x0 + 1, y0, x1 - 1, y1, MENU_BG);
+        g.fill(x0, y0 + 1, x1, y1 - 1, MENU_BG);
+        tourPointer(g, t, at[2], x0, y0, x1, y1);
+        word(g, tourText(id, ".title"), x0 + pad, y0 + pad, 1.3f, WHITE);
+        g.textWithWordWrap(font, body, x0 + pad, y0 + pad + 19, w - 2 * pad, DIM, false);
+        closeButton(g, x1 - 18, y0 + 6, mx, my, this::endTour);
+
+        // How far along: a dot a card, this one long and green.
+        int dy = y1 - pad - 10, dx = x0 + pad;
+        for (int i = 0; i < steps.size(); i++) {
+            int dw = i == tourStep ? 8 : 3;
+            g.fill(dx, dy, dx + dw, dy + 3, i == tourStep ? GREEN : i < tourStep ? DIM : 0xFF4D4D4D);
+            dx += dw + 3;
+        }
+        boolean last = tourStep == steps.size() - 1;
+        int by = y1 - pad - 18;
+        int nx = cardButton(g, x1 - pad, by, tr(last ? "cuemymusic.tour.done" : "cuemymusic.tour.next"), true, mx, my, this::tourNext);
+        if (tourStep > 0) {
+            String back = tr("cuemymusic.tour.back");
+            int bw = font.width(back), bx = nx - 10 - bw;
+            g.text(font, back, bx, by + 5, hoverColor(bx - 4, by, bw + 8, 18, mx, my), false);
+            nextHits.add(new Hit(bx - 4, by, nx - 4, by + 18, () -> tourStep--));
+        }
+    }
+
+    /** A small notch on the card's edge, toward the middle of the part lit. */
+    private void tourPointer(GuiGraphicsExtractor g, int[] t, int side, int x0, int y0, int x1, int y1) {
+        if (t == null || side == 0) return;
+        if (side == 1 || side == 2) {
+            int cy = Math.clamp((t[1] + t[3]) / 2, y0 + 10, y1 - 10);
+            for (int i = 0; i < 5; i++) {
+                int x = side == 1 ? x0 - 1 - i : x1 + i;
+                g.fill(x, cy - 4 + i, x + 1, cy + 5 - i, MENU_BG);
+            }
+        } else {
+            int cx = Math.clamp((t[0] + t[2]) / 2, x0 + 10, x1 - 10);
+            for (int i = 0; i < 5; i++) {
+                int y = side == 3 ? y1 + i : y0 - 1 - i;
+                g.fill(cx - 4 + i, y, cx + 5 - i, y + 1, MENU_BG);
+            }
+        }
+    }
+
+    /** A button ending at {@code right}, anywhere on screen, unlike a page's; returns its left edge. */
+    private int cardButton(GuiGraphicsExtractor g, int right, int y, String label, boolean primary, int mx, int my, Runnable click) {
+        int x = right - font.width(label) - 20;
+        boolean hover = mx >= x && mx < right && my >= y && my < y + 18;
+        int bg = primary ? hover ? 0xFF3BE477 : GREEN : hover ? 0xFF3A3A3A : 0xFF2A2A2A;
+        g.fill(x + 1, y, right - 1, y + 18, bg);
+        g.fill(x, y + 1, right, y + 17, bg);
+        g.text(font, label, x + 10, y + 5, primary ? BLACK : WHITE, false);
+        nextHits.add(new Hit(x, y, right, y + 18, click));
+        return x;
+    }
+
+    /**
+     * Beside the part lit, to its right, left, above or below, wherever the card fits, with the side
+     * it's on (1 right, 2 left, 3 above, 4 below); with none, in the middle, overlapping it.
+     */
+    private int[] tourCardAt(int[] t, int w, int h) {
+        int[] middle = {(width - w) / 2, Math.max(4, (height - h) / 2), 0};
+        if (t == null) return middle;
+        int gap = 10, y = Math.clamp((t[1] + t[3] - h) / 2, 6, Math.max(6, height - h - 6));
+        if (t[2] + gap + w <= width - 6) return new int[] {t[2] + gap, y, 1};
+        if (t[0] - gap - w >= 6) return new int[] {t[0] - gap - w, y, 2};
+        int x = Math.clamp((t[0] + t[2] - w) / 2, 6, Math.max(6, width - w - 6));
+        if (t[1] - gap - h >= 6) return new int[] {x, t[1] - gap - h, 3};
+        if (t[3] + gap + h <= height - 6) return new int[] {x, t[3] + gap, 4};
+        return middle;
+    }
+
+    /** A × in a 12-pixel square at {@code x}, {@code y}, white on hover. */
+    private void closeButton(GuiGraphicsExtractor g, int x, int y, int mx, int my, Runnable close) {
+        boolean hover = mx >= x && mx < x + 12 && my >= y && my < y + 12;
+        g.text(font, "×", x + (12 - font.width("×")) / 2, y + 2, hover ? WHITE : DIM, false);
+        nextHits.add(new Hit(x, y, x + 12, y + 12, close));
+    }
+
+    /** The player's keys, over it, as Spotify's list of them. */
+    private void drawShortcuts(GuiGraphicsExtractor g, int mx, int my) {
+        if (!overlay.is(OverlayState.SHORTCUTS)) return;
+        String cmd = MAC ? "Cmd+" : "Ctrl+", alt = MAC ? "Option+" : "Alt+", panel = alt + "Shift+";
+        String[][] rows = {
+                {"play", "Space"}, {"skip", alt + "← / →"}, {"seek", cmd + "Shift+← / →"}, {"volume", alt + "↑ / ↓"},
+                {"shuffle", alt + "S"}, {"repeat", alt + "R"}, {"like", panel + "B"},
+                {"pages", cmd + "← / →"}, {"search", cmd + "Shift+L"}, {"find", cmd + "F"}, {"liked", panel + "S"},
+                {"playlist", panel + "P"}, {"queue", panel + "Q"}, {"now_playing", panel + "J"}, {"devices", panel + "D"},
+                {"library", panel + "L"}, {"right", panel + "R"}, {"list", cmd + "/"}};
+        int w = Math.min(300, width - 16), h = 34 + rows.length * 12;
+        int x0 = (width - w) / 2, x1 = x0 + w, y0 = Math.max(4, (height - h) / 2), y1 = y0 + h;
+        g.nextStratum();
+        // A click anywhere closes it.
+        nextHits.add(new Hit(0, 0, width, height, () -> closeOverlay(OverlayState.SHORTCUTS)));
+        g.fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, MENU_LINE);
+        g.fill(x0, y0, x1, y1, MENU_BG);
+        g.text(font, tr("cuemymusic.shortcuts"), x0 + 10, y0 + 10, WHITE, false);
+        closeButton(g, x1 - 18, y0 + 6, mx, my, () -> closeOverlay(OverlayState.SHORTCUTS));
+        int y = y0 + 28;
+        for (String[] r : rows) {
+            g.text(font, tr("cuemymusic.shortcuts." + r[0]), x0 + 10, y, DIM, false);
+            g.text(font, r[1], x1 - 10 - font.width(r[1]), y, WHITE, false);
+            y += 12;
+        }
     }
 
     /** The song row last clicked and when, so a second click on it soon after plays it. */
@@ -4176,7 +5566,7 @@ public final class CueScreen extends Screen {
             case PANEL -> {
                 CuePanel panel = CuePanels.get(key);
                 CuePanel.Action a = panel != null ? panel.deleteAction(tracks) : null;
-                yield a == null ? null : new MenuItem(MenuIcon.DELETE, a.label(), () -> {
+                yield a == null ? null : confirmDelete(a.label(), a.label(), () -> {
                     a.run().run();
                     done.run();
                 });
@@ -4188,7 +5578,7 @@ public final class CueScreen extends Screen {
                     if (panel != null && panel != panelFor(t)) panel = null;
                 }
                 CuePanel.Action a = panel != null ? panel.deleteAction(tracks) : null;
-                yield a == null ? null : new MenuItem(MenuIcon.DELETE, a.label(), () -> {
+                yield a == null ? null : confirmDelete(a.label(), a.label(), () -> {
                     a.run().run();
                     done.run();
                 });
@@ -4238,9 +5628,9 @@ public final class CueScreen extends Screen {
         }
         items.add(new MenuItem(MenuIcon.QUEUE, tr("cuemymusic.bulk.queue", n), () -> {
             player.enqueueAll(tracks);
-            showToast(tr("cuemymusic.queue.added_all", n));
+            showToast(tr(n == 1 ? "cuemymusic.queue.added_all_one" : "cuemymusic.queue.added_all", n));
         }));
-        List<Track> game = tracks.stream().filter(Modes::allows).toList();
+        List<Track> game = tracks.stream().filter(this::dislikable).toList();
         boolean allDisliked = !game.isEmpty() && game.stream().allMatch(this::isDisliked);
         if (!game.isEmpty() && view != View.DISLIKED) {
             items.add(new MenuItem(allDisliked ? MenuIcon.DISLIKED : MenuIcon.DISLIKE,
@@ -4318,6 +5708,24 @@ public final class CueScreen extends Screen {
         @Override public int buttonHeight() { return BUTTON_H; }
 
         @Override
+        public void menu(int x, int y, List<String> labels, List<Runnable> actions) {
+            List<MenuItem> items = new ArrayList<>();
+            for (int i = 0; i < labels.size(); i++) items.add(new MenuItem(labels.get(i), actions.get(i)));
+            showMenu(new Menu(x, y, items));
+        }
+
+        @Override
+        public void copy(String text) {
+            minecraft.keyboardHandler.setClipboard(text);
+        }
+
+        @Override
+        public void click(int x0, int y0, int x1, int y1, Runnable click) {
+            int top = Math.max(y0, centerY0), bottom = Math.min(y1, centerY1);
+            if (bottom > top) nextHits.add(new Hit(x0, top, x1, bottom, click));
+        }
+
+        @Override
         public void header(Art art, String kind, String title, String summary, int color) {
             y = drawHeader(g, x0, y, x1, art, kind, title, summary, color) + 8;
         }
@@ -4337,6 +5745,11 @@ public final class CueScreen extends Screen {
 
         @Override
         public String textField(String key, Component hint, int width, Consumer<String> onSubmit) {
+            return textField(key, hint, left(), y, width, onSubmit);
+        }
+
+        @Override
+        public String textField(String key, Component hint, int x, int y, int width, Consumer<String> onSubmit) {
             EditBox box = fields.computeIfAbsent(key, k -> {
                 EditBox b = new EditBox(font, 0, 0, 100, 9, hint);
                 b.setBordered(false);
@@ -4346,7 +5759,8 @@ public final class CueScreen extends Screen {
                 return b;
             });
             fieldSubmits.put(key, onSubmit);
-            int fx0 = left(), fx1 = Math.min(right(), left() + width);
+            if (view == View.PANEL && panelField == null) panelField = key;
+            int fx0 = x, fx1 = Math.min(right() + 10, x + width);
             // A hint too long for the box ends in "..." instead of running out of it.
             box.setHint(Component.literal(clip("hint", hint.getString(), fx1 - fx0 - 14)).withColor(FAINT));
             boolean focused = box == focusedField;
@@ -4358,7 +5772,7 @@ public final class CueScreen extends Screen {
             box.setWidth(fx1 - fx0 - 12);
             box.extractRenderState(g, mx, my, partialTick);
             int top = Math.max(y, centerY0), bottom = Math.min(y + BUTTON_H, centerY1);
-            if (bottom > top) nextFieldHits.add(new FieldHit(fx0, top, fx1, bottom, key));
+            if (bottom > top) nextFieldHits.add(new FieldHit(fx0, top, fx1, bottom, key, nextHits.size()));
             return box.getValue();
         }
 
@@ -4366,6 +5780,11 @@ public final class CueScreen extends Screen {
         public void setText(String key, String text) {
             EditBox box = fields.get(key);
             if (box != null) box.setValue(text);
+        }
+
+        @Override
+        public int bottom() {
+            return centerY1;
         }
 
         @Override
@@ -4440,7 +5859,25 @@ public final class CueScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        // The player's keys, while typing or in a menu, unless the key types; and the mode key in Vanilla.
+        boolean typing = renameBox != null || focusedField != null || menu != null;
+        if ((cfg.vanilla || typing && !CueMyMusicClient.typesText(event)) && CueMyMusicClient.mediaKey(MEDIA_KEY.apply(event))) return true;
         if (cfg.vanilla) return super.keyPressed(event);
+        // A drag under way keeps the keys from cutting into it; Esc ends it where it is.
+        if (!pointer.is(PointerState.IDLE)) {
+            if (event.key() == InputConstants.KEY_ESCAPE) cancelPointer();
+            return true;
+        }
+        if (touring()) {
+            switch (event.key()) {
+                case InputConstants.KEY_ESCAPE -> endTour();
+                case InputConstants.KEY_LEFT -> tourStep = Math.max(0, tourStep - 1);
+                case InputConstants.KEY_RIGHT, InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> tourNext();
+                default -> {
+                }
+            }
+            return true;
+        }
         if (renameBox != null) {
             if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
                 finishRename(true);
@@ -4452,6 +5889,25 @@ public final class CueScreen extends Screen {
             return true;
         }
         if (focusedField != null) {
+            // Only Add-ons' search has YouTube Music's suggestions.
+            boolean search = focusedField == fields.get(SEARCH_FIELD) && mode().equals("addons");
+            DownloadsPanel online = DownloadsPanel.INSTANCE;
+            if (search && (event.key() == InputConstants.KEY_UP || event.key() == InputConstants.KEY_DOWN)
+                    && online.moveSuggestion(event.key() == InputConstants.KEY_UP ? -1 : 1)) {
+                return true;
+            }
+            if (search && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
+                String picked = online.chooseSuggestion();
+                // A song or playlist picked opens; a search picked is searched, as if typed.
+                if (picked != null && picked.isEmpty()) return true;
+                if (picked != null) {
+                    focusedField.setValue(picked);
+                    searchQuery = picked;
+                }
+                online.hideSuggestions(focusedField.getValue());
+                submitField();
+                return true;
+            }
             if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
                 submitField();
             } else if (event.key() == InputConstants.KEY_ESCAPE) {
@@ -4462,11 +5918,21 @@ public final class CueScreen extends Screen {
             return true;
         }
         if (menu != null && event.key() == InputConstants.KEY_ESCAPE) {
-            menu = null;
+            closeMenu();
+            return true;
+        }
+        // Esc closes the shortcuts sheet or the devices list, not the player under them.
+        if (overlay.in(OverlayState.SHORTCUTS, OverlayState.DEVICES) && event.key() == InputConstants.KEY_ESCAPE) {
+            overlay.fire(OverlayEvent.CLOSE);
             return true;
         }
         if (menu == null && mixFrom != null && event.key() == InputConstants.KEY_ESCAPE) {
             closeTransition();
+            return true;
+        }
+        // Esc closes the lyrics, back to the page they were opened from, as their × does.
+        if (menu == null && view == View.LYRICS && event.key() == InputConstants.KEY_ESCAPE) {
+            toggleLyrics();
             return true;
         }
         if (menu != null && event.key() == InputConstants.KEY_BACKSPACE && !menuFilter.isEmpty()) {
@@ -4488,6 +5954,12 @@ public final class CueScreen extends Screen {
             } else if (hasSongList()) {
                 pageFilterOpen = true;
                 focusPageFilter = true;
+            } else if (view == View.PANEL && panelField != null && fields.get(panelField) != null) {
+                EditBox box = fields.get(panelField);
+                unfocusField();
+                focusedField = box;
+                box.setFocused(true);
+                setFocused(box);
             } else {
                 openSearch();
             }
@@ -4496,7 +5968,8 @@ public final class CueScreen extends Screen {
         if (playerKey(event)) return true;
         if (selectionKey(event)) return true;
         if (event.key() == InputConstants.KEY_SPACE) {
-            player.togglePause();
+            if (player.current() == null && shownListKey != null && !shownList.isEmpty()) player.playAll(shownListKey, shownList);
+            else player.togglePause();
             return true;
         }
         if (CueMyMusicClient.openKey(event)) {
@@ -4508,6 +5981,12 @@ public final class CueScreen extends Screen {
     }
 
     @Override
+    public boolean keyReleased(KeyEvent event) {
+        holdEnd(event.key());
+        return super.keyReleased(event);
+    }
+
+    @Override
     public boolean charTyped(CharacterEvent event) {
         if (renameBox != null) return renameBox.charTyped(event);
         if (focusedField != null) return focusedField.charTyped(event);
@@ -4515,11 +5994,27 @@ public final class CueScreen extends Screen {
         return super.charTyped(event);
     }
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+    private boolean clicked(MouseButtonEvent event, boolean doubleClick) {
+        // One drag at a time: a press of any button while one is under way does nothing.
+        if (!pointer.is(PointerState.IDLE)) return true;
+        // The tour takes every click: only its card's buttons do anything. Over the devices list or the shortcuts,
+        // a click outside closes them and does nothing more, whatever is under it.
+        if (touring() || overlay.in(OverlayState.DEVICES, OverlayState.SHORTCUTS)) {
+            if (!touring() && event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+                overlay.fire(OverlayEvent.CLOSE);
+                return true;
+            }
+            for (int i = hits.size() - 1; i >= 0; i--) {
+                if (hits.get(i).contains(event.x(), event.y())) {
+                    hits.get(i).click().run();
+                    break;
+                }
+            }
+            return true;
+        }
         if (menu != null) {
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) menuClicked(event.x(), event.y());
-            else menu = null;
+            else closeMenu();
             return true;
         }
         if (renameBox != null) {
@@ -4534,7 +6029,7 @@ public final class CueScreen extends Screen {
                     if (divider == 1) cfg.libraryWidth = 0;
                     else cfg.nowPlayingWidth = 0;
                     cfg.save();
-                } else {
+                } else if (pointer.fire(PointerEvent.GRAB_DIVIDER)) {
                     dividerDrag = divider;
                 }
                 return true;
@@ -4542,18 +6037,32 @@ public final class CueScreen extends Screen {
         }
         for (FieldHit f : fieldHits) {
             EditBox box = fields.get(f.key());
-            if (box != null && f.contains(event.x(), event.y()) && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-                if (focusedField != box) {
+            if (box != null && f.contains(event.x(), event.y()) && event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                    && !drawnOver(f.order(), event.x(), event.y())) {
+                boolean opened = focusedField != box;
+                if (opened) {
                     unfocusField();
                     focusedField = box;
                     box.setFocused(true);
                     setFocused(box);
                 }
                 box.mouseClicked(event, doubleClick);
+                // A setting's value opens selected, as a number field does, so typing replaces it.
+                if (opened && f.key().startsWith("setting.")) {
+                    box.moveCursorToEnd(false);
+                    box.setHighlightPos(0);
+                }
                 return true;
             }
         }
         unfocusField();
+        // Over the songs, such as Downloads' list: its clicks come before the rows under it.
+        boolean onRow = rowHits.stream().anyMatch(r -> r.contains(event.x(), event.y()));
+        for (int i = hits.size() - 1; onRow && i >= rowsEnd; i--) {
+            if (!hits.get(i).contains(event.x(), event.y())) continue;
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) hits.get(i).click().run();
+            return true;
+        }
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             for (LibraryMenu m : libraryMenus) {
                 if (m.contains(event.x(), event.y())) {
@@ -4580,7 +6089,7 @@ public final class CueScreen extends Screen {
             if (nextFromClicked(x, y)) return true;
             if (rowClicked(event)) return true;
             for (Drag d : drags) {
-                if (d.contains(x, y)) {
+                if (d.contains(x, y) && pointer.fire(PointerEvent.GRAB_SLIDER)) {
                     dragging = d;
                     d.onFraction().accept(d.fraction(x, y));
                     return true;
@@ -4593,7 +6102,8 @@ public final class CueScreen extends Screen {
                 }
             }
             // The transition editor's songs drag sideways.
-            if (mixLaneScroll != null && x >= mixLaneX0 && x < mixLaneX1 && y >= mixLaneY0 && y < mixLaneY1) {
+            if (mixLaneScroll != null && x >= mixLaneX0 && x < mixLaneX1 && y >= mixLaneY0 && y < mixLaneY1
+                    && pointer.fire(PointerEvent.GRAB_MIX_LANE)) {
                 laneDrag = y < mixLaneSplit ? 1 : 2;
                 laneDragX = x;
                 laneDragBase = laneDrag == 1 ? mixLaneValueA : mixLaneValueB;
@@ -4611,21 +6121,20 @@ public final class CueScreen extends Screen {
             player.unqueue(i);
         } else if (doubleClick) {
             player.playQueued(i);
-        } else {
+        } else if (pointer.fire(PointerEvent.GRAB_QUEUE)) {
             queueDrag = i;
             queueDragY = y;
         }
         return true;
     }
 
-    @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (dividerDrag != 0) {
+    private boolean dragged(MouseButtonEvent event, double dx, double dy) {
+        if (pointer.is(PointerState.DIVIDER)) {
             dragDivider(event.x());
             return true;
         }
         if (pressed != null) {
-            if (!reordering && Math.abs(event.y() - pressY) > 4) reordering = true;
+            if (Math.abs(event.y() - pressY) > 4 && pointer.fire(PointerEvent.MOVE_ROW)) reordering = true;
             return true;
         }
         if (selectDragging) {
@@ -4658,8 +6167,11 @@ public final class CueScreen extends Screen {
         return super.mouseDragged(event, dx, dy);
     }
 
-    @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
+    private boolean released(MouseButtonEvent event) {
+        holdEnd(-1);
+        // Only the left button ends a drag: the others' presses did nothing while it went on.
+        if (!pointer.is(PointerState.IDLE) && event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
+        if (!pointer.fire(PointerEvent.RELEASE)) return super.mouseReleased(event);
         if (dividerDrag != 0) {
             dividerDrag = 0;
             cfg.save();
@@ -4717,11 +6229,36 @@ public final class CueScreen extends Screen {
         return super.mouseReleased(event);
     }
 
-    @Override
-    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+    /**
+     * Ends a drag without dropping or clicking: the page changed under it, Escape, or the screen was laid out
+     * again or left. A slider stays where it was let go, and a divider keeps its width.
+     */
+    private void cancelPointer() {
+        if (pointer.is(PointerState.IDLE)) return;
+        Drag d = pointer.is(PointerState.SLIDER) ? dragging : null;
+        boolean divider = pointer.is(PointerState.DIVIDER);
+        pointer.fire(PointerEvent.CANCEL);
+        dividerDrag = 0;
+        pressed = null;
+        reordering = false;
+        selectDragging = false;
+        queueDrag = -1;
+        nextFromDrag = -1;
+        dragging = null;
+        laneDrag = 0;
+        if (d != null) d.onRelease().run();
+        if (divider) cfg.save();
+    }
+
+    private boolean scrolled(double x, double y, double horizontal, double vertical) {
+        if (touring()) return true;
         if (menu != null && menuScrolled(x, y, vertical)) return true;
         if (queueFit > 0 && x >= queueX0 && x < queueX1 && y >= queueTop && y < queueTop + queueFit * QROW) {
             queueScroll -= vertical;
+            return true;
+        }
+        if (!queueOpen && npScrollMax > 0 && x >= npX0 && x < npX1 && y >= npTop && y < npBottom) {
+            npScroll = Math.clamp(npScroll - vertical * 24, 0, npScrollMax);
             return true;
         }
         if (x >= libraryX0 && x < libraryX1 && y >= libraryScrollTop && y < libraryScrollBottom && libraryScrollMax > 0) {
@@ -4743,6 +6280,7 @@ public final class CueScreen extends Screen {
         }
         if (x >= centerX0 && x < centerX1 && y >= centerY0 && y < centerY1) {
             scroll = Math.clamp(scroll - vertical * 24, 0, scrollMax);
+            if (view == View.LYRICS) lyricsScrolledAt = System.currentTimeMillis();
             return true;
         }
         return super.mouseScrolled(x, y, horizontal, vertical);
@@ -5001,7 +6539,7 @@ public final class CueScreen extends Screen {
     }
 
     private static int artistColor(String artist) {
-        int[] palette = {0xFF2B4A2B, 0xFF4A1F2A, 0xFF4A3A1F, 0xFF1F334A, 0xFF2A2A4A, 0xFF3A4A1F, 0xFF333333};
+        int[] palette = {0xFF2B4A2B, 0xFF4A1F2A, 0xFF4A3A1F, 0xFF1F334A, 0xFF2A2A4A, 0xFF3A4A1F, 0xFF1F4A44, 0xFF4A2A1F, 0xFF333333};
         int i = Catalog.ARTISTS.indexOf(artist);
         return palette[i < 0 ? palette.length - 1 : i];
     }

@@ -25,6 +25,8 @@ public final class Automix {
     static final double DROP_BEATS = 64;
     /** A cut's automatic length; it switches in the middle. */
     static final double CUT_SECONDS = 1;
+    /** The longest an automatic Blend runs: 16 bars, or 8 where 16 would run longer than this. */
+    static final double BLEND_MOST = 40;
     /** Waveform points per second, in each of {@link Profile}'s band envelopes. */
     public static final int WAVE_RATE = 25;
     /** Loudness points per second for finding the tempo. */
@@ -44,7 +46,7 @@ public final class Automix {
     }
 
     /** Named transitions, as in the editor's preset row. CUSTOM is one whose parts were set by hand. */
-    public enum Preset { AUTO, FADE, RISE, BLEND, DROP, ECHO, CUT, CUSTOM }
+    public enum Preset { AUTO, FADE, RISE, BLEND, DROP, ECHO, CUT, SCRATCH, CUSTOM }
 
     /** How the two songs' volumes cross. */
     public enum Volume {
@@ -57,21 +59,34 @@ public final class Automix {
         /** A switch in the middle. */
         CUT,
         /** The next song drops in at full volume at once; this one holds for the first half, then fades out in a straight line. */
-        DROP
+        DROP,
+        /**
+         * The next song comes in at full volume at once, on a bar. This one steps down a quarter and holds
+         * there past the middle, dips over the next bar or two, then fades as its filter takes it away.
+         */
+        HOLD
     }
 
-    /** Where the bass moves from one song to the other, if it does. */
-    public enum Eq { NONE, START_BASS_SWAP, EARLY_BASS_SWAP, CENTER_BASS_SWAP, LATE_BASS_SWAP }
+    /**
+     * Where the bass moves from one song to the other, if it does. BASS_OUT eases this song's bass out over
+     * the first half while the next one's plays from the start.
+     */
+    public enum Eq { NONE, START_BASS_SWAP, EARLY_BASS_SWAP, CENTER_BASS_SWAP, LATE_BASS_SWAP, BASS_OUT }
 
     /**
      * Filter sweeps. RISE is a high-pass filter in: the next song rising in
      * from its highs. FALL is a low-pass filter out: this one's highs closing
      * down. SWEEP is both. LOW_PASS_IN brings the next song in muffled and
      * opens it up, and LOW_PASS_IN_OUT does that while this one closes down.
+     * HIGH_PASS_OUT thins this one out from its lows up over the second half.
      * The first names are kept as they are, since saved transitions use them.
      */
     public enum Filter {
-        NONE, RISE, FALL, SWEEP, LOW_PASS_IN, LOW_PASS_IN_OUT;
+        NONE, RISE, FALL, SWEEP, LOW_PASS_IN, LOW_PASS_IN_OUT, HIGH_PASS_OUT;
+
+        boolean highPassOut() {
+            return this == HIGH_PASS_OUT;
+        }
 
         boolean highPassIn() {
             return this == RISE || this == SWEEP;
@@ -86,7 +101,21 @@ public final class Automix {
         }
     }
 
-    public enum Effect { NONE, ECHO_OUT }
+    /**
+     * ECHO_OUT cuts this song early and lets an echo of it ring down. SCRATCH_OUT scratches this song's
+     * beat back and forth through the second quarter, then cuts it; the next song comes in over the
+     * second half.
+     */
+    public enum Effect { NONE, ECHO_OUT, SCRATCH_OUT }
+
+    /** Where a scratch out runs, as parts of the transition. */
+    public static final double SCRATCH_FROM = 0.25, SCRATCH_TO = 0.5;
+    /**
+     * How fast the hand moves the record at the middle of a stroke, as times its speed playing: an eighth
+     * of a turn in about a tenth of a second. Each stroke covers as much record as that takes at the tempo,
+     * so a scratch at 70 BPM is as fast as one at 140.
+     */
+    static final double SCRATCH_SPEED = 3;
 
     /** LOOP_OUT repeats the first song's bar at the start of the transition until it's gone, in place of its outro. */
     public enum Loop { NONE, LOOP_OUT }
@@ -130,10 +159,11 @@ public final class Automix {
     public static Shape shape(Preset p) {
         return switch (p) {
             case RISE -> new Shape(Volume.SMOOTH, Eq.NONE, Filter.SWEEP, Effect.NONE);
-            case BLEND -> new Shape(Volume.OVERLAP, Eq.CENTER_BASS_SWAP, Filter.NONE, Effect.NONE);
+            case BLEND -> new Shape(Volume.HOLD, Eq.BASS_OUT, Filter.HIGH_PASS_OUT, Effect.NONE);
             case DROP -> new Shape(Volume.DROP, Eq.START_BASS_SWAP, Filter.NONE, Effect.NONE);
             case ECHO -> new Shape(Volume.SMOOTH, Eq.NONE, Filter.NONE, Effect.ECHO_OUT);
             case CUT -> new Shape(Volume.CUT, Eq.NONE, Filter.NONE, Effect.NONE);
+            case SCRATCH -> new Shape(Volume.DROP, Eq.NONE, Filter.NONE, Effect.SCRATCH_OUT);
             default -> new Shape(Volume.SMOOTH, Eq.NONE, Filter.NONE, Effect.NONE);
         };
     }
@@ -191,7 +221,16 @@ public final class Automix {
      * mids and highs.
      */
     public record Profile(float rate, int channels, long frames, long start, long end, double rms, double peak, double bpm,
-            String key, float[] low, float[] mid, float[] high, double downbeat) {
+            String key, float[] low, float[] mid, float[] high, double downbeat, float[] beats) {
+        public Profile {
+            if (beats == null) beats = new float[0];
+        }
+
+        public Profile(float rate, int channels, long frames, long start, long end, double rms, double peak, double bpm,
+                String key, float[] low, float[] mid, float[] high, double downbeat) {
+            this(rate, channels, frames, start, end, rms, peak, bpm, key, low, mid, high, downbeat, new float[0]);
+        }
+
         public Profile(float rate, int channels, long frames, long start, long end, double rms, double peak) {
             this(rate, channels, frames, start, end, rms, peak, 0, "", new float[0], new float[0], new float[0]);
         }
@@ -211,18 +250,180 @@ public final class Automix {
             return bpm > 0 && downbeat >= 0;
         }
 
+        /**
+         * True if the song's own beats were tracked ({@link #beats}, in seconds), so its grid follows
+         * the song as it speeds up or drags instead of one tempo laid over the whole song.
+         */
+        public boolean hasBeats() {
+            return bpm > 0 && beats.length >= 8;
+        }
+
+        /**
+         * Where {@code seconds} falls among the beats, counted from the bar at {@link #downbeat}: 0 on it, 4 on
+         * the next bar, 0.5 halfway to the next beat. Past the tracked beats, the grid carries on at the tempo
+         * of the bar at that end.
+         */
+        public double beatIndex(double seconds) {
+            if (!hasBeats()) return (seconds - downbeat) / beat();
+            int n = beats.length, d0 = firstBar();
+            if (seconds <= beats[0]) return (seconds - beats[0]) / edgeBeat(true) - d0;
+            if (seconds >= beats[n - 1]) return n - 1 + (seconds - beats[n - 1]) / edgeBeat(false) - d0;
+            int lo = 0, hi = n - 1;
+            while (hi - lo > 1) {
+                int m = (lo + hi) >>> 1;
+                if (beats[m] <= seconds) lo = m;
+                else hi = m;
+            }
+            return lo + (seconds - beats[lo]) / (beats[hi] - beats[lo]) - d0;
+        }
+
+        /** The time of beat {@code index}, counted as {@link #beatIndex} counts; the inverse of it. */
+        public double beatTime(double index) {
+            if (!hasBeats()) return downbeat + index * beat();
+            int n = beats.length;
+            double i = index + firstBar();
+            if (i <= 0) return beats[0] + i * edgeBeat(true);
+            if (i >= n - 1) return beats[n - 1] + (i - (n - 1)) * edgeBeat(false);
+            int k = (int) Math.floor(i);
+            return beats[k] + (i - k) * (beats[k + 1] - beats[k]);
+        }
+
+        /** The beat in {@link #beats} the bar at {@link #downbeat} starts on. */
+        private int firstBar() {
+            int best = 0;
+            for (int i = 1; i < Math.min(beats.length, 8); i++) if (Math.abs(beats[i] - downbeat) < Math.abs(beats[best] - downbeat)) best = i;
+            return best;
+        }
+
+        /** A beat's length over the first or last bar the tracker found, for carrying the grid past it. */
+        private double edgeBeat(boolean first) {
+            int n = beats.length, k = Math.min(4, n - 1);
+            double b = first ? (beats[k] - beats[0]) / k : (beats[n - 1] - beats[n - 1 - k]) / k;
+            return b > 0 ? b : beat();
+        }
+
+        /** A beat's length around {@code seconds}: over the two bars about it, as the song plays there. */
+        public double localBeat(double seconds) {
+            if (!hasBeats()) return beat();
+            double i = beatIndex(seconds);
+            return (beatTime(i + 4) - beatTime(i - 4)) / 8;
+        }
+
+        /**
+         * The straight beat grid that best fits the song's beats from {@code from} to {@code to} seconds: beat
+         * {@code i}, counted as {@link #beatIndex} counts, at {@code origin + i * beat}. A tracked beat can land a
+         * little early or late on a fill or a break; a grid fitted over the whole stretch that plays doesn't.
+         */
+        public Grid gridAround(double from, double to) {
+            if (!hasBars()) return new Grid(0, 0);
+            long i0 = (long) Math.ceil(beatIndex(from)), i1 = (long) Math.floor(beatIndex(to));
+            if (!hasBeats() || i1 - i0 < 3) {
+                double b = localBeat((from + to) / 2);
+                long i = Math.round(beatIndex((from + to) / 2));
+                return new Grid(beatTime(i) - i * b, b);
+            }
+            int n = (int) (i1 - i0 + 1);
+            double[] t = new double[n], gaps = new double[n - 1];
+            for (int k = 0; k < n; k++) t[k] = beatTime(i0 + k);
+            for (int k = 0; k + 1 < n; k++) gaps[k] = t[k + 1] - t[k];
+            double[] sorted = gaps.clone();
+            Arrays.sort(sorted);
+            double step = sorted[sorted.length / 2];
+            if (Math.abs(step / beat() - 1) > 0.03) step = beat();
+            // Where the tracker lost the beat for a moment (a break, a fill), the beats after can sit off
+            // the ones before. The grid follows the larger group of beats that agree, and leaves out the rest.
+            int bins = 24;
+            double[] votes = new double[bins];
+            for (double v : t) votes[(int) (Math.floorMod((long) Math.floor(v / step * bins), bins))]++;
+            int top = 0;
+            double most = -1;
+            for (int b = 0; b < bins; b++) {
+                double s = votes[Math.floorMod(b - 1, bins)] + votes[b] + votes[(b + 1) % bins];
+                if (s > most) {
+                    most = s;
+                    top = b;
+                }
+            }
+            double phase = (top + 0.5) / bins * step, origin = Double.NaN, beatLen = step;
+            for (int pass = 0; pass < 3; pass++) {
+                double mi = 0, mt = 0, sxy = 0, sxx = 0;
+                int used = 0;
+                long[] at = new long[n];
+                boolean[] in = new boolean[n];
+                for (int k = 0; k < n; k++) {
+                    double grid = Double.isNaN(origin) ? Math.round((t[k] - phase) / step) : Math.round((t[k] - origin) / beatLen);
+                    double off = Double.isNaN(origin) ? t[k] - (phase + grid * step) : t[k] - (origin + grid * beatLen);
+                    if (Math.abs(off) > (pass == 0 ? 0.15 : 0.08) * step) continue;
+                    at[k] = (long) grid;
+                    in[k] = true;
+                    mi += grid;
+                    mt += t[k];
+                    used++;
+                }
+                if (used < 4) break;
+                mi /= used;
+                mt /= used;
+                for (int k = 0; k < n; k++) {
+                    if (!in[k]) continue;
+                    sxy += (at[k] - mi) * (t[k] - mt);
+                    sxx += (at[k] - mi) * (at[k] - mi);
+                }
+                double b = sxx > 0 ? sxy / sxx : step;
+                if (Math.abs(b / beat() - 1) > 0.03) b = beat();
+                beatLen = b;
+                origin = mt - b * mi;
+            }
+            if (Double.isNaN(origin)) {
+                long i = Math.round(beatIndex((from + to) / 2));
+                return new Grid(beatTime(i) - i * step, step);
+            }
+            // Counted as the beats are, so every fourth line is a bar: the line nearest the tracked beat
+            // most in step with it takes that beat's number.
+            int ref = 0;
+            double closest = Double.MAX_VALUE;
+            for (int k = 0; k < n; k++) {
+                double off = Math.abs(t[k] - (origin + Math.round((t[k] - origin) / beatLen) * beatLen));
+                if (off < closest) {
+                    closest = off;
+                    ref = k;
+                }
+            }
+            double refLine = origin + Math.round((t[ref] - origin) / beatLen) * beatLen;
+            return new Grid(refLine - (i0 + ref) * beatLen, beatLen);
+        }
+
+        /**
+         * How much of the song from {@code from} to {@code to} keeps to one steady beat: the share of its
+         * tracked beats within a tenth of a beat of {@link #gridAround}'s grid. 1 when the beats aren't tracked.
+         * Low across a break, or where the beat skips or shifts.
+         */
+        public double steadiness(double from, double to) {
+            if (!hasBeats()) return 1;
+            Grid g = gridAround(from, to);
+            int all = 0, on = 0;
+            for (float b : beats) {
+                if (b < from || b > to) continue;
+                all++;
+                if (Math.abs(b - g.time(Math.round(g.index(b)))) <= 0.1 * g.beat()) on++;
+            }
+            return all < 4 ? 1 : on / (double) all;
+        }
+
+        /** {@code seconds} moved onto the nearest beat; itself if the bars aren't known. */
+        public double onBeat(double seconds) {
+            return hasBars() ? beatTime(Math.round(beatIndex(seconds))) : seconds;
+        }
+
         /** The first frame a bar starts at, at or after {@code frame}; {@code frame} itself if the bars aren't known. */
         public long barAtOrAfter(long frame) {
             if (!hasBars()) return frame;
-            double bar = 4 * beat(), t = seconds(frame);
-            return frame(downbeat + Math.ceil((t - downbeat) / bar - 1e-9) * bar);
+            return frame(beatTime(4 * Math.ceil(beatIndex(seconds(frame)) / 4 - 1e-6)));
         }
 
         /** The frame of the bar start nearest {@code frame}; {@code frame} itself if the bars aren't known. */
         public long barNearest(long frame) {
             if (!hasBars()) return frame;
-            double bar = 4 * beat(), t = seconds(frame);
-            return frame(downbeat + Math.round((t - downbeat) / bar) * bar);
+            return frame(beatTime(4 * Math.round(beatIndex(seconds(frame)) / 4)));
         }
 
         /** The gain that brings this song to the target loudness without clipping. */
@@ -248,7 +449,7 @@ public final class Automix {
          * Bump whenever analysis changes what a profile holds, so profiles saved
          * by an older version are worked out again instead of read.
          */
-        public static final int FORMAT = 2;
+        public static final int FORMAT = 3;
 
         /** Writes this profile, for {@link #read} to read back. */
         public void write(DataOutputStream out) throws IOException {
@@ -267,6 +468,8 @@ public final class Automix {
                 for (float v : band) out.writeFloat(v);
             }
             out.writeDouble(downbeat);
+            out.writeInt(beats.length);
+            for (float v : beats) out.writeFloat(v);
         }
 
         /** A profile {@link #write} wrote, or null if an older version of the analysis wrote it. */
@@ -284,7 +487,40 @@ public final class Automix {
                 bands[b] = new float[n];
                 for (int i = 0; i < n; i++) bands[b][i] = in.readFloat();
             }
-            return new Profile(rate, channels, frames, start, end, rms, peak, bpm, key, bands[0], bands[1], bands[2], in.readDouble());
+            double downbeat = in.readDouble();
+            int n = in.readInt();
+            if (n < 0 || n > 1 << 16) throw new IOException("bad beat count " + n);
+            float[] beats = new float[n];
+            for (int i = 0; i < n; i++) beats[i] = in.readFloat();
+            return new Profile(rate, channels, frames, start, end, rms, peak, bpm, key, bands[0], bands[1], bands[2], downbeat, beats);
+        }
+    }
+
+    /** A straight beat grid: beat {@code i} at {@code origin + i * beat} seconds, a bar every four from beat 0. */
+    public record Grid(double origin, double beat) {
+        public double time(double index) {
+            return origin + index * beat;
+        }
+
+        public double index(double seconds) {
+            return (seconds - origin) / beat;
+        }
+
+        /** The first bar at or after {@code seconds}. */
+        public double barAtOrAfter(double seconds) {
+            return time(4 * Math.ceil(index(seconds) / 4 - 1e-6));
+        }
+
+        public double barNearest(double seconds) {
+            return time(4 * Math.round(index(seconds) / 4));
+        }
+
+        /**
+         * The start of the phrase {@code seconds} is in, a phrase being 4 bars counted from the song's first
+         * bar; the next one's instead if that's under a bar away.
+         */
+        public double phraseNear(double seconds) {
+            return time(16 * Math.floor((index(seconds) + 4) / 16));
         }
     }
 
@@ -294,6 +530,7 @@ public final class Automix {
      * song plays at through it so its beats meet the first song's (1 for its own).
      */
     public record Plan(Preset preset, Shape shape, long fadeStart, long fadeFrames, long enterAt, double stretch) {
+        // enterAt below 0: the next song starts that many of its frames into the transition, silent until then.
         public Plan(Preset preset, Shape shape, long fadeStart, long fadeFrames, long enterAt) {
             this(preset, shape, fadeStart, fadeFrames, enterAt, 1);
         }
@@ -303,9 +540,11 @@ public final class Automix {
      * The automatic preset for two songs, as a DJ would pick: Blend when their
      * beats stay together through a long overlap (beatmatched, or close enough
      * as they are) and the keys go together, Rise when the beats meet but the
-     * keys clash (the filter hides the clash), Fade for a small tempo gap, and
-     * Echo for a big one, so the first song trails off before the new tempo
-     * comes in. Fade when a tempo isn't known, as in ambient music.
+     * keys clash (the filter hides the clash). When the beats don't meet:
+     * Fade if the keys go together, its bass swapped halfway so the two kicks
+     * never play at once; if they clash, Rise for a small tempo gap and Echo
+     * for a big one, so the first song trails off instead of playing out of
+     * key over the second. Fade when a tempo isn't known, as in ambient music.
      */
     public static Preset autoPreset(Profile a, Profile b) {
         return autoPreset(a, b, true);
@@ -315,9 +554,27 @@ public final class Automix {
         if (a.bpm() <= 0 || b.bpm() <= 0) return Preset.FADE;
         double gap = tempoGap(a.bpm(), b.bpm());
         double left = beatmatch && stretch(a, b) != 1 ? 0 : gap;
-        // Over a blend's 32 beats, beats this far apart drift by this many beats.
-        if (left * 32 <= DRIFT_BEATS) return keysMix(a.key(), b.key()) ? Preset.BLEND : Preset.RISE;
-        return gap <= 0.15 ? Preset.FADE : Preset.ECHO;
+        // Over a blend's 64 beats, beats this far apart drift by this many beats.
+        boolean keys = keysMix(a.key(), b.key());
+        if (left * 64 <= DRIFT_BEATS) return keys ? Preset.BLEND : Preset.RISE;
+        if (keys) return Preset.FADE;
+        return gap <= 0.15 ? Preset.RISE : Preset.ECHO;
+    }
+
+    /**
+     * How well song {@code a} goes into {@code b}, for shuffle to lean on: up to 2 for tempos (2 when the beats
+     * meet, beatmatched or as they are, less the further apart they are), and 1 more when the keys go together.
+     * 0 if either isn't known, so shuffle picks those as it would anyway.
+     */
+    public static double fit(Profile a, Profile b) {
+        if (a == null || b == null) return 0;
+        double f = 0;
+        if (a.bpm() > 0 && b.bpm() > 0) {
+            double gap = stretch(a, b) != 1 ? 0 : tempoGap(a.bpm(), b.bpm());
+            f += gap * 32 <= DRIFT_BEATS ? 2 : Math.max(0, 1 - gap / 0.3);
+        }
+        if (a.key() != null && !a.key().isEmpty() && b.key() != null && !b.key().isEmpty() && keysMix(a.key(), b.key())) f += 1;
+        return f;
     }
 
     /**
@@ -326,10 +583,28 @@ public final class Automix {
      * match, or it would take more than {@link #MAX_STRETCH}.
      */
     public static double stretch(Profile a, Profile b) {
-        if (a.bpm() <= 0 || b.bpm() <= 0) return 1;
+        return stretch(a.bpm(), b.bpm());
+    }
+
+    /** The speed that brings {@code bpmB}'s beats onto {@code bpmA}'s, counting double and half time as the same. */
+    static double nearestRatio(double bpmA, double bpmB) {
         double best = 1, bestGap = Double.MAX_VALUE;
         for (double m : new double[] {0.5, 1, 2}) {
-            double r = a.bpm() / (b.bpm() * m);
+            double r = bpmA / (bpmB * m);
+            if (Math.abs(r - 1) < bestGap) {
+                bestGap = Math.abs(r - 1);
+                best = r;
+            }
+        }
+        return best;
+    }
+
+    /** As {@link #stretch(Profile, Profile)}, for two tempos. */
+    static double stretch(double bpmA, double bpmB) {
+        if (bpmA <= 0 || bpmB <= 0) return 1;
+        double best = 1, bestGap = Double.MAX_VALUE;
+        for (double m : new double[] {0.5, 1, 2}) {
+            double r = bpmA / (bpmB * m);
             if (Math.abs(r - 1) < bestGap) {
                 bestGap = Math.abs(r - 1);
                 best = r;
@@ -346,17 +621,18 @@ public final class Automix {
     }
 
     /**
-     * True if two Camelot keys mix well: the same key, its relative major or
-     * minor (same number), or one step round the wheel (same letter). True if
-     * either isn't known.
+     * True if two Camelot keys mix well: they share at least six of their seven
+     * notes. That's the same number (the same key, or its relative major or
+     * minor, which has the same notes) or one step round the wheel, whichever
+     * the letters: 5A (C minor) and 4B (A-flat major) differ only by D and D-flat.
+     * True if either isn't known.
      */
     static boolean keysMix(String a, String b) {
         if (a == null || b == null || a.length() < 2 || b.length() < 2) return true;
         try {
             int na = Integer.parseInt(a.substring(0, a.length() - 1)), nb = Integer.parseInt(b.substring(0, b.length() - 1));
-            boolean sameLetter = a.charAt(a.length() - 1) == b.charAt(b.length() - 1);
             int step = Math.floorMod(na - nb, 12);
-            return na == nb || (sameLetter && (step == 1 || step == 11));
+            return step == 0 || step == 1 || step == 11;
         } catch (NumberFormatException e) {
             return true;
         }
@@ -364,15 +640,17 @@ public final class Automix {
 
     /**
      * The automatic length for a transition, in beats of the first song: a
-     * Blend 8 bars (8 to 24 seconds), an Echo 2 bars (3 to 8), a Drop 16 bars
-     * (15 to 40), a Cut a second, and anything else 4 bars (4 to 12). With no
+     * Blend 16 bars (8 when 16 run past 40 seconds, below 96 BPM), an Echo 2 bars (3 to 8), a Drop 16 bars
+     * (15 to 40), a Cut a second, and anything else, Scratch too, 4 bars (4 to 12). With no
      * tempo, a fixed length.
      */
     public static double autoSeconds(Profile a, Shape shape, Preset preset) {
         if (shape.volume() == Volume.CUT) return CUT_SECONDS;
+        // A scratch is 4 bars whatever the tempo, so its quarters fall on bar lines.
+        if (preset == Preset.SCRATCH) return a.beat() > 0 ? 16 * a.beat() : AUTO_SECONDS;
         if (shape.volume() == Volume.DROP) return dropSeconds(a);
         double beat = a.beat();
-        if (preset == Preset.BLEND) return beat > 0 ? wholeBars(a, Math.clamp(32 * beat, 8, 24)) : 12;
+        if (preset == Preset.BLEND) return beat <= 0 ? 12 : 64 * beat <= BLEND_MOST ? 64 * beat : wholeBars(a, Math.min(32 * beat, BLEND_MOST));
         if (preset == Preset.ECHO) return beat > 0 ? wholeBars(a, Math.clamp(8 * beat, 3, 8)) : 5;
         // At least 6 seconds: shorter, a fade between two songs that don't share a beat sounds rushed.
         return beat > 0 ? wholeBars(a, Math.clamp(AUTO_BEATS * beat, 6, 12)) : AUTO_SECONDS;
@@ -476,25 +754,82 @@ public final class Automix {
     public static Plan plan(Profile a, Profile b, Transition t) {
         Preset preset = t.preset() == Preset.AUTO ? autoPreset(a, b, t.beatmatch()) : t.preset();
         Shape shape = preset == Preset.CUSTOM && t.shape() != null ? t.shape() : shape(preset);
-        double stretch = t.beatmatch() && shape.volume() != Volume.CUT ? stretch(a, b) : 1;
+        // Auto's fade between two songs with beats swaps their bass halfway, so their kicks never play at once.
+        if (t.preset() == Preset.AUTO && preset == Preset.FADE && a.bpm() > 0 && b.bpm() > 0) shape = shape.withEq(Eq.CENTER_BASS_SWAP);
+        boolean match = t.beatmatch() && shape.volume() != Volume.CUT;
+        if (shape.effect() == Effect.SCRATCH_OUT && t.seconds() < 0 && t.startBeforeEnd() < 0 && a.hasBars()) return scratchPlan(a, b, t, preset, shape, match);
+        double stretch = match ? stretch(a, b) : 1;
         double seconds = t.seconds() >= 0 ? t.seconds() : autoSeconds(a, shape, preset);
         long most = Math.min(a.end() - a.start(), b.end() - b.start()) / 4;
         long fadeFrames = Math.clamp(a.frame(seconds), 1, Math.max(1, most));
         long enterAt = t.enterAt() >= 0 ? Math.clamp(b.frame(t.enterAt()), 0, Math.max(0, b.frames() - 1)) : musicalStart(b);
-        long fadeStart;
-        if (t.startBeforeEnd() >= 0) {
-            fadeStart = a.end() - a.frame(t.startBeforeEnd());
-        } else {
-            fadeStart = musicalEnd(a) - fadeFrames;
-            if (a.hasBars() && shape.volume() != Volume.CUT) {
-                // The second song's first bar starts this long after it comes in (sooner if it's sped up);
-                // a bar of the first song should start there too.
-                long lead = b.hasBars() ? a.frame(b.seconds(b.barAtOrAfter(enterAt) - enterAt) / stretch) : 0;
-                fadeStart = a.barNearest(fadeStart + lead) - lead;
-            }
+        long fadeStart = t.startBeforeEnd() >= 0 ? a.end() - a.frame(t.startBeforeEnd()) : musicalEnd(a) - fadeFrames;
+        // Two beats can only be held together where each keeps steady. Left automatic, a transition over a
+        // break or a shift in the first song's beat starts up to 8 bars sooner, where it doesn't.
+        if (t.startBeforeEnd() < 0 && match && a.hasBeats()) fadeStart = steadyStart(a, fadeStart, fadeFrames);
+        // Each song's beats as a straight grid over the stretch of it that plays in the transition.
+        double fadeSec = a.seconds(fadeFrames);
+        Grid ga = a.gridAround(a.seconds(fadeStart), a.seconds(fadeStart) + fadeSec);
+        Grid gb = b.gridAround(b.seconds(enterAt), b.seconds(enterAt) + fadeSec * stretch);
+        // Matched to the tempos where the songs meet, as they play there, not over each song as a whole.
+        // Even close tempos are matched: 0.2% apart, beats drift by a sixteenth over an 8-bar blend.
+        if (match && a.hasBeats() && b.hasBeats() && tempoGap(a.bpm(), b.bpm()) <= MAX_STRETCH) {
+            double local = nearestRatio(60 / ga.beat(), 60 / gb.beat());
+            if (Math.abs(local - 1) <= MAX_STRETCH) stretch = Math.abs(local - 1) < 0.0005 ? 1 : local;
+        }
+        if (t.startBeforeEnd() < 0 && a.hasBars() && shape.volume() != Volume.CUT) {
+            // The second song's first bar starts this long after it comes in (sooner if it's sped up);
+            // a bar of the first song should start there too.
+            double in = b.seconds(enterAt);
+            double lead = b.hasBars() ? (gb.barAtOrAfter(in) - in) / stretch : 0;
+            // And that bar of the first song starts a phrase of it, so the next song's first bar lands on a one.
+            fadeStart = a.frame(ga.phraseNear(a.seconds(fadeStart) + lead) - lead);
         }
         fadeStart = Math.clamp(fadeStart, a.start(), Math.max(a.start(), a.frames() - 1));
         return new Plan(preset, shape, fadeStart, fadeFrames, enterAt, stretch);
+    }
+
+    /**
+     * A scratch out laid on the beat. The next song drops on the first beat of a phrase of this one, the last
+     * its music reaches, and drops in where its own music starts, on its first bar. The bar before the drop is
+     * the scratch and the bar before that plays as it is, for the scratch to take its beats from; the
+     * transition is those 4 bars, so its quarters are bar lines. A next song whose music starts sooner than
+     * the two bars before the drop starts late, silent until then (a negative {@link Plan#enterAt}).
+     */
+    static Plan scratchPlan(Profile a, Profile b, Transition t, Preset preset, Shape shape, boolean match) {
+        double first = a.seconds(a.start()), end = a.seconds(musicalEnd(a));
+        Grid ga = a.gridAround(Math.max(first, end - 32 * a.beat()), end);
+        double bar = 4 * ga.beat();
+        double drop = ga.time(16 * Math.floor(ga.index(end) / 16 + 1e-6));
+        if (drop - 2 * bar < first) drop = ga.barAtOrAfter(first + 2 * bar);
+        long fadeFrames = Math.max(1, a.frame(4 * bar)), fadeStart = Math.clamp(a.frame(drop - 2 * bar), a.start(), Math.max(a.start(), a.frames() - 1));
+        double in = t.enterAt() >= 0 ? Math.clamp(t.enterAt(), 0, b.seconds(b.frames())) : b.seconds(musicalStart(b));
+        if (t.enterAt() < 0 && b.hasBars()) in = b.beatTime(4 * Math.ceil(b.beatIndex(in) / 4 - 1e-6));
+        double stretch = match ? stretch(a, b) : 1;
+        if (match && a.hasBeats() && b.hasBeats() && tempoGap(a.bpm(), b.bpm()) <= MAX_STRETCH) {
+            Grid gb = b.gridAround(in, in + 2 * bar * stretch);
+            double local = nearestRatio(60 / ga.beat(), 60 / gb.beat());
+            if (Math.abs(local - 1) <= MAX_STRETCH) stretch = Math.abs(local - 1) < 0.0005 ? 1 : local;
+        }
+        long enterAt = b.frame(in) - Math.round(fadeFrames / 2.0 * stretch);
+        return new Plan(preset, shape, fadeStart, fadeFrames, enterAt, stretch);
+    }
+
+    /** A transition's start, moved back a bar at a time (at most 8) until the first song keeps a steady beat through it: all but one beat in twenty on its grid. */
+    static long steadyStart(Profile a, long fadeStart, long fadeFrames) {
+        long bar = a.frame(4 * a.beat()), best = fadeStart;
+        double bestSteady = -1;
+        for (int k = 0; k <= 8; k++) {
+            long s = fadeStart - k * bar;
+            if (s < a.start()) break;
+            double steady = a.steadiness(a.seconds(s), a.seconds(s + fadeFrames));
+            if (steady >= 0.95) return s;
+            if (steady > bestSteady + 0.05) {
+                bestSteady = steady;
+                best = s;
+            }
+        }
+        return best;
     }
 
     /** Frames of song {@code a} a loop out repeats: a bar, or 2 seconds with no tempo; never over half the transition. */
@@ -536,20 +871,25 @@ public final class Automix {
             case OVERLAP -> fadeOut(span(t, 0.5, 1));
             case CUT -> fadeOut(span(t, 0.49, 0.51));
             case DROP -> 1 - span(t, 0.5, 1);
+            case HOLD -> t < 0.6 ? 1 - 0.25 * span(t, 0, 0.01) : t < 0.72 ? 0.75 - 0.35 * span(t, 0.6, 0.72) : 0.4 * fadeOut(span(t, 0.72, 1));
             default -> fadeOut(t);
         };
         // An echo-out cuts the song itself early; the echo carries on.
-        return s.effect() == Effect.ECHO_OUT ? v * (1 - span(t, 0.15, 0.25)) : v;
+        if (s.effect() == Effect.ECHO_OUT) return v * (1 - span(t, 0.15, 0.25));
+        // A scratch out is cut as the scratch ends.
+        if (s.effect() == Effect.SCRATCH_OUT) return v * (1 - span(t, SCRATCH_TO, SCRATCH_TO + 0.01));
+        return v;
     }
 
-    /** The incoming song's volume. */
+    /** The incoming song's volume. After a scratch out, its curve runs over the second half, once the scratch is over. */
     public static double volumeIn(Shape s, double t) {
+        if (s.effect() == Effect.SCRATCH_OUT) t = span(t, SCRATCH_TO, 1);
         return switch (s.volume()) {
             case LINEAR -> Math.clamp(t, 0, 1);
             case OVERLAP -> fadeIn(span(t, 0, 0.5));
             case CUT -> fadeIn(span(t, 0.49, 0.51));
             // In over the first few hundredths of a second, so it doesn't click.
-            case DROP -> span(t, 0, 0.002);
+            case DROP, HOLD -> span(t, 0, 0.002);
             default -> fadeIn(t);
         };
     }
@@ -566,19 +906,27 @@ public final class Automix {
     public static double bassOut(Shape s, double t) {
         if (s.eq() == Eq.NONE) return 1;
         if (s.eq() == Eq.START_BASS_SWAP) return 1 - span(t, 0, 0.002);
+        if (s.eq() == Eq.BASS_OUT) {
+            double x = span(t, 0.1, 0.48);
+            return 1 - x * x * (3 - 2 * x);
+        }
         double p = swapPoint(s.eq());
         return 1 - span(t, p - 0.025, p + 0.025);
     }
 
     /** How much of the incoming song's bass is in, before its volume. */
     public static double bassIn(Shape s, double t) {
-        if (s.eq() == Eq.NONE || s.eq() == Eq.START_BASS_SWAP) return 1;
+        if (s.eq() == Eq.NONE || s.eq() == Eq.START_BASS_SWAP || s.eq() == Eq.BASS_OUT) return 1;
         double p = swapPoint(s.eq());
         return span(t, p - 0.025, p + 0.025);
     }
 
-    /** How open the outgoing song's low-pass filter is, from 1 (not filtered) to 0 (closed down to 400 Hz). */
+    /**
+     * How open the outgoing song's filter is, from 1 (not filtered) to 0: a low-pass closed down to 400 Hz,
+     * or a high-pass up to 4 kHz.
+     */
     public static double filterOut(Shape s, double t) {
+        if (s.filter().highPassOut()) return 1 - span(t, 0.46, 1);
         return s.filter().lowPassOut() ? 1 - span(t, 0.3, 1) : 1;
     }
 
@@ -620,9 +968,9 @@ public final class Automix {
         private float hopLow, hopMid, hopHigh;
         private int waveFrames;
         // Tempo: loudness per hop.
-        private float[] energy = new float[1024];
+        private float[] energy = new float[1024], lowEnergy = new float[1024], highEnergy = new float[1024];
         private int beatPoints;
-        private double beatSum;
+        private double beatSum, lowSum, highSum;
         private int beatFrames;
         // Key: the strength of each pitch class, from FFTs of the mono signal.
         private final double[] chroma = new double[12];
@@ -675,10 +1023,20 @@ public final class Automix {
                 }
 
                 beatSum += mono * mono;
+                lowSum += lo * lo;
+                highSum += hi * hi;
                 if (++beatFrames == beatHop) {
-                    if (beatPoints == energy.length) energy = Arrays.copyOf(energy, beatPoints * 2);
+                    if (beatPoints == energy.length) {
+                        energy = Arrays.copyOf(energy, beatPoints * 2);
+                        lowEnergy = Arrays.copyOf(lowEnergy, beatPoints * 2);
+                        highEnergy = Arrays.copyOf(highEnergy, beatPoints * 2);
+                    }
+                    lowEnergy[beatPoints] = (float) Math.sqrt(lowSum / beatHop);
+                    highEnergy[beatPoints] = (float) Math.sqrt(highSum / beatHop);
                     energy[beatPoints++] = (float) Math.sqrt(beatSum / beatHop);
                     beatSum = 0;
+                    lowSum = 0;
+                    highSum = 0;
                     beatFrames = 0;
                 }
 
@@ -693,10 +1051,15 @@ public final class Automix {
         public Profile finish() {
             float[] l = Arrays.copyOf(low, wavePoints), m = Arrays.copyOf(mid, wavePoints), h = Arrays.copyOf(high, wavePoints);
             if (start < 0) return new Profile(rate, channels, frames, 0, frames, 0, 0, 0, "", l, m, h);
-            float[] e = Arrays.copyOf(energy, beatPoints);
-            double tempo = bpm(e);
-            return new Profile(rate, channels, frames, start, end, Math.sqrt(sumSquares / Math.max(1, counted)), peak,
-                    tempo, key(chroma), l, m, h, downbeat(e, tempo));
+            float[] e = Arrays.copyOf(energy, beatPoints), le = Arrays.copyOf(lowEnergy, beatPoints), he = Arrays.copyOf(highEnergy, beatPoints);
+            double rms = Math.sqrt(sumSquares / Math.max(1, counted));
+            double tempo = refineBpm(e, le, bpm(e));
+            float[] beats = tempo > 0 ? trackBeats(e, le, tempo, start / (double) rate, end / (double) rate) : new float[0];
+            if (beats.length < 16) {
+                return new Profile(rate, channels, frames, start, end, rms, peak, tempo, key(chroma), l, m, h, downbeat(e, tempo));
+            }
+            return new Profile(rate, channels, frames, start, end, rms, peak, fitBpm(beats), key(chroma), l, m, h,
+                    beats[barPhase(e, le, he, beats)], beats);
         }
     }
 
@@ -746,8 +1109,213 @@ public final class Automix {
         return Math.round(fine * 10) / 10.0;
     }
 
+    /**
+     * The tempo, to a hundredth of a BPM, near {@link #bpm}'s ({@code rough}): of the tempos within 10% of it,
+     * the one whose evenly spaced beats, at their best offset, land hardest on the song's hits, on average,
+     * with its half beats and every other beat counted too, so a grid that only lands on every third hit
+     * loses. Autocorrelation finds the right sort of tempo but can miss by several percent on a syncopated
+     * beat (an 808 line); beats laid end to end across the whole song can't.
+     */
+    static double refineBpm(float[] energy, float[] lowEnergy, double rough) {
+        if (rough <= 0) return rough;
+        double[] onset = onsets(energy, lowEnergy);
+        if (onset == null) return rough;
+        double best = rough, top = -1;
+        for (double bpm = rough * 0.9; bpm <= rough * 1.1; bpm += 0.05) {
+            double s = meter(onset, bpm);
+            if (s > top) {
+                top = s;
+                best = bpm;
+            }
+        }
+        double fine = best;
+        for (double bpm = best - 0.06; bpm <= best + 0.06; bpm += 0.005) {
+            double s = meter(onset, bpm);
+            if (s > top) {
+                top = s;
+                fine = bpm;
+            }
+        }
+        return Math.round(fine * 100) / 100.0;
+    }
+
+    /** How well {@code bpm} fits the hits: its beats, and half as much its half beats and every other beat. */
+    private static double meter(double[] onset, double bpm) {
+        double p = BEAT_RATE * 60 / bpm;
+        return comb(onset, p) + 0.5 * comb(onset, p / 2) + 0.5 * comb(onset, p * 2);
+    }
+
+    /** The most of {@code onset} that evenly spaced beats {@code period} frames apart pick up, at their best offset, per beat. */
+    private static double comb(double[] onset, double period) {
+        double top = 0;
+        for (double ph = 0; ph < period; ph += 1) {
+            double s = 0;
+            int count = 0;
+            for (double t = ph; t < onset.length - 2; t += period) {
+                int k = (int) Math.round(t);
+                s += onset[k] + 0.5 * (onset[Math.max(0, k - 1)] + onset[k + 1]);
+                count++;
+            }
+            top = Math.max(top, s / Math.max(1, count));
+        }
+        return top;
+    }
+
+    /** Hits for beat tracking: rises in loudness, and the bass's rises counted half again so the kick leads. Null if there are none. */
+    static double[] onsets(float[] energy, float[] lowEnergy) {
+        double[] all = flux(energy), low = flux(lowEnergy), onset = new double[all.length];
+        double sa = std(all), sl = std(low);
+        if (sa <= 0) return null;
+        for (int i = 0; i < all.length; i++) onset[i] = all[i] / sa + (sl > 0 ? LOW_WEIGHT * low[i] / sl : 0);
+        return onset;
+    }
+
+    /** How tightly beats keep to the tempo when tracked: higher keeps them evenly spaced, lower lets them follow the hits. */
+    static final double TIGHTNESS = 1000;
+    /**
+     * How much more the bass's hits count than the rest when tracking beats. Half again: enough for the kick to
+     * lead, not so much that a syncopated 808 line pulls the beats off the grid.
+     */
+    static final double LOW_WEIGHT = 0.5;
+
+    /**
+     * The song's beats, in seconds, for a song at about {@code bpm}: the run of hits, about a beat apart, that
+     * lands on the most and strongest hits (Ellis's dynamic-programming beat tracker), so the beats follow the
+     * song when its tempo wanders instead of drifting off a fixed grid. Hits are rises in loudness, the bass's
+     * counted again so the kick leads. Only within the song's sound, and empty if too few are found.
+     */
+    static float[] trackBeats(float[] energy, float[] lowEnergy, double bpm, double from, double to) {
+        int n = energy.length;
+        double period = BEAT_RATE * 60 / bpm;
+        if (n < period * 16) return new float[0];
+        double[] onset = onsets(energy, lowEnergy);
+        if (onset == null) return new float[0];
+        // Smoothed a little, so a hit a frame early or late still counts.
+        double[] score = new double[n];
+        int w = Math.max(1, (int) Math.round(period / 32));
+        for (int i = 0; i < n; i++) {
+            double s = 0, ws = 0;
+            for (int k = -2 * w; k <= 2 * w; k++) {
+                if (i + k < 0 || i + k >= n) continue;
+                double g = Math.exp(-0.5 * (k / (double) w) * (k / (double) w));
+                s += g * onset[i + k];
+                ws += g;
+            }
+            score[i] = s / ws;
+        }
+        double sd = std(score);
+        for (int i = 0; i < n; i++) score[i] /= sd;
+        double[] best = new double[n];
+        int[] back = new int[n];
+        int near = (int) Math.round(period / 2), far = (int) Math.round(period * 2);
+        for (int t = 0; t < n; t++) {
+            double top = Double.NEGATIVE_INFINITY;
+            int from0 = -1;
+            for (int p = Math.max(0, t - far); p <= t - near; p++) {
+                double gap = Math.log((t - p) / period);
+                double s = best[p] - TIGHTNESS * gap * gap;
+                if (s > top) {
+                    top = s;
+                    from0 = p;
+                }
+            }
+            best[t] = score[t] + (from0 >= 0 ? Math.max(0, top) : 0);
+            back[t] = from0 >= 0 && top > 0 ? from0 : -1;
+        }
+        // The last beat: the best path ending within the last beat of the song.
+        int last = n - 1;
+        for (int t = Math.max(0, n - (int) Math.ceil(period)); t < n; t++) if (best[t] > best[last]) last = t;
+        int[] path = new int[n];
+        int count = 0;
+        for (int t = last; t >= 0; t = back[t]) path[count++] = t;
+        // Beats outside the sound, or in a quiet stretch at either end, are left out.
+        double sum = 0;
+        for (int i = 0; i < count; i++) sum += score[path[i]] * score[path[i]];
+        double weak = 0.5 * Math.sqrt(sum / Math.max(1, count));
+        int lo = count - 1, hi = 0;
+        while (lo >= 0 && (path[lo] / (double) BEAT_RATE < from || score[path[lo]] < weak)) lo--;
+        while (hi <= lo && (path[hi] / (double) BEAT_RATE > to || score[path[hi]] < weak)) hi++;
+        if (lo - hi + 1 < 16) return new float[0];
+        float[] beats = new float[lo - hi + 1];
+        for (int i = lo, k = 0; i >= hi; i--, k++) beats[k] = (float) (path[i] / (double) BEAT_RATE);
+        return beats;
+    }
+
+    private static double std(double[] x) {
+        double s = 0, ss = 0;
+        for (double v : x) {
+            s += v;
+            ss += v * v;
+        }
+        double m = s / x.length;
+        return Math.sqrt(Math.max(0, ss / x.length - m * m));
+    }
+
+    /**
+     * The tempo the tracked beats keep on the whole: the straight line through them, beat by beat, that fits
+     * best. Finer than the tempo they were tracked at, which is only good to a tenth of a BPM; off by that, a
+     * grid drifts by a tenth of a second over a song.
+     */
+    static double fitBpm(float[] beats) {
+        int n = beats.length;
+        double mi = (n - 1) / 2.0, mt = 0;
+        for (float b : beats) mt += b;
+        mt /= n;
+        double sxy = 0, sxx = 0;
+        for (int i = 0; i < n; i++) {
+            sxy += (i - mi) * (beats[i] - mt);
+            sxx += (i - mi) * (i - mi);
+        }
+        double beat = sxy / sxx;
+        return beat > 0 ? Math.round(6000 / beat) / 100.0 : 0;
+    }
+
+    /**
+     * Which of the first four beats starts a bar. Three things point to it, each counted as its share of the
+     * four: the kick lands hardest on the one; the snare's backbeat falls on two and four; and a song changes
+     * (gets louder or quieter as a new part starts) on the one, counted twice, since kick and snare can only
+     * tell the one and three apart from two and four.
+     */
+    static int barPhase(float[] energy, float[] lowEnergy, float[] highEnergy, float[] beats) {
+        double[] kick = flux(lowEnergy), snare = flux(highEnergy);
+        double[] k = new double[4], s = new double[4], change = new double[4];
+        for (int i = 0; i < beats.length; i++) {
+            int at = (int) Math.round(beats[i] * BEAT_RATE);
+            double mk = 0, ms = 0;
+            for (int j = Math.max(0, at - 3); j <= Math.min(kick.length - 1, at + 3); j++) {
+                mk = Math.max(mk, kick[j]);
+                ms = Math.max(ms, snare[j]);
+            }
+            k[i % 4] += mk;
+            s[i % 4] += ms;
+            if (i >= 4 && i + 4 < beats.length) {
+                double before = 0, after = 0;
+                for (int j = Math.round(beats[i - 4] * BEAT_RATE); j < at && j < energy.length; j++) before += energy[j];
+                for (int j = at; j < Math.round(beats[i + 4] * BEAT_RATE) && j < energy.length; j++) after += energy[j];
+                change[i % 4] += Math.abs(Math.log((after + 1e-6) / (before + 1e-6)));
+            }
+        }
+        double ks = sum(k), ss = sum(s), cs = sum(change);
+        int best = 0;
+        double top = Double.NEGATIVE_INFINITY;
+        for (int p = 0; p < 4; p++) {
+            double score = (ks > 0 ? k[p] / ks : 0) + (ss > 0 ? (s[(p + 1) % 4] + s[(p + 3) % 4]) / ss : 0) + (cs > 0 ? 2 * change[p] / cs : 0);
+            if (score > top) {
+                top = score;
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    private static double sum(double[] x) {
+        double s = 0;
+        for (double v : x) s += v;
+        return s;
+    }
+
     /** Rises in loudness, on a log scale, less their local average: where beats and other hits are. */
-    private static double[] flux(float[] energy) {
+    static double[] flux(float[] energy) {
         int n = energy.length;
         double[] onset = new double[n];
         for (int i = 1; i < n; i++) onset[i] = Math.max(0, Math.log1p(100 * energy[i]) - Math.log1p(100 * energy[i - 1]));
@@ -981,6 +1549,12 @@ public final class Automix {
         private final float[] loop;
         private final int loopFrames;
         private final int seam;
+        // A scratch out: the two beats it scratches, kept as they play just before, and a beat's length.
+        private final float[] scratch;
+        private final int beatFrames, kept;
+        // Got ready as the scratch starts: the kept beats as the hand plays them, and where and how far it scratches.
+        private float[][] records;
+        private double scratchFrom, reach;
 
         public Blend(Plan plan, int channels, float rate, double gainA, double gainB, double bpmA) {
             this(plan, channels, rate, gainA, gainB, bpmA, 0);
@@ -1011,6 +1585,17 @@ public final class Automix {
                 seam = 0;
                 loop = null;
             }
+            if (shape.effect() == Effect.SCRATCH_OUT) {
+                // A beat, or half a second with no tempo; two kept, never more than the run up to the scratch.
+                long n = Math.round((bpmA > 0 ? 60 / bpmA : 0.5) * rate);
+                beatFrames = (int) Math.max(2, n);
+                kept = (int) Math.max(4, Math.min(2 * n, (long) (plan.fadeFrames() * SCRATCH_FROM)));
+                scratch = new float[kept * channels];
+            } else {
+                beatFrames = 0;
+                kept = 0;
+                scratch = null;
+            }
         }
 
         private static Svf[] filters(int channels, double cutoff, float rate) {
@@ -1037,7 +1622,7 @@ public final class Automix {
          */
         public void process(float[] a, float[] b, float[] out, int frames) {
             boolean split = shape.eq() != Eq.NONE;
-            boolean fall = shape.filter().lowPassOut();
+            boolean fall = shape.filter().lowPassOut(), thin = shape.filter().highPassOut();
             boolean rise = shape.filter().highPassIn(), open = shape.filter().lowPassIn();
             for (int f = 0; f < frames; f++) {
                 long at = frame + f;
@@ -1045,6 +1630,7 @@ public final class Automix {
                 if (f % 32 == 0) {
                     for (int c = 0; c < channels; c++) {
                         if (fall) sweepA[c].set(20000 * Math.pow(400 / 20000.0, span(t, 0.3, 1)), rate);
+                        if (thin) sweepA[c].set(20 * Math.pow(4000 / 20.0, span(t, 0.46, 1)), rate);
                         if (rise) sweepB[c].set(1500 * Math.pow(20 / 1500.0, span(t, 0, 0.8)), rate);
                         if (open) sweepB[c].set(300 * Math.pow(20000 / 300.0, span(t, 0, 0.8)), rate);
                     }
@@ -1056,6 +1642,7 @@ public final class Automix {
                     int i = f * channels + c;
                     float xa = a != null && i < a.length ? a[i] : 0, xb = b != null && i < b.length ? b[i] : 0;
                     if (loop != null) xa = looped(at, c, xa);
+                    if (scratch != null) xa = scratched(at, c, xa);
                     float ya = xa, yb = xb;
                     if (split) {
                         float lowA = bassA[c].low(xa), lowB = bassB[c].low(xb);
@@ -1063,6 +1650,7 @@ public final class Automix {
                         yb = (float) (lowB * lb + (xb - lowB));
                     }
                     if (fall) ya = sweepA[c].low(ya);
+                    if (thin) ya = sweepA[c].high(ya);
                     if (rise) yb = sweepB[c].high(yb);
                     if (open) yb = sweepB[c].low(yb);
                     double mixed = ya * va + yb * vb;
@@ -1093,6 +1681,121 @@ public final class Automix {
             if (q >= seam) return loop[q * channels + c];
             double w = (q + 0.5) / seam;
             return (float) (loop[q * channels + c] * Math.sin(w * Math.PI / 2) + loop[(loopFrames + q) * channels + c] * Math.cos(w * Math.PI / 2));
+        }
+
+        /**
+         * The first song's sample in a scratch out. The two beats just before the scratch are kept as they
+         * play; then the hand scratches from just before the sharpest hit in their mids (a word, a stab: what
+         * a DJ scratches; a kick only thumps), as a baby scratch: two strokes a beat, each a push forward
+         * through the hit and a pull back over it, the hand never stopping but to turn. The second half is
+         * chirps: the crossfader closes for each pull back, so only the pushes are heard.
+         */
+        private float scratched(long at, int c, float live) {
+            long from = Math.round(plan.fadeFrames() * SCRATCH_FROM), to = Math.round(plan.fadeFrames() * SCRATCH_TO);
+            if (at < from - kept) return live;
+            if (at < from) {
+                scratch[(int) (at - (from - kept)) * channels + c] = live;
+                return live;
+            }
+            // The record's stopped once the scratch is over; the song is cut there anyway.
+            if (at >= to) return 0;
+            if (records == null) prepareScratch();
+            long local = at - from;
+            double stroke = beatFrames / 2.0;
+            long n = (long) (local / stroke);
+            double phase = (local - n * stroke) / stroke;
+            // Out and back in one smooth swing: fastest halfway through the push and the pull, still only at the turns.
+            double pos = scratchFrom + reach * (1 - Math.cos(2 * Math.PI * phase)) / 2;
+            double speed = reach * Math.PI * Math.sin(2 * Math.PI * phase) / stroke;
+            boolean push = phase < 0.5;
+            double x = recordAt(pos, speed, c);
+            // A record barely moving is barely heard, so each turn is a short dip, not a click.
+            double level = Math.min(1, Math.abs(speed) / 0.25);
+            // Chirps: the crossfader is closed for the pull back. The record is still as it closes, so it doesn't click.
+            boolean chirps = n >= (long) ((to - from) / stroke) / 2;
+            if (chirps && !push) level = 0;
+            // The hand comes down on the record over a few milliseconds, so the song doesn't click off.
+            double land = span(local, 0, rate * 0.005);
+            return (float) (x * level * land + live * (1 - land));
+        }
+
+        /**
+         * Gets the kept beats ready to scratch: the bass under 90 Hz taken out, copies with their highs
+         * taken out for when the record moves fast (played back fast, highs would fold into harsh tones),
+         * and where the strokes start: a hair before the sharpest rise in the mids, so each push plays it.
+         */
+        private void prepareScratch() {
+            double stroke = beatFrames / 2.0;
+            reach = Math.max(1, Math.min(SCRATCH_SPEED * stroke / Math.PI, kept - 4));
+            records = new float[3][kept * channels];
+            for (int c = 0; c < channels; c++) {
+                Svf bass = new Svf(), half1 = new Svf(), half2 = new Svf(), quarter1 = new Svf(), quarter2 = new Svf();
+                bass.set(90, rate);
+                // A little under a half and a quarter of the top, for up to twice and four times as fast.
+                half1.set(rate * 0.2, rate);
+                half2.set(rate * 0.2, rate);
+                quarter1.set(rate * 0.1, rate);
+                quarter2.set(rate * 0.1, rate);
+                for (int i = 0; i < kept; i++) {
+                    int k = i * channels + c;
+                    float x = bass.high(scratch[k]);
+                    records[0][k] = x;
+                    records[1][k] = half2.low(half1.low(x));
+                    records[2][k] = quarter2.low(quarter1.low(x));
+                }
+            }
+            // The mids' loudness, 5 ms at a time, and where it rises most.
+            Svf lows = new Svf();
+            lows.set(300, rate);
+            int block = Math.max(1, Math.round(rate * 0.005f)), blocks = kept / block;
+            double[] level = new double[blocks];
+            for (int b = 0; b < blocks; b++) {
+                double s = 0;
+                for (int i = b * block; i < (b + 1) * block; i++) {
+                    double mono = 0;
+                    for (int c = 0; c < channels; c++) mono += records[0][i * channels + c];
+                    mono /= channels;
+                    double mids = mono - lows.low((float) mono);
+                    s += mids * mids;
+                }
+                level[b] = Math.log1p(1000 * Math.sqrt(s / block));
+            }
+            int last = (int) ((kept - reach - 3) / block), best = 0;
+            double rise = 0;
+            for (int b = 1; b <= Math.min(last, blocks - 1); b++) {
+                if (level[b] - level[b - 1] > rise) {
+                    rise = level[b] - level[b - 1];
+                    best = b;
+                }
+            }
+            scratchFrom = Math.clamp((long) best * block - 2L * block, 1, (long) Math.max(1, kept - reach - 3));
+        }
+
+        /** The record at {@code pos} (a frame of the kept beats, between frames too), moving at {@code speed}. */
+        private double recordAt(double pos, double speed, int c) {
+            // Each copy takes over just before the speed its highs would start folding at.
+            double s = Math.abs(speed);
+            if (s <= 0.9) return cubic(records[0], pos, c);
+            if (s <= 1.0) return mixed(records[0], records[1], (s - 0.9) / 0.1, pos, c);
+            if (s <= 1.9) return cubic(records[1], pos, c);
+            if (s <= 2.0) return mixed(records[1], records[2], (s - 1.9) / 0.1, pos, c);
+            return cubic(records[2], pos, c);
+        }
+
+        private double mixed(float[] x, float[] y, double w, double pos, int c) {
+            return cubic(x, pos, c) * (1 - w) + cubic(y, pos, c) * w;
+        }
+
+        /** Catmull-Rom between frames, which keeps a sped-up record cleaner than a straight line. */
+        private double cubic(float[] x, double pos, int c) {
+            int i = (int) Math.floor(pos);
+            double f = pos - i;
+            double p0 = sample(x, i - 1, c), p1 = sample(x, i, c), p2 = sample(x, i + 1, c), p3 = sample(x, i + 2, c);
+            return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+        }
+
+        private double sample(float[] x, int i, int c) {
+            return x[Math.clamp(i, 0, kept - 1) * channels + c];
         }
     }
 

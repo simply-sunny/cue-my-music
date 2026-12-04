@@ -43,6 +43,12 @@ public final class CueConfig {
     public volatile boolean pauseOnTravel = false;
     /** Pause the player's song while the game window isn't in front, and play it again when it is. */
     public volatile boolean pauseOnLostFocus = true;
+    /** Pause the player's song when the output device it plays on disconnects, rather than play on from the next one. */
+    public volatile boolean pauseWhenDeviceGoes = true;
+    /** The EQ each output device keeps, by the device's name, applied when music moves to it. Replaced whole, never mutated in place. */
+    public volatile Map<String, DeviceEq> deviceEq = Map.of();
+    /** Where music plays where the game has no Device option of its own (1.8.9): a device's name, or empty to follow the system's. */
+    public volatile String musicDevice = "";
     /** Next plays the transition into the next song, from the coming bar, rather than cutting to it. */
     public volatile boolean skipWithTransition = true;
     /** Lists play the song picked, then the rest in a random order. */
@@ -67,6 +73,14 @@ public final class CueConfig {
     public volatile boolean automix = true;
     /** Seconds each song fades into the next one played through the player, where automix doesn't blend them; 0 for none. */
     public volatile int crossfadeSeconds = 4;
+    /** Seconds holding previous or next seeks back or forward, each step. */
+    public volatile int holdSeekSeconds = 5;
+    /** The tour has been seen, or skipped, so the player no longer opens on it. */
+    public volatile boolean tourDone = false;
+    /** Ask Modrinth once a session whether a newer version is out. */
+    public volatile boolean checkUpdates = true;
+    /** The newer version the player dismissed, so it isn't offered again; a newer one still is. */
+    public volatile String skippedUpdate = "";
     /** Play songs on add-on pages from a separate process, so recordings of the game's audio leave them out. */
     public volatile boolean keepOutOfRecordings = true;
     /** Transitions set in the mix editor, by "first song>second song". Replaced whole, never mutated in place. */
@@ -95,8 +109,29 @@ public final class CueConfig {
     public volatile boolean modeKeyCyclesAll = false;
     /** Seconds between the game's songs, in place of its own Frequency roll; -1 keeps the game's. */
     public volatile int songGap = -1;
+    /** The line being sung shows in the game's subtitles. */
+    public volatile boolean lyricsInSubtitles = false;
+    /** Swears in lyrics are starred, the same way on every song. */
+    public volatile boolean censorLyrics = true;
+    /** The song's lyrics show in EvergreenHUD's lyrics HUD, when it's installed. */
+    public volatile boolean lyricsInEvergreen = true;
+    /** How the Lyrics page follows the singing: "line", a line at a time as on Spotify, or "word", each word filling in as on Apple Music. */
+    public volatile String lyricsAnimation = "line";
+    /**
+     * Where songs from resource packs (sound packs) play: in Vanilla + FX with the game's music, as the game
+     * itself plays them, or in Add-ons with downloads.
+     */
+    public volatile boolean packMusicInAddOns = false;
+    /** On Hypixel SkyBlock, its music never plays; off, it only stops while your song plays. */
+    public volatile boolean stopSkyBlockMusic = true;
+    /** The GUI scale the player is drawn at; 0 for the game's own. */
+    public volatile int playerScale = 0;
     /** Your changes to the game's track pools, by pool (a sound event such as "minecraft:music.game"). */
     public volatile Map<String, TrackPools.Edit> poolEdits = Map.of();
+    /** An output device's own EQ: its bands, the preset they came from, and whether it's on. */
+    public record DeviceEq(double[] gains, String preset, boolean enabled) {
+    }
+
     /** A transition being edited and not saved yet, which plays in its place so it can be heard; not saved. */
     private transient volatile String previewKey;
     private transient volatile Automix.Transition preview;
@@ -295,6 +330,7 @@ public final class CueConfig {
         pitchSemitones = Math.clamp(pitchSemitones, -12, 12);
         speed = Math.clamp(Double.isFinite(speed) ? Math.round(speed * 20) / 20.0 : 1, 0.5, 2.0);
         crossfadeSeconds = Math.clamp(crossfadeSeconds, 0, 12);
+        holdSeekSeconds = Math.clamp(holdSeekSeconds, 1, 15);
         double[] g = new double[Equalizer.FREQUENCIES.length];
         for (int i = 0; i < g.length; i++) {
             double v = eqGains != null && i < eqGains.length && Double.isFinite(eqGains[i]) ? eqGains[i] : 0;
@@ -302,6 +338,12 @@ public final class CueConfig {
         }
         eqGains = g;
         if (eqPreset == null) eqPreset = "custom";
+        Map<String, DeviceEq> eqs = new HashMap<>();
+        if (deviceEq != null) deviceEq.forEach((k, v) -> {
+            if (k == null || v == null || v.gains() == null || v.gains().length != Equalizer.FREQUENCIES.length) return;
+            eqs.put(k, new DeviceEq(v.gains().clone(), v.preset() == null ? "custom" : v.preset(), v.enabled()));
+        });
+        deviceEq = Map.copyOf(eqs);
         liked = liked == null ? List.of() : liked.stream().filter(Objects::nonNull).distinct().toList();
         disliked = disliked == null ? List.of() : disliked.stream().filter(Objects::nonNull).distinct().toList();
         collapsed = collapsed == null ? List.of() : collapsed.stream().filter(Objects::nonNull).distinct().toList();
@@ -314,6 +356,8 @@ public final class CueConfig {
         });
         listsPlayed = Map.copyOf(played);
         if (!List.of("fx", "addons").contains(mode)) mode = "fx";
+        if (!List.of("line", "word").contains(lyricsAnimation)) lyricsAnimation = "line";
+        playerScale = Math.clamp(playerScale, 0, 8);
         if (!SONG_GAPS.contains(songGap)) songGap = -1;
         Map<String, TrackPools.Edit> edits = new HashMap<>();
         if (poolEdits != null) poolEdits.forEach((k, v) -> {
@@ -341,6 +385,54 @@ public final class CueConfig {
         return CueFiles.dir().resolve("config.json");
     }
 
+    /** What the Downloads pack keeps: the playlists, in order, and the transitions set between songs. */
+    private record PackLists(List<Playlist> playlists, Map<String, Automix.Transition> transitions) {
+    }
+
+    private static Path packPath() {
+        Path pack = CueFiles.pack();
+        return pack == null ? null : pack.resolve("cuemymusic-playlists.json");
+    }
+
+    /**
+     * Takes in the playlists and transitions kept in the Downloads pack, as when it was copied from another game:
+     * the pack's own come first and win, then any only this game has.
+     */
+    private void loadPack() {
+        Path path = packPath();
+        if (path == null || !Files.exists(path)) return;
+        try (Reader r = Files.newBufferedReader(path)) {
+            PackLists in = GSON.fromJson(r, PackLists.class);
+            if (in == null) return;
+            List<Playlist> merged = new ArrayList<>(in.playlists() == null ? List.of() : in.playlists());
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            merged.removeIf(p -> p == null || p.id() == null || !ids.add(p.id()));
+            for (Playlist p : playlists == null ? List.<Playlist>of() : playlists) {
+                if (p != null && ids.add(p.id())) merged.add(p);
+            }
+            playlists = merged;
+            Map<String, Automix.Transition> both = new HashMap<>(transitions == null ? Map.of() : transitions);
+            if (in.transitions() != null) both.putAll(in.transitions());
+            transitions = both;
+        } catch (IOException | JsonParseException e) {
+            LOG.warn("Couldn't read {}", path, e);
+        }
+    }
+
+    private void savePack() {
+        Path path = packPath();
+        if (path == null) return;
+        try {
+            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+            try (Writer w = Files.newBufferedWriter(tmp)) {
+                GSON.toJson(new PackLists(playlists, new java.util.TreeMap<>(transitions)), w);
+            }
+            Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            LOG.warn("Couldn't save {}", path, e);
+        }
+    }
+
     public void load() {
         Path path = path();
         if (Files.exists(path)) {
@@ -351,6 +443,7 @@ public final class CueConfig {
                 LOG.warn("Couldn't read {}, using defaults", path, e);
             }
         }
+        loadPack();
         clamp();
         save();
     }
@@ -366,6 +459,7 @@ public final class CueConfig {
         } catch (IOException e) {
             LOG.warn("Couldn't save {}", path, e);
         }
+        savePack();
     }
 
     private void copyFrom(CueConfig o) {
@@ -378,11 +472,18 @@ public final class CueConfig {
         liked = o.liked;
         pauseOnTravel = o.pauseOnTravel;
         pauseOnLostFocus = o.pauseOnLostFocus;
+        pauseWhenDeviceGoes = o.pauseWhenDeviceGoes;
+        deviceEq = o.deviceEq;
+        musicDevice = o.musicDevice == null ? "" : o.musicDevice;
         skipWithTransition = o.skipWithTransition;
         shuffle = o.shuffle;
         autoplay = o.autoplay;
         automix = o.automix;
         crossfadeSeconds = o.crossfadeSeconds;
+        holdSeekSeconds = o.holdSeekSeconds;
+        tourDone = o.tourDone;
+        checkUpdates = o.checkUpdates;
+        skippedUpdate = o.skippedUpdate == null ? "" : o.skippedUpdate;
         vanilla = o.vanilla;
         keepOutOfRecordings = o.keepOutOfRecordings;
         repeat = o.repeat;
@@ -401,6 +502,13 @@ public final class CueConfig {
         nowPlayingWidth = o.nowPlayingWidth;
         modeKeyCyclesAll = o.modeKeyCyclesAll;
         songGap = o.songGap;
+        lyricsInSubtitles = o.lyricsInSubtitles;
+        censorLyrics = o.censorLyrics;
+        lyricsInEvergreen = o.lyricsInEvergreen;
+        lyricsAnimation = o.lyricsAnimation;
+        packMusicInAddOns = o.packMusicInAddOns;
+        stopSkyBlockMusic = o.stopSkyBlockMusic;
+        playerScale = o.playerScale;
         poolEdits = o.poolEdits;
     }
 }

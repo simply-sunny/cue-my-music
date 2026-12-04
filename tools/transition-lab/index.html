@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transition lab</title>
+<style>
+  body { font: 14px/1.4 -apple-system, system-ui, sans-serif; background: #121212; color: #ddd; margin: 0; padding: 16px 24px 80px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  input, select, button, textarea { font: inherit; background: #242424; color: #eee; border: 1px solid #3a3a3a; border-radius: 6px; padding: 5px 8px; }
+  button { cursor: pointer; }
+  button.on { background: #1ed760; color: #000; border-color: #1ed760; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  #jobs { color: #888; font-size: 12px; white-space: pre-wrap; }
+  .pair { border-top: 1px solid #2a2a2a; padding: 8px 0; }
+  .head { display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+  .head .n { color: #666; width: 28px; text-align: right; }
+  .head .songs { flex: 1; }
+  .head .tag { font-size: 12px; color: #1ed760; }
+  .head .rated { font-size: 12px; color: #aaa; }
+  .dim { color: #888; }
+  .body { margin: 8px 0 4px 38px; display: none; }
+  .open .body { display: block; }
+  .meta { font-size: 12px; color: #aaa; margin-bottom: 6px; }
+  .track { position: relative; height: 8px; background: #2a2a2a; border-radius: 4px; margin: 6px 0; cursor: pointer; }
+  .track .fade { position: absolute; top: 0; bottom: 0; background: #1ed76055; }
+  .track .head2 { position: absolute; top: -3px; width: 2px; height: 14px; background: #fff; }
+  textarea { width: 100%; min-height: 54px; box-sizing: border-box; }
+  .missing { opacity: .45; }
+</style>
+</head>
+<body>
+<h1>Transition lab <span class="dim">· the mod's automix, as the game plays it</span></h1>
+<div class="bar">
+  <select id="list"></select>
+  <select id="preset" title="Auto is the default, with nothing set"></select>
+  <span class="dim">Space plays or pauses · J jumps to 3 s before the transition · N next pair</span>
+</div>
+<div class="bar">
+  <input id="url" size="60" placeholder="YouTube or Spotify playlist link, to download with yt-dlp or spotdl">
+  <button id="get">Download</button>
+  <span id="jobs"></span>
+</div>
+<div id="pairs"></div>
+<audio id="audio" preload="auto"></audio>
+<script>
+const $ = s => document.querySelector(s);
+const audio = $('#audio');
+const PRESETS = ['AUTO', 'FADE', 'RISE', 'BLEND', 'DROP', 'ECHO', 'CUT', 'SCRATCH'];
+let lists = [], notes = {}, current = null, rendered = null;
+PRESETS.forEach(p => $('#preset').add(new Option(p === 'AUTO' ? 'Auto (default)' : p[0] + p.slice(1).toLowerCase(), p)));
+
+async function load() {
+  lists = await (await fetch('/api/playlists')).json();
+  notes = await (await fetch('/api/notes')).json();
+  const keep = $('#list').value;
+  $('#list').innerHTML = '';
+  lists.forEach(l => $('#list').add(new Option(`${l.name} (${l.songs.length})`, l.id)));
+  if (keep) $('#list').value = keep;
+  draw();
+}
+
+const key = (a, b, p) => `${a}>${b}>${p}`;
+const name = s => s.artist ? `${s.artist} – ${s.title}` : s.title;
+
+function draw() {
+  const l = lists.find(l => l.id === $('#list').value) || lists[0];
+  const p = $('#preset').value;
+  $('#pairs').innerHTML = '';
+  if (!l) return;
+  l.songs.slice(0, -1).forEach((a, i) => {
+    const b = l.songs[i + 1], n = notes[key(a.id, b.id, p)];
+    const el = document.createElement('div');
+    el.className = 'pair' + (a.have && b.have ? '' : ' missing');
+    el.innerHTML = `<div class="head"><span class="n">${i + 1}</span><span class="songs">${esc(name(a))} <span class="dim">→</span> ${esc(name(b))}</span>
+      <span class="rated">${n ? (n.rating || '') + (n.text ? ' ✎' : '') : ''}</span><span class="tag"></span></div>
+      <div class="body"><div class="meta">${a.have && b.have ? '' : 'Not downloaded: download the playlist again, or play it in the game first.'}</div>
+      <div class="track"><div class="fade"></div><div class="head2"></div></div>
+      <div class="bar"><button data-r="good">Good</button><button data-r="ok">OK</button><button data-r="bad">Bad</button>
+      <button class="jump">Jump to transition</button></div>
+      <textarea placeholder="What you hear: when it starts, the bass, the beats, the levels…">${esc(n?.text || '')}</textarea></div>`;
+    el.querySelector('.head').onclick = () => open(el, a, b);
+    el.querySelectorAll('[data-r]').forEach(btn => {
+      if (n?.rating === btn.dataset.r) btn.classList.add('on');
+      btn.onclick = () => { el.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === btn)); save(el, a, b, { rating: btn.dataset.r }); };
+    });
+    let t;
+    el.querySelector('textarea').oninput = e => { clearTimeout(t); t = setTimeout(() => save(el, a, b, {}), 600); };
+    el.querySelector('.jump').onclick = jump;
+    el.querySelector('.track').onclick = e => {
+      if (!rendered || current !== el) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      audio.currentTime = (e.clientX - r.left) / r.width * audio.duration;
+    };
+    $('#pairs').append(el);
+  });
+}
+
+async function open(el, a, b) {
+  if (!a.have || !b.have) return;
+  document.querySelectorAll('.pair.open').forEach(x => x !== el && x.classList.remove('open'));
+  el.classList.add('open');
+  current = el;
+  rendered = null;
+  audio.pause();
+  const meta = el.querySelector('.meta');
+  meta.textContent = 'Rendering… (the first time a song is used, it\'s analysed, as the game does)';
+  const r = await (await fetch(`/api/render?a=${encodeURIComponent(a.id)}&b=${encodeURIComponent(b.id)}&preset=${$('#preset').value}`)).json();
+  if (current !== el) return;
+  if (r.error) { meta.textContent = 'Error: ' + r.error; return; }
+  rendered = r;
+  const bpm = v => v > 0 ? v.toFixed(1) + ' bpm' : 'no tempo';
+  meta.textContent = `${title(r.picked)}${r.preset === 'AUTO' ? ' (picked by Auto)' : ''} · ${r.seconds.toFixed(1)} s · `
+    + `${bpm(r.bpmA)} ${r.keyA || ''} → ${bpm(r.bpmB)} ${r.keyB || ''}`
+    + (r.stretch !== 1 ? ` · beatmatched ×${r.stretch.toFixed(3)}` : '')
+    + ` · starts ${clock(r.aAt)} of ${clock(r.aLength)}, enters at ${clock(r.bAt)}` + (r.fallback ? ` · ${r.fallback}` : '');
+  el.querySelector('.tag').textContent = title(r.picked);
+  audio.src = r.url;
+  audio.onloadedmetadata = () => {
+    const f = el.querySelector('.fade');
+    f.style.left = (r.at / audio.duration * 100) + '%';
+    f.style.width = (r.seconds / audio.duration * 100) + '%';
+    audio.currentTime = Math.max(0, r.at - 6);
+    audio.play();
+  };
+}
+
+function save(el, a, b, extra) {
+  const p = $('#preset').value, k = key(a.id, b.id, p);
+  const body = { key: k, a: name(a), b: name(b), preset: p, picked: rendered?.picked, rating: notes[k]?.rating, text: el.querySelector('textarea').value, ...extra };
+  notes[k] = body;
+  el.querySelector('.rated').textContent = (body.rating || '') + (body.text ? ' ✎' : '');
+  fetch('/api/notes', { method: 'POST', body: JSON.stringify(body) });
+}
+
+function jump() { if (rendered) { audio.currentTime = Math.max(0, rendered.at - 3); audio.play(); } }
+function next() {
+  const all = [...document.querySelectorAll('.pair:not(.missing)')], i = all.indexOf(current);
+  const n = all[i + 1]; if (n) { n.querySelector('.head').click(); n.scrollIntoView({ block: 'center' }); }
+}
+
+setInterval(() => {
+  if (!current || !rendered || !audio.duration) return;
+  current.querySelector('.head2').style.left = (audio.currentTime / audio.duration * 100) + '%';
+}, 100);
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea')) return;
+  if (e.code === 'Space') { e.preventDefault(); audio.paused ? audio.play() : audio.pause(); }
+  if (e.key === 'j') jump();
+  if (e.key === 'n') next();
+});
+
+$('#list').onchange = draw;
+$('#preset').onchange = draw;
+$('#get').onclick = async () => {
+  const url = $('#url').value.trim();
+  if (!url) return;
+  await fetch('/api/import', { method: 'POST', body: JSON.stringify({ url }) });
+  $('#url').value = '';
+};
+setInterval(async () => {
+  const jobs = await (await fetch('/api/jobs')).json();
+  $('#jobs').textContent = Object.values(jobs).slice(-3).join('\n');
+  // A download newly finished: its playlist joins the list.
+  const finished = Object.entries(jobs).filter(([, j]) => j.endsWith('done') || j.includes('finished')).map(([id]) => id);
+  if (finished.some(id => !seenDone.has(id))) { finished.forEach(id => seenDone.add(id)); await load(); }
+}, 2000);
+const seenDone = new Set();
+
+const title = p => p ? p[0] + p.slice(1).toLowerCase() : '';
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+load();
+</script>
+</body>
+</html>

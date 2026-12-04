@@ -5,11 +5,16 @@ import java.util.concurrent.CompletableFuture;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.mojang.blaze3d.audio.DeviceTracker;
+import com.mojang.blaze3d.audio.Library;
 
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.AudioStream;
@@ -21,10 +26,27 @@ import net.minecraft.sounds.SoundSource;
 import mix.cuemymusic.CueConfig;
 import mix.cuemymusic.CuePlayer;
 import mix.cuemymusic.CueStream;
+import mix.cuemymusic.Devices;
 import mix.cuemymusic.TrackSoundInstance;
 
 @Mixin(SoundEngine.class)
 abstract class SoundEngineMixin {
+    @Shadow @Final private Library library;
+    @Shadow @Final private DeviceTracker deviceTracker;
+
+    /**
+     * The engine is about to move to another device. When that's because the device playing went
+     * away (headphones off, Bluetooth dropped), the player hears of it first, to pause.
+     */
+    @Inject(method = "shouldChangeDevice", at = @At("RETURN"))
+    private void cuemymusic$deviceLost(CallbackInfoReturnable<Boolean> cir) {
+        if (!cir.getReturnValue() || CueConfig.INSTANCE.vanilla) return;
+        String was = library.currentDeviceName();
+        if (was == null || was.isEmpty()) return;
+        boolean gone = library.isCurrentDeviceDisconnected() || !deviceTracker.currentDevices().allDevices().contains(was);
+        if (gone) Devices.lost(was);
+    }
+
     /** Restarting the engine (a new audio device) keeps the song, at the same place. */
     @Inject(method = "reload", at = @At("HEAD"))
     private void cuemymusic$beforeRestart(CallbackInfo ci) {

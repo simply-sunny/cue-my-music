@@ -1,0 +1,71 @@
+plugins {
+	id 'fabric-loom' version '1.19-SNAPSHOT'
+	id 'ploceus' version '1.19-SNAPSHOT'
+}
+
+// Shares the mod's version, the shared code and the assets with the main build.
+def root = file('../..')
+def rootProps = new Properties()
+new File(root, 'gradle.properties').withInputStream { rootProps.load(it) }
+
+version = rootProps.mod_version
+group = rootProps.maven_group
+
+base {
+	archivesName = "${rootProps.archives_base_name}-1.8.9"
+}
+
+repositories {
+	// OneConfig, to list the mod there with a button that opens the player; only compiled against.
+	maven {
+		name = 'Polyfrost'
+		url = 'https://repo.polyfrost.org/releases'
+	}
+}
+
+dependencies {
+	minecraft 'com.mojang:minecraft:1.8.9'
+	compileOnly('org.polyfrost.oneconfig:config-impl:1.7.0') { transitive = false }
+	compileOnly('org.polyfrost.oneconfig:config:1.7.0') { transitive = false }
+	mappings ploceus.featherMappings('2')
+	modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+	ploceus.dependOsl('0.22.2')
+}
+
+sourceSets {
+	main {
+		java.setSrcDirs([new File(root, 'src/common/java'), file('src/main/java')])
+		resources.setSrcDirs([file('src/main/resources')])
+	}
+}
+
+processResources {
+	// The shared assets; this version has its own fabric.mod.json.
+	from(new File(root, 'src/main/resources')) {
+		exclude 'fabric.mod.json'
+	}
+	inputs.property 'version', project.version
+	filesMatching('fabric.mod.json') {
+		expand version: project.version
+	}
+}
+
+// Ornithe's libraries for 1.8.9 bring the newer Gson, fastutil and slf4j the shared code needs; the
+// instance runs on Java 25.
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = 25
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	inputs.property 'archivesName', project.base.archivesName
+	from(new File(root, 'LICENSE')) {
+		rename { "${it}_${inputs.properties.archivesName}" }
+	}
+}
