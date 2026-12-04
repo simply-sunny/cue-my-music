@@ -577,6 +577,7 @@ object CuePlayer {
 
     private fun tick() {
         trackHistory()
+        Devices.tick()
         Integrations.tick()
         if (Integrations.ambiencePlaying()) hold(Hold.AMBIENCE) else release(Hold.AMBIENCE)
         rememberPools()

@@ -27,12 +27,14 @@ abstract class Mixin_SoundEngine_FocusGain {
     private void cuemymusic$updateFocusGain(boolean paused, CallbackInfo ci) {
         Focus.INSTANCE.tick();
         float highGain = Focus.INSTANCE.getHighGain();
+        float pitch = Focus.INSTANCE.getPitch();
         // Music keeps streaming while paused, but vanilla only cleans up stopped channels.
         instanceToChannel.forEach((sound, handle) -> {
             if (sound instanceof TrackSound) {
                 float volume = cuemymusic$volume(sound);
                 handle.execute(channel -> {
                     channel.setVolume(volume);
+                    channel.setPitch(pitch);
                     Efx.apply(((Accessor_Channel) channel).cuemymusic$source(), highGain);
                 });
             }

@@ -6,12 +6,17 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Added
 
+- **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
+- **Extras** in Settings, with **Muffle When Submerged**: muffles the music in water, lava, powder snow and when buried in a block, each with its own sound that deepens with how far in you are, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you. **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
+- **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
+- `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm settings pause-on-disconnect` sets whether it pauses when the device disconnects.
+- **Muffle** in When Unfocused now sounds like a pillow over the speakers: the highs stop near 380 Hz and the bass stays. Muffle Amount defaults to 100%.
 - **Pause** in When Unfocused: the music fades out, pauses, and picks up when you come back.
 - **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm settings frequency fixed <seconds>` and `random <min> <max>` set it.
 - `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
 - **Disliked Songs** in Playlists.
 - Previous steps back through the songs that played, game songs included.
-- **Muffle Amount** in Settings, and a faster, smoother fade when you switch windows. Muffle now works with Pause on lost focus.
+- **Muffle Amount** in Settings, and a faster fade when you switch windows, with the muffle and the volume changing together. Muffle now works with Pause on lost focus.
 - **Normalize Loudness** in Settings: songs play at one level.
 - **Resume Music** (on) and **Set Resume per Track Pool** in Settings.
 - `/cmm` opens Music in OneConfig. Use its playback commands to play, queue, pause, seek, or skip songs, and `/cmm settings` to open or edit playback settings.
@@ -45,6 +50,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Fixed
 
+- Stereo songs sounded hollow with spatial audio on (Directional Audio on AirPods). Music now plays straight to the left and right speakers.
 - A song no longer jumps back to where it was when you cross biomes. Resume only restores a song the game actually stopped, such as on a dimension change, and leaves a song that is still playing alone, as the game does.
 - OneConfig's menu music restarted on the title or pause menu after a song stopped, and held the game's music there. It now only returns with a OneConfig screen open.
 - Scrolling the queue could close and reopen the OneConfig menu.

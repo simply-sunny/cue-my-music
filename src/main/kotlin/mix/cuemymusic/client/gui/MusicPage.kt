@@ -205,6 +205,7 @@ object MusicPage : OneConfigPage(
     private var narrow = false
     internal var dialog: Dialog? by mutableStateOf(null)
     internal var queueOpen by mutableStateOf(false)
+    internal var devicesOpen by mutableStateOf(false)
     internal val clock = mutableIntStateOf(0)
     internal var compact by mutableStateOf(false)
     private var libraryWidth by mutableFloatStateOf(LIBRARY_DEFAULT)
@@ -221,6 +222,12 @@ object MusicPage : OneConfigPage(
 
     fun openSettings() {
         if (detail != Detail.Settings) go(Detail.Settings)
+        open()
+    }
+
+    fun openDevices() {
+        queueOpen = false
+        devicesOpen = true
         open()
     }
 
@@ -287,9 +294,10 @@ object MusicPage : OneConfigPage(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
-            var queue = if (queueOpen) queueWidth else 0f
+            val side = queueOpen || devicesOpen
+            var queue = if (side) queueWidth else 0f
             var over = lib + queue + DETAIL_MIN - available
-            if (over > 0 && queueOpen) {
+            if (over > 0 && side) {
                 val cut = minOf(over, queue - QUEUE_MIN)
                 queue -= cut
                 over -= cut
@@ -314,9 +322,9 @@ object MusicPage : OneConfigPage(
                         Detail.EditedSongs -> EditedSongsView()
                     }
                 }
-                if (queueOpen) {
+                if (side) {
                     QueueHandle()
-                    Box(Modifier.width(queue.dp).fillMaxHeight()) { QueuePanel() }
+                    Box(Modifier.width(queue.dp).fillMaxHeight()) { if (devicesOpen) DevicesPanel() else QueuePanel() }
                 }
             }
             }

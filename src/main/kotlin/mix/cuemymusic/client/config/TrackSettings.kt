@@ -37,6 +37,7 @@ object TrackSettings {
 
     fun setEq(track: Track, value: FloatArray?) = edit(track, Effect.EQ) { it.eq = value?.copyOf() }
 
+
     fun summary(track: Track): String {
         val o = of(track) ?: return ""
         return listOfNotNull(

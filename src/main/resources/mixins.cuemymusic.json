@@ -15,10 +15,16 @@
     "client.Mixin_MusicFrequency_Custom",
     "client.Mixin_SoundEngine_Reload",
     "client.Mixin_SoundOptionsScreen_Frequency",
+    "client.Mixin_SoundOptionsScreen_Device",
     "client.Mixin_PolyPlusGeneralOptions",
     "client.Accessor_Channel",
     "client.Accessor_WeighedSoundEvents",
-    "client.Accessor_MusicManager"
+    "client.Accessor_MusicManager",
+    "client.Accessor_SoundManager",
+    "client.Mixin_Channel_DirectChannels",
+    "client.Mixin_SoundEngine_Explosion",
+    "client.Accessor_SoundEngine",
+    "client.Mixin_SoundEngine_DeviceLost"
   ],
   "mixins": []
 }

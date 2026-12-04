@@ -20,9 +20,9 @@ object Efx {
     fun apply(source: Int, highGain: Float) {
         if (failed) return
         val on = highGain < OFF_ABOVE
-        if (!on && source !in attached) return
         try {
             if (filter == 0 && !create()) return
+            if (!on && source !in attached) return
             if (on) {
                 EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAIN, 1f)
                 EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAINHF, highGain.coerceIn(0f, 1f))

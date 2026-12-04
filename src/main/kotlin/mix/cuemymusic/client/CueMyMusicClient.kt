@@ -3,6 +3,7 @@
 package mix.cuemymusic.client
 
 import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.config.Dislikes
 import mix.cuemymusic.client.config.Likes
 import mix.cuemymusic.client.config.Playlists
@@ -22,6 +23,7 @@ object CueMyMusicClient : ClientModInitializer {
         Dislikes.load()
         Playlists.load()
         Pools.load()
+        DeviceProfiles.load()
         TrackSettings.load()
         MusicLibrary.initialize()
         CuePlayer.initialize()

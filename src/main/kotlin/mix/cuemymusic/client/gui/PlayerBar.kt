@@ -134,6 +134,12 @@ internal fun NowPlaying() {
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
+                if (MusicPage.queueOpen) MusicPage.devicesOpen = false
+                MusicPage.savePrefs()
+            }
+            GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Connect to a device", MusicPage.devicesOpen) {
+                MusicPage.devicesOpen = !MusicPage.devicesOpen
+                if (MusicPage.devicesOpen) MusicPage.queueOpen = false
                 MusicPage.savePrefs()
             }
             Volume()

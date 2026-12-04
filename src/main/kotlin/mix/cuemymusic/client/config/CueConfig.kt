@@ -20,7 +20,7 @@ const val UNFOCUSED_PLAY = 0
 const val UNFOCUSED_MUFFLE = 1
 const val UNFOCUSED_MUTE = 2
 const val UNFOCUSED_PAUSE = 3
-const val MUFFLE_DEFAULT = 55
+const val MUFFLE_DEFAULT = 100
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
     const val PITCH_MIN = -12f
@@ -90,6 +90,24 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var muffleAmount = MUFFLE_DEFAULT
 
     @Include
+    var extrasSurvivalOnly = true
+
+    @Include
+    var muffleSubmerged = false
+
+    @Include
+    var submergedAmount = 100
+
+    @Include
+    var warpInPortals = false
+
+    @Include
+    var muffleHit = false
+
+    @Include
+    var ringOnExplosion = false
+
+    @Include
     var normalize = false
 
     @Include
@@ -97,6 +115,10 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var dislikeExplained = false
+
+    @Include
+    var pauseOnDeviceLoss = true
+
 
     @Keybind(title = "Open Player", category = "Keybinds", subcategory = "Player")
     var openKey: OneConfigKeybind = bind { MusicPage.toggle() }

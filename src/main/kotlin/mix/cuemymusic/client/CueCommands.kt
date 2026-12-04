@@ -10,6 +10,9 @@ import kotlin.math.roundToInt
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.DeviceProfile
+import mix.cuemymusic.client.config.DeviceProfiles
+import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
@@ -35,6 +38,7 @@ internal object CueCommands {
     private const val COMMAND_LIST = "command"
     private const val SONG = "song"
     private const val VALUE = "value"
+    private const val NAME = "name"
     private const val SECONDS = "seconds"
     private const val MINIMUM = "minimum"
     private const val MAXIMUM = "maximum"
@@ -82,6 +86,7 @@ internal object CueCommands {
                     })
                     .then(repeat())
                     .then(volume())
+                    .then(device())
                     .then(settings()),
             )
         }
@@ -107,6 +112,54 @@ internal object CueCommands {
             .then(repeat())
             .then(frequency())
             .then(volume())
+            .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
+            .then(booleanSetting("muffle-submerged") { CueConfig.muffleSubmerged = it })
+            .then(booleanSetting("muffle-on-hit") { CueConfig.muffleHit = it })
+            .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
+            .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
+            .then(literal("submerged-amount").then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->
+                val percent = IntegerArgumentType.getInteger(ctx, VALUE)
+                CueConfig.submergedAmount = percent
+                saved(ctx, "submerged-amount", "$percent%")
+            }))
+            .then(booleanSetting("pause-on-disconnect") { CueConfig.pauseOnDeviceLoss = it })
+
+    // /cmm device: where the music plays, and what the current device does when it comes and goes.
+    private fun device(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("device")
+            .executes { ctx ->
+                val now = Devices.selected() ?: return@executes error(ctx.source, "device.none")
+                feedback(ctx.source, "device.current", now)
+            }
+            .then(literal("list").executes { ctx ->
+                val now = Devices.selected()
+                val names = Devices.all().map { Devices.display(it) }.distinct().filter { it != "(None)" }
+                if (names.isEmpty()) return@executes error(ctx.source, "device.none")
+                names.forEach { ctx.source.sendFeedback(Component.literal((if (it == now) "> " else "  ") + it + (Devices.batteries[it]?.let { b -> " ($b%)" } ?: ""))) }
+                1
+            })
+            .then(literal("system").executes { ctx ->
+                Devices.followSystem()
+                feedback(ctx.source, "device.system")
+            })
+            .then(literal("panel").executes { open { MusicPage.openDevices() } })
+            .then(literal("forget").executes { ctx ->
+                val name = Devices.selected() ?: return@executes error(ctx.source, "device.none")
+                DeviceProfiles.forget(name)
+                feedback(ctx.source, "device.forgot", name)
+            })
+            .then(literal("use").then(argument(NAME, StringArgumentType.greedyString()).suggests { _, b ->
+                Devices.all().map { Devices.display(it) }.distinct().filter { it != "(None)" }.forEach { b.suggest(StringArgumentType.escapeIfRequired(it)) }
+                b.buildFuture()
+            }.executes { ctx ->
+                val query = StringArgumentType.getString(ctx, NAME).trim().trim('"')
+                val devices = Devices.all()
+                val match = devices.firstOrNull { Devices.display(it).equals(query, ignoreCase = true) }
+                    ?: devices.filter { Devices.display(it).contains(query, ignoreCase = true) }.singleOrNull()
+                    ?: return@executes error(ctx.source, "device.no-match", query)
+                Devices.use(match)
+                feedback(ctx.source, "device.switched", Devices.display(match))
+            }))
 
     // A number sets the music volume, +10 or -10 changes it.
     private fun volume(): LiteralArgumentBuilder<FabricClientCommandSource> =

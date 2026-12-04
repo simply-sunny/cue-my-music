@@ -127,6 +127,29 @@ object Glyphs {
             GlyphShape(ring(12f, 17f, 1f, 1f, 8), true, true),
         ),
     )
+    val HEADPHONES = Glyph(
+        listOf(
+            line(4.5f, 15f, 4.5f, 12f, 6f, 8f, 9f, 5.5f, 12f, 5f, 15f, 5.5f, 18f, 8f, 19.5f, 12f, 19.5f, 15f),
+            fill(3.5f, 14f, 7.5f, 14f, 7.5f, 20f, 3.5f, 20f),
+            fill(16.5f, 14f, 20.5f, 14f, 20.5f, 20f, 16.5f, 20f),
+        ),
+    )
+    val LAPTOP = Glyph(
+        listOf(
+            GlyphShape(floatArrayOf(6f, 6f, 18f, 6f, 18f, 15f, 6f, 15f), true, false),
+            line(3f, 18.5f, 21f, 18.5f),
+        ),
+    )
+    val CHECK = Glyph(listOf(line(5f, 12.5f, 10f, 17.5f, 19f, 7f)))
+    val CONNECT = Glyph(
+        listOf(
+            line(9f, 6f, 4f, 6f, 4f, 15f, 9f, 15f),
+            line(2.5f, 18.5f, 9f, 18.5f),
+            GlyphShape(floatArrayOf(11f, 5f, 20f, 5f, 20f, 19f, 11f, 19f), true, false),
+            GlyphShape(ring(15.5f, 14.5f, 2.4f, 2.4f, 12), true, false),
+            GlyphShape(ring(15.5f, 8.5f, 0.9f, 0.9f, 8), true, true),
+        ),
+    )
     val CHEVRON_RIGHT = Glyph(listOf(line(9.5f, 6f, 15.5f, 12f, 9.5f, 18f)))
     val CHEVRON_DOWN = Glyph(listOf(line(6f, 9.5f, 12f, 15.5f, 18f, 9.5f)))
     val LIST = Glyph(listOf(line(9f, 7f, 19f, 7f), line(9f, 12f, 19f, 12f), line(9f, 17f, 19f, 17f), line(5f, 7f, 6f, 7f), line(5f, 12f, 6f, 12f), line(5f, 17f, 6f, 17f)))

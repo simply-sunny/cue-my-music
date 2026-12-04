@@ -69,7 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.EqPresets
+import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.config.FILE
+import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.Scheduling
@@ -101,6 +103,8 @@ internal const val SECTION_GAP = 14
 internal const val CONTROL_WIDTH = 220
 private const val TAB_PLAYBACK = "playback"
 private const val TAB_KEYBINDS = "keybinds"
+private const val TAB_DEVICES = "devices"
+private const val TAB_EXTRAS = "extras"
 private const val FREQ_CUSTOM = "custom"
 private const val EQ_HEIGHT = 170
 private const val EQ_SNAP = 0.5f
@@ -112,14 +116,19 @@ private var settingsTab by mutableStateOf(TAB_PLAYBACK)
 internal fun SettingsView() {
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         TabRow(
-            listOf(TabItem(TAB_PLAYBACK, PageText.literal("Playback")), TabItem(TAB_KEYBINDS, PageText.literal("Keybinds"))),
+            listOf(TabItem(TAB_PLAYBACK, PageText.literal("Playback")), TabItem(TAB_DEVICES, PageText.literal("Devices")), TabItem(TAB_EXTRAS, PageText.literal("Extras")), TabItem(TAB_KEYBINDS, PageText.literal("Keybinds"))),
             settingsTab,
             { settingsTab = it },
             Modifier.padding(horizontal = GUTTER.dp),
             fill = false,
         )
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = SECTION_GAP.dp)) {
-            if (settingsTab == TAB_KEYBINDS) ModConfig(FILE) else PlaybackSettings()
+            when (settingsTab) {
+                TAB_KEYBINDS -> ModConfig(FILE)
+                TAB_DEVICES -> DeviceSettings()
+                TAB_EXTRAS -> ExtraSettings()
+                else -> PlaybackSettings()
+            }
         }
     }
 }
@@ -312,7 +321,139 @@ private fun PlaybackSettings() {
 }
 
 @Composable
-private fun SettlingBar(effect: Effect, track: Track? = null) {
+private fun ExtraSettings() {
+    val list = rememberLazyListState()
+    var revision by remember { mutableIntStateOf(0) }
+    revision
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
+            item { revision; Heading("Muffle", first = true) }
+            item {
+                revision
+                Card {
+                    OptionRow("Only in Survival", "Skips Creative and Spectator modes.") {
+                        Switch(CueConfig.extrasSurvivalOnly, {
+                            CueConfig.extrasSurvivalOnly = it
+                            CueConfig.save()
+                            revision++
+                        }, label = "Only in Survival")
+                    }
+                    OptionRow("Muffle When Submerged", "Muffles the music in water, lava, powder snow and blocks.", divider = true) {
+                        Switch(CueConfig.muffleSubmerged, {
+                            CueConfig.muffleSubmerged = it
+                            CueConfig.save()
+                            revision++
+                        }, label = "Muffle When Submerged")
+                    }
+                    if (CueConfig.muffleSubmerged) {
+                        OptionRow("Submerged Muffle Amount", "How strongly each medium muffles the music.", divider = true) {
+                            SliderField(CueConfig.submergedAmount.toFloat(), {
+                                CueConfig.submergedAmount = it.roundToInt()
+                                revision++
+                            }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                        }
+                    }
+                    OptionRow("Ears Ringing", "Rings and muffles the music after a nearby explosion.", divider = true) {
+                        Switch(CueConfig.ringOnExplosion, {
+                            CueConfig.ringOnExplosion = it
+                            CueConfig.save()
+                            revision++
+                        }, label = "Ears Ringing")
+                    }
+                    OptionRow("Muffle on Heavy Hit", "Muffles the music briefly when a falling anvil or block hits you.", divider = true) {
+                        Switch(CueConfig.muffleHit, {
+                            CueConfig.muffleHit = it
+                            CueConfig.save()
+                            revision++
+                        }, label = "Muffle on Heavy Hit")
+                    }
+                }
+            }
+            item { revision; Heading("Portals") }
+            item {
+                revision
+                Card {
+                    OptionRow("Warp in Portals", "Warps the music with static and fades it out while a Nether portal swirls, then brings it back.") {
+                        Switch(CueConfig.warpInPortals, {
+                            CueConfig.warpInPortals = it
+                            CueConfig.save()
+                            revision++
+                        }, label = "Warp in Portals")
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
+        }
+    }
+}
+
+internal fun openDeviceSettings() {
+    settingsTab = TAB_DEVICES
+    MusicPage.openSettings()
+}
+
+@Composable
+private fun DeviceSettings() {
+    val list = rememberLazyListState()
+    val mac = System.getProperty("os.name").lowercase().contains("mac")
+    var revision by remember { mutableIntStateOf(0) }
+    revision
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
+            item { revision; Heading("Output", first = true) }
+            item {
+                revision
+                Card {
+                    OptionRow("Follow System Default", "Plays on the output the system uses.") {
+                        Switch(Devices.followsSystem(), {
+                            if (it) Devices.followSystem() else Devices.selected()?.let { name -> Devices.all().firstOrNull { d -> Devices.display(d) == name }?.let { d -> Devices.use(d) } }
+                            revision++
+                        })
+                    }
+                    OptionRow("Pause on Disconnect", "Pauses when the device disconnects and resumes when it is back.", divider = true) {
+                        Switch(CueConfig.pauseOnDeviceLoss, {
+                            CueConfig.pauseOnDeviceLoss = it
+                            CueConfig.save()
+                            revision++
+                        })
+                    }
+                }
+            }
+            item { revision; Heading("Device Profiles") }
+            val profiles = DeviceProfiles.profiles.toSortedMap()
+            if (profiles.isEmpty()) item { Text("No device profiles", color = OneConfigTheme.current.textColorSecondary) }
+            profiles.forEach { (name, profile) ->
+                item(key = name) {
+                    revision
+                    Card {
+                        OptionRow(name, "Remembers its equalizer and volume.") {
+                            TextButton("Forget", { DeviceProfiles.forget(name) })
+                        }
+                    }
+                    Spacer(Modifier.height(SECTION_GAP.dp))
+                }
+            }
+            if (mac) {
+                item { revision; Heading("System") }
+                item {
+                revision
+                    Card {
+                        OptionRow("Bluetooth", "Opens the system's Bluetooth settings.") {
+                            TextButton("Open", { Devices.openSystemSettings("com.apple.Bluetooth-Settings.extension") })
+                        }
+                        OptionRow("Sound", "Opens the system's sound settings.", divider = true) {
+                            TextButton("Open", { Devices.openSystemSettings("com.apple.Sound-Settings.extension") })
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
+        }
+    }
+}
+
+@Composable
+internal fun SettlingBar(effect: Effect, track: Track? = null) {
     var frame by remember { mutableLongStateOf(0L) }
     frame
     val fraction = Settling.progress(effect, track) ?: return
