@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if >= 1.21.8 {
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import mix.cuemymusic.client.player.Scheduling;
 import net.minecraft.client.sounds.MusicManager;
@@ -13,3 +14,10 @@ abstract class Mixin_MusicFrequency_Custom {
         return Scheduling.INSTANCE.delay(ticks);
     }
 }
+//?} else {
+/*import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(Minecraft.class)
+abstract class Mixin_MusicFrequency_Custom {}*/
+//?}

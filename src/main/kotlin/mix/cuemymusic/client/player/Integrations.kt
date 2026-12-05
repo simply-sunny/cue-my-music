@@ -4,6 +4,7 @@ package mix.cuemymusic.client.player
 
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.gui.MusicPage
+import mix.cuemymusic.client.library.isSoundActive
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.resources.sounds.SoundInstance
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
@@ -74,7 +75,11 @@ object Integrations {
 
     fun inLobby(): Boolean {
         if (!polyPlusLoaded || mc.level != null) return false
+        //? if >= 26.2 {
         val screen = mc.gui.screen()
+        //?} else {
+        /*val screen = mc.screen*/
+        //?}
         if (screen != null) {
             val name = screen.javaClass.name
             if (lobbyScreen?.isInstance(screen) == true || name.startsWith("org.polyfrost.polyplus.")) return true
@@ -112,7 +117,7 @@ object Integrations {
             val lazy = handle.target.javaClass.getDeclaredField("service\$delegate").apply { isAccessible = true }.get(handle.target) as Lazy<*>
             val service = lazy.value ?: return null
             val sound = service.javaClass.getDeclaredField("ambience").apply { isAccessible = true }.get(service) as? SoundInstance
-            sound?.takeIf { mc.soundManager.isActive(it) }
+            sound?.takeIf(::isSoundActive)
         }.getOrNull()
     }
 

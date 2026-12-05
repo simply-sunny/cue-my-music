@@ -7,7 +7,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 ### Added
 
 - **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
-- **Extras** in Settings, with **Muffle When Submerged**: muffles the music in water, lava, powder snow and when buried in a block, each with its own sound that deepens with how far in you are, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you. **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
+- **Extras** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you. **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
 - **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
 - `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm settings pause-on-disconnect` sets whether it pauses when the device disconnects.
 - **Muffle** in When Unfocused now sounds like a pillow over the speakers: the highs stop near 380 Hz and the bass stays. Muffle Amount defaults to 100%.
@@ -49,6 +49,11 @@ All notable changes to Cue My Music are documented here. This project follows [S
 - Low Volume Alert and Shuffle (Repeat stays).
 
 ### Fixed
+
+- SkyBlock resource-pack songs yield to Cue My Music even when the server plays them outside the Music category.
+
+- Open searches update when a server resource pack loads or unloads.
+- On 1.8.9, server-pack tracks appear under their pack name, and the library closes sound resources after scanning them.
 
 - Stereo songs sounded hollow with spatial audio on (Directional Audio on AirPods). Music now plays straight to the left and right speakers.
 - A song no longer jumps back to where it was when you cross biomes. Resume only restores a song the game actually stopped, such as on a dimension change, and leaves a song that is still playing alone, as the game does.

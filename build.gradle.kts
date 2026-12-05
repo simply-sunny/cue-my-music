@@ -98,7 +98,7 @@ dependencies {
     val loader = if (isOrnithe) "ornithe" else "fabric"
     modImplementation("org.polyfrost.oneconfig:$mcversion-$loader:$oneconfigversion")
     modImplementation("org.polyfrost:polycompose-$mcversion-$loader:$polycomposeversion")
-    if (mcversion == "26.3") modCompileOnly("maven.modrinth:evergreenhud:GCzZq5ZN")
+    modCompileOnly("maven.modrinth:evergreenhud:${sc.properties.get<String>("deps.evergreenhud")}")
 
     testImplementation("org.junit.jupiter:junit-jupiter:${sc.properties.get<String>("deps.junit")}")
     testImplementation("net.fabricmc:fabric-loader-junit:$loaderversion")
@@ -191,7 +191,13 @@ tasks {
 
         filesMatching("fabric.mod.json") {
             expand(props)
-            if (!isOrnithe) filter { line -> if ("\"accessWidener\"" in line) "" else line }
+            filter { line ->
+                when {
+                    !isOrnithe && "\"accessWidener\"" in line -> ""
+                    isOrnithe && "\"fabric-command-api-v2\"" in line -> ""
+                    else -> line
+                }
+            }
         }
         if (!isOrnithe) exclude("cuemymusic.classtweaker")
         filesMatching(listOf("mixins.$modid.json", "mixins.$modid.compat.json")) { expand("java" to "JAVA_${requiredJava.majorVersion}") }

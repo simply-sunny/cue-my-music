@@ -1,8 +1,7 @@
 package mix.cuemymusic.client.player
 
-import mix.cuemymusic.mixins.client.Accessor_SoundEngine
-import mix.cuemymusic.mixins.client.Accessor_SoundManager
-import net.minecraft.sounds.SoundSource
+import mix.cuemymusic.client.library.masterVolume
+import mix.cuemymusic.client.library.onSoundThread
 import org.lwjgl.BufferUtils
 import org.lwjgl.openal.AL10
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
@@ -23,10 +22,9 @@ object Static {
         if (failed) return
         val want = level > SILENT
         if (!want && !playing && !pending) return
-        val gain = level * level * MAX_GAIN * mc.options.getSoundSourceVolume(SoundSource.MASTER)
-        val engine = runCatching { (mc.soundManager as Accessor_SoundManager).soundEngine as Accessor_SoundEngine }.getOrNull() ?: return
+        val gain = level * level * MAX_GAIN * masterVolume()
         pending = want
-        engine.executor.execute { apply(want, gain) }
+        onSoundThread { apply(want, gain) }
     }
 
     /** The sound engine restarted, so the old source is gone with its context. */

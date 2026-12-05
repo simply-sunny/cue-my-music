@@ -9,7 +9,12 @@ import com.google.gson.JsonObject
 import mix.cuemymusic.client.library.Art
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.parseId
+//? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
+//?} else if > 1.8.9 {
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
+//?}
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.util.UUID
@@ -36,7 +41,7 @@ object Playlists {
 
     fun tracks(playlist: Playlist?): List<Track> = playlist?.let { MusicLibrary.tracks(it.tracks) }.orEmpty()
 
-    fun missing(playlist: Playlist): Int = playlist.tracks.count { id -> Identifier.tryParse(id)?.let(MusicLibrary::get) == null }
+    fun missing(playlist: Playlist): Int = playlist.tracks.count { id -> parseId(id)?.let(MusicLibrary::get) == null }
 
     fun create(name: String): Playlist = Playlist(UUID.randomUUID().toString(), name, "", emptyList()).also {
         all.add(it)

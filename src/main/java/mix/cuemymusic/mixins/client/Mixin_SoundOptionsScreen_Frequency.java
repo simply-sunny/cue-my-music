@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if >= 1.21.8 {
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import mix.cuemymusic.client.gui.MusicPage;
@@ -31,3 +32,10 @@ abstract class Mixin_SoundOptionsScreen_Frequency {
         original.call(list, choices);
     }
 }
+//?} else {
+/*import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+
+@Mixin(Minecraft.class)
+abstract class Mixin_SoundOptionsScreen_Frequency {}*/
+//?}

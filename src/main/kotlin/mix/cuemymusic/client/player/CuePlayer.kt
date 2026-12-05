@@ -15,14 +15,33 @@ import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.isSoundActive
+import mix.cuemymusic.client.library.mcId
+import mix.cuemymusic.client.library.musicVolume
+import mix.cuemymusic.client.library.parseId
+import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.mixins.client.Accessor_MusicManager
+//? if = 1.8.9 {
+/*import mix.cuemymusic.mixins.client.Accessor_SoundManager
+import net.minecraft.client.sound.SoundCategory as SoundSource
+import net.minecraft.client.sound.instance.SoundInstance
+import net.minecraft.resource.Identifier*/
+//?} else {
 import net.minecraft.client.resources.sounds.SoundInstance
-import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundSource
+//?}
+//? if >= 1.21.11 {
+import net.minecraft.resources.Identifier
+//?} else if > 1.8.9 {
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
+//?}
+//? if > 1.8.9 {
 import net.minecraft.util.RandomSource
+//?}
 import org.polyfrost.oneconfig.api.event.v1.eventHandler
 import org.polyfrost.oneconfig.api.event.v1.events.TickEvent
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import java.nio.file.Files
 
 object CuePlayer {
     const val ALL = "all"
@@ -34,8 +53,10 @@ object CuePlayer {
 
     enum class Hold { RELOAD, AMBIENCE }
 
-    class QueueItem(val track: Track, val source: String?) {
+    class QueueItem(track: Track, val source: String?) {
         val key: Long = nextKey++
+        var track: Track = track
+            internal set
     }
 
     class Upcoming(val track: Track, val queued: QueueItem?, val listIndex: Int)
@@ -48,9 +69,11 @@ object CuePlayer {
     private const val END_MARGIN = 1.0
     private const val START_TIMEOUT_NS = 3_000_000_000L
     private const val SAVE_EVERY_TICKS = 100
-    private val MENU_EVENT = Identifier.withDefaultNamespace("music.menu")
+    private val MENU_EVENT = mcId("music.menu")
     private val SESSION = Store.file("session.json")
+    //? if > 1.8.9 {
     private val random = RandomSource.create()
+    //?}
     private var nextKey = 0L
 
     var current by mutableStateOf<Track?>(null)
@@ -82,6 +105,14 @@ object CuePlayer {
     private var offset = 0.0
     private var pausedAt = 0.0
     private var gameHeld: Remembered? = null
+    private var heldWasExternal = false
+    private var heldExternalSource: SoundSource? = null
+    private var externalSound: TrackSound? = null
+    private var externalSource: SoundSource? = null
+    private var externalSince = 0L
+    private var externalHeard = false
+    private var externalPending: Remembered? = null
+    private var externalPendingSource: SoundSource? = null
     private var planEvent: Identifier? = null
     private val plan = ArrayList<Track>()
     private var bound: Identifier? = null
@@ -92,6 +123,7 @@ object CuePlayer {
     private val plans = HashMap<Identifier, List<Track>>()
     private var ticks = 0
     private var restored = false
+    private var reloadingEngine = false
     private var savedMuteVolume = 1.0
     private var idle by mutableStateOf(false)
 
@@ -109,7 +141,8 @@ object CuePlayer {
         get() = when {
             !isPlaying -> null
             current != null && !(idle && gameSong != null) -> sound
-            else -> (mc.musicManager as Accessor_MusicManager).currentMusic as? TrackSound
+            externalSound != null -> externalSound
+            else -> (mc.musicManager as? Accessor_MusicManager)?.currentMusic as? TrackSound
         }
 
     val manual: Boolean get() = current != null && playing
@@ -130,7 +163,7 @@ object CuePlayer {
             return if (track.seconds.isNaN()) raw else raw.coerceIn(0.0, track.seconds)
         }
 
-    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null
+    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held
 
     fun initialize() {
         eventHandler { _: TickEvent.End -> tick() }
@@ -143,7 +176,7 @@ object CuePlayer {
         index = at
         bound = when {
             key == GAME -> planEvent
-            key.startsWith(POOL_PREFIX) -> Identifier.tryParse(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
+            key.startsWith(POOL_PREFIX) -> parseId(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
             else -> null
         }
         explicit()
@@ -325,6 +358,7 @@ object CuePlayer {
         stopSound()
         current = null
         playing = false
+        idle = false
         listKey = null
         list = emptyList()
         index = -1
@@ -332,23 +366,34 @@ object CuePlayer {
     }
 
     fun nudgeVolume(by: Float) {
-        val option = mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC)
-        option.set((option.get() + by).coerceIn(0.0, 1.0))
+        setMusicVolume(musicVolume() + by.toDouble())
         mc.options.save()
     }
 
     fun toggleMute() {
-        val option = mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC)
-        if (option.get() > 0.0) {
-            savedMuteVolume = option.get()
-            option.set(0.0)
+        val current = musicVolume().toDouble()
+        if (current > 0.0) {
+            savedMuteVolume = current
+            setMusicVolume(0.0)
         } else {
-            option.set(savedMuteVolume.takeIf { it > 0.0 } ?: 1.0)
+            setMusicVolume(savedMuteVolume.takeIf { it > 0.0 } ?: 1.0)
         }
         mc.options.save()
     }
 
-    val muted: Boolean get() = mc.options.getSoundSourceVolume(SoundSource.MUSIC) <= 0f
+    val muted: Boolean get() = musicVolume() <= 0f
+
+    fun beginEngineReload() {
+        reloadingEngine = true
+        hold(Hold.RELOAD)
+        Ringing.reset()
+        Static.reset()
+    }
+
+    fun endEngineReload() {
+        reloadingEngine = false
+        if (!MusicLibrary.reloadingResources) release(Hold.RELOAD)
+    }
 
     fun hold(reason: Hold) {
         if (reason in held) return
@@ -366,32 +411,148 @@ object CuePlayer {
         if (held.isNotEmpty()) return
         val track = current
         if (track != null) {
-            if (MusicLibrary.get(track.location) == null) advance(true)
-            else if (playing && sound == null) start(track, pausedAt)
+            if (MusicLibrary.get(track.location) == null) {
+                if (playing) advance(true) else stop()
+            } else if (playing && sound == null) {
+                start(track, pausedAt)
+            }
         }
         releaseGame()
     }
 
+    fun onLibraryRefreshed() {
+        val freshCurrent = current?.let { MusicLibrary.get(it.location) }
+        if (current != null && freshCurrent != null) {
+            current = freshCurrent
+            if (!freshCurrent.seconds.isNaN()) {
+                val end = (freshCurrent.seconds - END_MARGIN).coerceAtLeast(0.0)
+                if (pausedAt > end) pausedAt = end
+                if (offset > end) offset = end
+            }
+        }
+        if (list.isNotEmpty()) {
+            val currentLoc = current?.location
+            val nextList = ArrayList<Track>(list.size)
+            var newIndex = -1
+            var keptBefore = 0
+            for ((i, item) in list.withIndex()) {
+                val fresh = MusicLibrary.get(item.location) ?: continue
+                if (item.location == currentLoc && newIndex < 0 && i == index) newIndex = nextList.size
+                if (i < index) keptBefore++
+                nextList.add(fresh)
+            }
+            if (newIndex < 0 && currentLoc != null) newIndex = nextList.indexOfFirst { it.location == currentLoc }
+            list = nextList
+            index = when {
+                nextList.isEmpty() || index < 0 -> -1
+                newIndex >= 0 -> newIndex
+                else -> (keptBefore - 1).coerceIn(-1, nextList.lastIndex)
+            }
+        }
+        for (i in queue.indices.reversed()) {
+            val item = queue[i]
+            val fresh = MusicLibrary.get(item.track.location)
+            if (fresh == null) queue.removeAt(i) else item.track = fresh
+        }
+        if (history.isNotEmpty()) {
+            val kept = history.mapNotNull { MusicLibrary.get(it.location) }
+            history.clear()
+            history.addAll(kept)
+        }
+        lastHeard = lastHeard?.let { MusicLibrary.get(it.location) }
+        val keptPlan = plan.mapNotNull { track -> MusicLibrary.get(track.location)?.takeIf { planEvent?.let { e -> Pools.playableIn(e, it) } ?: true } }
+        plan.clear()
+        plan.addAll(keptPlan)
+        val keptPlans = plans.mapValues { (event, entries) ->
+            entries.mapNotNull { track -> MusicLibrary.get(track.location)?.takeIf { Pools.playableIn(event, it) } }
+        }.filterValues { it.isNotEmpty() }
+        plans.clear()
+        plans.putAll(keptPlans)
+        planRevision++
+        gameHeld = gameHeld?.let { held ->
+            MusicLibrary.get(held.track.location)?.let { Remembered(it, held.event, held.at) }
+        }
+        if (gameHeld == null) {
+            heldWasExternal = false
+            heldExternalSource = null
+        }
+        externalPending = externalPending?.let { pending ->
+            MusicLibrary.get(pending.track.location)?.let { Remembered(it, pending.event, pending.at) }
+        }
+        if (externalPending == null) externalPendingSource = null
+        val keptSaved = saved.mapNotNull { (event, rem) ->
+            MusicLibrary.get(rem.track.location)?.let { event to Remembered(it, rem.event, rem.at) }
+        }
+        saved.clear()
+        saved.putAll(keptSaved)
+        lastGame = lastGame?.let { last ->
+            MusicLibrary.get(last.track.location)?.let { Remembered(it, last.event, last.at) }
+        }
+        gameSong = gameSong?.let { MusicLibrary.get(it.location) }
+        if (freshCurrent == null && current != null && !playing) {
+            stop()
+        } else if (Hold.RELOAD !in held && current != null && freshCurrent == null) {
+            if (held.isEmpty()) advance(true)
+        }
+    }
+
+    private val SoundInstance.eventId: Identifier
+        //? if >= 1.21.11 {
+        get() = identifier
+        //?} else {
+        /*get() = location*/
+        //?}
+
     private fun holdGame() {
-        if (gameHeld != null || current != null) return
-        val manager = mc.musicManager as Accessor_MusicManager
+        if (gameHeld != null || (current != null && !idle)) return
+        val ext = externalSound
+        if (ext != null) {
+            if (!isSoundActive(ext) && System.nanoTime() - externalSince > START_TIMEOUT_NS) return
+            gameHeld = Remembered(ext.track, ext.eventId, position)
+            heldWasExternal = true
+            heldExternalSource = externalSource
+            stopExternal()
+            gameSong = null
+            return
+        }
+        val manager = mc.musicManager as? Accessor_MusicManager ?: return
         val music = manager.currentMusic as? TrackSound ?: return
-        if (!mc.soundManager.isActive(music)) return
-        gameHeld = Remembered(music.track, music.identifier, position)
+        if (!isSoundActive(music)) return
+        gameHeld = Remembered(music.track, music.eventId, position)
+        heldWasExternal = false
         mc.soundManager.stop(music)
         manager.currentMusic = null
         gameSong = null
     }
 
     private fun releaseGame() {
-        val saved = gameHeld ?: return
+        val saved = gameHeld
+        val wasExternal = heldWasExternal
+        val source = heldExternalSource
         gameHeld = null
-        if (current != null || saved.event != situation() || !Pools.playableIn(saved.event, saved.track)) return
+        heldWasExternal = false
+        heldExternalSource = null
+        if (current != null && !idle) return
+        if (saved == null) {
+            val pending = externalPending
+            val pendingSource = externalPendingSource
+            if (pending != null && externalSound == null && !Integrations.silenceGameMusic() && MusicLibrary.get(pending.track.location) != null) {
+                externalPending = null
+                externalPendingSource = null
+                startExternal(pending.track, pending.event, pendingSource, pending.at)
+            }
+            return
+        }
+        if (wasExternal) {
+            if (MusicLibrary.get(saved.track.location) != null) startExternal(saved.track, saved.event, source, saved.at)
+            return
+        }
+        if (saved.event != situation() || !Pools.playableIn(saved.event, saved.track)) return
         resumeGame(saved)
     }
 
     private fun resumeGame(saved: Remembered) {
-        val manager = mc.musicManager as Accessor_MusicManager
+        val manager = mc.musicManager as? Accessor_MusicManager ?: return
         manager.currentMusic?.let { mc.soundManager.stop(it) }
         val sound = TrackSound(saved.track, saved.at, saved.event)
         manager.currentMusic = sound
@@ -405,7 +566,10 @@ object CuePlayer {
     }
 
     private fun advance(ended: Boolean) {
-        if (ended && CueConfig.repeat == REPEAT_ONE) return current?.let { start(it, 0.0) } ?: Unit
+        if (ended && CueConfig.repeat == REPEAT_ONE) {
+            val active = current
+            if (active != null && MusicLibrary.get(active.location) != null) return start(active, 0.0)
+        }
         if (queue.isNotEmpty()) return start(queue.removeAt(0).track, 0.0)
         if (list.isEmpty()) return if (ended) stop() else handToGame()
         val nextIndex = when {
@@ -419,9 +583,9 @@ object CuePlayer {
     }
 
     fun forGame(vanilla: SoundInstance): SoundInstance {
-        val planned = if (vanilla.identifier == planEvent) takePlanned(vanilla.identifier) else null
-        val track = planned ?: pickGame(vanilla.identifier) ?: return vanilla
-        return TrackSound(track, 0.0, vanilla.identifier)
+        val planned = if (vanilla.eventId == planEvent) takePlanned(vanilla.eventId) else null
+        val track = planned ?: pickGame(vanilla.eventId) ?: return vanilla
+        return TrackSound(track, 0.0, vanilla.eventId)
     }
 
     private fun takePlanned(event: Identifier): Track? {
@@ -433,7 +597,32 @@ object CuePlayer {
         return null
     }
 
-    private fun situation(): Identifier? = runCatching { mc.situationalMusic?.sound()?.value()?.location() }.getOrNull()
+    private fun situationalMusic() = runCatching {
+        //? if >= 1.21.4 && < 1.21.11 {
+        /*mc.situationalMusic?.music()*/
+        //?} elif > 1.8.9 {
+        mc.situationalMusic
+        //?} else {
+        /*mc.musicEnvironment*/
+        //?}
+    }.getOrNull()
+
+    private fun situation(): Identifier? {
+        val music = situationalMusic() ?: return null
+        return runCatching {
+            //? if >= 1.21.11 {
+            music.sound().value().location()
+            //?} elif >= 1.21.8 {
+            /*music.event().value().location()*/
+            //?} elif >= 1.21.4 {
+            /*music.event.value().location()*/
+            //?} elif > 1.8.9 {
+            /*music.event.value().location*/
+            //?} else {
+            /*music.location*/
+            //?}
+        }.getOrNull()
+    }
 
     fun gameUpcoming(count: Int = GAME_PLAN): List<Track> {
         if (CueConfig.repeat == REPEAT_ONE && current != null) return emptyList()
@@ -481,11 +670,27 @@ object CuePlayer {
     }
 
     private fun skipGame() {
-        val event = situation() ?: (mc.musicManager as Accessor_MusicManager).currentMusic?.identifier ?: return
+        val ext = externalSound
+        if (ext != null) {
+            val packNext = ext.track.packId
+                ?.let(MusicLibrary::byPack)
+                ?.filter { it != ext.track && Pools.playable(it) }
+                ?.takeIf { it.isNotEmpty() }
+                ?.random()
+            val next = packNext ?: situation()?.let { pickGame(it, setOf(ext.track.location)) }
+            if (next != null) {
+                startExternal(next, ext.eventId, externalSource, 0.0)
+            } else {
+                stopExternal()
+                gameSong = null
+            }
+            return
+        }
+        val event = situation() ?: (mc.musicManager as? Accessor_MusicManager)?.currentMusic?.eventId ?: return
         val track = (if (event == planEvent) takePlanned(event) else null) ?: pickGame(event)
         if (track == null) {
             if (current != null && listKey == GAME) stop()
-            mc.musicManager.stopPlaying()
+            mc.musicManager?.stopPlaying()
             return
         }
         current?.let { stop() }
@@ -493,6 +698,15 @@ object CuePlayer {
     }
 
     private fun handToGame() {
+        val pending = externalPending
+        val pendingSource = externalPendingSource
+        externalPending = null
+        externalPendingSource = null
+        if (pending != null && held.isEmpty() && !Integrations.silenceGameMusic() && MusicLibrary.get(pending.track.location) != null) {
+            stop()
+            startExternal(pending.track, pending.event, pendingSource, 0.0)
+            return
+        }
         val event = situation()
         val track = event?.let {
             gameUpcoming(1)
@@ -504,7 +718,11 @@ object CuePlayer {
 
     private fun pickGame(event: Identifier, excluding: Set<Identifier> = emptySet()): Track? {
         val location = when (val pick = Pools.pick(event, excluding)) {
+            //? if > 1.8.9 {
             Pools.Pick.Vanilla -> mc.soundManager.getSoundEvent(event)?.getSound(random)?.location
+            //?} else {
+            /*Pools.Pick.Vanilla -> (mc.soundManager as Accessor_SoundManager).registry.get(event)?.get()?.location?.let(MusicLibrary::canonicalTrackId)*/
+            //?}
             Pools.Pick.Silent -> null
             is Pools.Pick.Chosen -> pick.location
         } ?: return null
@@ -514,18 +732,23 @@ object CuePlayer {
     private fun adoptGameSong(): Boolean {
         val song = gameSong ?: return false
         val at = position
-        val manager = mc.musicManager as Accessor_MusicManager
-        val live = manager.currentMusic as? TrackSound
+        val ext = externalSound
+        val manager = mc.musicManager as? Accessor_MusicManager
+        val live = ext ?: (manager?.currentMusic as? TrackSound)
+        val wasExternal = ext != null
         gameSong = null
+        externalSound = null
+        externalSource = null
+        externalHeard = false
         list = listOf(song)
         listKey = GAME
         index = 0
-        bound = live?.identifier ?: situation()
-        if (live == null || live.track != song || !mc.soundManager.isActive(live)) {
+        bound = live?.eventId ?: situation()
+        if (live == null || live.track != song || !isSoundActive(live)) {
             start(song, at)
             return true
         }
-        manager.currentMusic = null
+        if (!wasExternal) manager?.currentMusic = null
         stopSound()
         idle = false
         sound = live
@@ -540,9 +763,12 @@ object CuePlayer {
 
     private fun start(track: Track, from: Double) {
         stopSound()
+        stopExternal()
         idle = false
-        mc.musicManager.stopPlaying()
+        mc.musicManager?.stopPlaying()
         gameHeld = null
+        heldWasExternal = false
+        heldExternalSource = null
         gameSong = null
         current = track
         offset = from
@@ -583,7 +809,7 @@ object CuePlayer {
         rememberPools()
         val active = sound
         if (active != null && held.isEmpty()) {
-            if (mc.soundManager.isActive(active)) {
+            if (isSoundActive(active)) {
                 if (!heard) {
                     heard = true
                     startedAt = System.nanoTime()
@@ -595,15 +821,19 @@ object CuePlayer {
             }
         }
         followContext()
-        if (current == null && Integrations.silenceGameMusic()) silenceGame()
+        if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
         if (current == null || idle) followGame()
         if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
     }
 
     private fun silenceGame() {
-        val manager = mc.musicManager as Accessor_MusicManager
+        if (externalSound != null) {
+            stopExternal()
+            if (current == null || idle) gameSong = null
+        }
+        val manager = mc.musicManager as? Accessor_MusicManager ?: return
         val music = manager.currentMusic ?: return
-        if (mc.soundManager.isActive(music)) mc.musicManager.stopPlaying()
+        if (isSoundActive(music)) mc.musicManager?.stopPlaying()
     }
 
     private fun followContext() {
@@ -616,7 +846,11 @@ object CuePlayer {
         if (queue.isNotEmpty()) return
         val now = situation() ?: return
         if (now == context) return
-        val replaces = runCatching { mc.situationalMusic?.replaceCurrentMusic() }.getOrNull() == true
+        //? if > 1.8.9 {
+        val replaces = situationalMusic()?.replaceCurrentMusic() == true
+        //?} else {
+        /*val replaces = true*/
+        //?}
         if (!replaces && !crossesTitleScreen(now, context)) return
         if (Pools.resumes(context)) saved[context] = Remembered(track, context, position)
         stop()
@@ -624,7 +858,11 @@ object CuePlayer {
 
     private fun world(): String? {
         mc.level ?: return null
+        //? if > 1.8.9 {
         return mc.singleplayerServer?.worldData?.levelName ?: mc.currentServer?.ip ?: "world"
+        //?} else {
+        /*return mc.server?.worldName ?: mc.currentServer?.ip ?: "world"*/
+        //?}
     }
 
     private fun crossesTitleScreen(from: Identifier, to: Identifier): Boolean =
@@ -637,16 +875,16 @@ object CuePlayer {
             if (savedWorld != null && savedWorld != world) saved.clear()
             savedWorld = world
         }
-        val manager = mc.musicManager as Accessor_MusicManager
+        val manager = mc.musicManager as? Accessor_MusicManager ?: return
         val activeSound = manager.currentMusic
-        if (activeSound != null && crossesTitleScreen(activeSound.identifier, event)) {
-            mc.musicManager.stopPlaying()
+        if (CueConfig.resumeMusic && activeSound != null && crossesTitleScreen(activeSound.eventId, event)) {
+            mc.musicManager?.stopPlaying()
         }
         val music = manager.currentMusic as? TrackSound
-        val active = music != null && mc.soundManager.isActive(music)
+        val active = music != null && isSoundActive(music)
         val before = lastEvent
         if (event == before) {
-            if (music != null && active) lastGame = Remembered(music.track, music.identifier, position)
+            if (music != null && active) lastGame = Remembered(music.track, music.eventId, position)
             return
         }
         lastEvent = event
@@ -657,7 +895,11 @@ object CuePlayer {
         // Moving between biomes does not stop a song in vanilla unless the new place's music replaces it, so a song
         // still playing is left alone: nothing is saved and nothing is rewound on the way back. A song that did stop
         // (a dimension change stops all sound) is what Resume remembers.
-        val replaces = runCatching { mc.situationalMusic?.replaceCurrentMusic() }.getOrNull() == true
+        //? if > 1.8.9 {
+        val replaces = situationalMusic()?.replaceCurrentMusic() == true
+        //?} else {
+        /*val replaces = true*/
+        //?}
         if (music != null && active && !replaces && !crossesTitleScreen(before, event)) return
         val left = lastGame
         lastGame = null
@@ -665,17 +907,35 @@ object CuePlayer {
         if (!Pools.resumes(event)) return
         val back = saved.remove(event) ?: return
         if (MusicLibrary.get(back.track.location) == null || !Pools.playableIn(event, back.track)) return
-        if (music != null) mc.musicManager.stopPlaying()
+        if (music != null) mc.musicManager?.stopPlaying()
         resumeGame(back)
     }
 
     private fun followGame() {
-        val music = (mc.musicManager as Accessor_MusicManager).currentMusic
-        val playingNow = music != null && mc.soundManager.isActive(music)
+        val ext = externalSound
+        if (ext != null) {
+            if (isSoundActive(ext)) {
+                externalHeard = true
+                if (gameSong != ext.track) {
+                    gameSong = ext.track
+                    gameSongSince = externalSince
+                }
+            } else if (externalHeard || System.nanoTime() - externalSince > START_TIMEOUT_NS) {
+                stopExternal()
+                gameSong = null
+            }
+            return
+        }
+        val music = (mc.musicManager as? Accessor_MusicManager)?.currentMusic
+        val playingNow = music != null && isSoundActive(music)
         val track = when {
             !playingNow -> null
             music is TrackSound -> music.track
-            else -> music?.sound?.location?.let(MusicLibrary::get)
+            //? if > 1.8.9 {
+            else -> music.sound?.location?.let(MusicLibrary::get)
+            //?} else {
+            /*else -> resolveExternalTrack(music.location)*/
+            //?}
         }
         if (track != gameSong) {
             gameSong = track
@@ -687,9 +947,97 @@ object CuePlayer {
         }
     }
 
+    private fun SoundInstance.category(): SoundSource? =
+        //? if > 1.8.9 {
+        source
+        //?} else {
+        /*(mc.soundManager as Accessor_SoundManager).registry.get(location)?.category*/
+        //?}
+
+    fun onExternalMusic(instance: SoundInstance): Boolean {
+        val source = instance.category()
+        val event = instance.eventId
+        if (!isServerMusic(event.namespace, event.path, source == SoundSource.MUSIC, instance.isLooping)) return false
+        val mmCurrent = (mc.musicManager as? Accessor_MusicManager)?.currentMusic
+        if (event.namespace == "minecraft" && mmCurrent === instance) return false
+        val track = resolveExternalTrack(event) ?: return false
+        if (Integrations.silenceGameMusic()) return true
+        if ((current != null && !idle) || held.isNotEmpty()) {
+            externalPending = Remembered(track, event, 0.0)
+            externalPendingSource = source
+            return true
+        }
+        val active = externalSound
+        if (active != null && active.track == track && (isSoundActive(active) || System.nanoTime() - externalSince <= START_TIMEOUT_NS)) {
+            externalSource = source
+            return true
+        }
+        startExternal(track, event, source, 0.0)
+        return true
+    }
+
+    fun onExternalStop(id: Identifier?, source: SoundSource?) {
+        if (reloadingEngine && id == null && source == null) return
+        externalPending?.let { pending ->
+            if ((id == null || id == pending.event) && (source == null || source == externalPendingSource)) {
+                externalPending = null
+                externalPendingSource = null
+            }
+        }
+        if (heldWasExternal) {
+            val heldTrack = gameHeld
+            if (heldTrack != null && (id == null || id == heldTrack.event) && (source == null || source == heldExternalSource)) {
+                gameHeld = null
+                heldWasExternal = false
+                heldExternalSource = null
+            }
+        }
+        val ext = externalSound ?: return
+        if ((id == null || id == ext.eventId) && (source == null || source == externalSource)) {
+            stopExternal()
+            if (current == null || idle) gameSong = null
+        }
+    }
+
+    private fun resolveExternalTrack(event: Identifier): Track? {
+        //? if > 1.8.9 {
+        val weighed = mc.soundManager.getSoundEvent(event) ?: return null
+        val loc = weighed.getSound(random).location
+        return MusicLibrary.get(loc)
+        //?} else {
+        /*val pool = (mc.soundManager as Accessor_SoundManager).registry.get(event) ?: return null
+        val sound = pool.get()
+        return MusicLibrary.get(MusicLibrary.canonicalTrackId(sound.location))*/
+        //?}
+    }
+
+    private fun startExternal(track: Track, event: Identifier, source: SoundSource?, at: Double) {
+        stopExternal()
+        mc.musicManager?.stopPlaying()
+        gameHeld = null
+        heldWasExternal = false
+        heldExternalSource = null
+        val next = TrackSound(track, at, event)
+        externalSound = next
+        externalSource = source
+        externalHeard = false
+        externalSince = System.nanoTime() - (at * NANOS).toLong()
+        gameSong = track
+        gameSongSince = externalSince
+        mc.soundManager.play(next)
+    }
+
+    private fun stopExternal() {
+        externalSound?.let { mc.soundManager.stop(it) }
+        externalSound = null
+        externalSource = null
+        externalHeard = false
+    }
+
     fun saveSession() {
         if (!restored) return
         val track = current
+        if (track == null && queue.isEmpty() && !Files.exists(SESSION)) return
         val root = JsonObject()
         if (track != null) {
             root.addProperty("track", track.id)
@@ -708,11 +1056,11 @@ object CuePlayer {
         val root = Store.read(SESSION) ?: return
         root.getAsJsonArray("queue")?.forEach { e ->
             val o = e.asJsonObject
-            val track = Identifier.tryParse(o["track"].asString)?.let(MusicLibrary::get) ?: return@forEach
+            val track = parseId(o["track"].asString)?.let(MusicLibrary::get) ?: return@forEach
             queue.add(QueueItem(track, o["source"]?.asString))
         }
-        val track = root["track"]?.asString?.let(Identifier::tryParse)?.let(MusicLibrary::get) ?: return
-        list = root.getAsJsonArray("tracks")?.mapNotNull { Identifier.tryParse(it.asString)?.let(MusicLibrary::get) }.orEmpty()
+        val track = root["track"]?.asString?.let(::parseId)?.let(MusicLibrary::get) ?: return
+        list = root.getAsJsonArray("tracks")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
         listKey = root["list"]?.asString
         index = list.indexOf(track).takeIf { it >= 0 } ?: root["index"]?.asInt ?: -1
         current = track

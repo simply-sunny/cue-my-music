@@ -21,7 +21,9 @@ object Efx {
         if (failed) return
         val on = highGain < OFF_ABOVE
         try {
-            if (filter == 0 && !create()) return
+            AL10.alGetError() // so another caller's error isn't blamed on the filter
+            // A reloaded sound engine takes the old filter with it.
+            if ((filter == 0 || !EXTEfx.alIsFilter(filter)) && !create()) return
             if (!on && source !in attached) return
             if (on) {
                 EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAIN, 1f)
@@ -44,6 +46,7 @@ object Efx {
             disable("no ALC_EXT_EFX")
             return false
         }
+        attached.clear()
         filter = EXTEfx.alGenFilters()
         EXTEfx.alFilteri(filter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS)
         if (AL10.alGetError() != AL10.AL_NO_ERROR) {

@@ -63,9 +63,11 @@ import mix.cuemymusic.client.config.Likes
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
 import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.musicVolume
+import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.player.Scheduling
-import net.minecraft.sounds.SoundSource
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
 import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
@@ -137,10 +139,12 @@ internal fun NowPlaying() {
                 if (MusicPage.queueOpen) MusicPage.devicesOpen = false
                 MusicPage.savePrefs()
             }
-            GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Connect to a device", MusicPage.devicesOpen) {
-                MusicPage.devicesOpen = !MusicPage.devicesOpen
-                if (MusicPage.devicesOpen) MusicPage.queueOpen = false
-                MusicPage.savePrefs()
+            if (Devices.supported) {
+                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Connect to a device", MusicPage.devicesOpen) {
+                    MusicPage.devicesOpen = !MusicPage.devicesOpen
+                    if (MusicPage.devicesOpen) MusicPage.queueOpen = false
+                    MusicPage.savePrefs()
+                }
             }
             Volume()
         }
@@ -156,15 +160,14 @@ private fun IdleStatus() {
 @Composable
 private fun Volume() {
     MusicPage.clock.intValue
-    val option = mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val muted = CuePlayer.muted
     GlyphButton(if (muted) Glyphs.SPEAKER_MUTED else Glyphs.SPEAKER, if (muted) "Unmute" else "Mute", false) { CuePlayer.toggleMute() }
     Slider(
-        value = dragging ?: option.get().toFloat(),
+        value = dragging ?: musicVolume(),
         onValueChange = {
             dragging = it
-            option.set(it.toDouble())
+            setMusicVolume(it.toDouble())
         },
         onValueChangeFinished = {
             dragging = null

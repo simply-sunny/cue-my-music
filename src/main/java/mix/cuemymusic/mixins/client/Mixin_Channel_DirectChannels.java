@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if > 1.8.9 {
 import com.mojang.blaze3d.audio.Channel;
 import mix.cuemymusic.client.player.CueStream;
 import net.minecraft.client.sounds.AudioStream;
@@ -30,5 +31,7 @@ abstract class Mixin_Channel_DirectChannels {
         if (!AL10.alIsExtensionPresent("AL_SOFT_direct_channels")) return;
         // Remix, where there's an extension for it, mixes channels the output lacks (a mono device) instead of dropping them.
         int mode = AL10.alIsExtensionPresent("AL_SOFT_direct_channels_remix") ? AL_REMIX_UNMATCHED_SOFT : AL10.AL_TRUE;
-        AL10.alSourcei(source, AL_DIRECT_CHANNELS_SOFT, mode);    }
+        AL10.alSourcei(source, AL_DIRECT_CHANNELS_SOFT, mode);
+    }
 }
+//?}

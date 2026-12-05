@@ -12,19 +12,31 @@
     "client.Mixin_SoundEngine_StartAtPosition",
     "client.Mixin_SoundEngine_FocusGain",
     "client.Mixin_MusicManager_Pools",
+    //? if >= 1.21.8
     "client.Mixin_MusicFrequency_Custom",
-    "client.Mixin_SoundEngine_Reload",
+    "client.Mixin_SoundManager_Reload",
+    "client.Mixin_ReloadableResourceManager_Reload",
+    //? if >= 1.21.8
     "client.Mixin_SoundOptionsScreen_Frequency",
+    //? if > 1.8.9
     "client.Mixin_SoundOptionsScreen_Device",
     "client.Mixin_PolyPlusGeneralOptions",
+    //? if > 1.8.9
     "client.Accessor_Channel",
+    //? if > 1.8.9
     "client.Accessor_WeighedSoundEvents",
     "client.Accessor_MusicManager",
     "client.Accessor_SoundManager",
+    //? if > 1.8.9
     "client.Mixin_Channel_DirectChannels",
     "client.Mixin_SoundEngine_Explosion",
+    "client.Mixin_SoundEngine_ServerMusic",
     "client.Accessor_SoundEngine",
-    "client.Mixin_SoundEngine_DeviceLost"
+    //? if = 1.8.9
+    //"client.Accessor_SoundPool",
+    //? if > 1.8.9
+    "client.Mixin_SoundEngine_DeviceLost",
+    "client.Mixin_SoundEngine_Reload"
   ],
   "mixins": []
 }

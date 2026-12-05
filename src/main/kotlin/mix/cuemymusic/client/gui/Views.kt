@@ -58,6 +58,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+//? if < 1.21.10 && > 1.8.9 {
+/*import net.minecraft.client.gui.screens.Screen*/
+//?} elif = 1.8.9 {
+/*import net.minecraft.client.gui.screen.Screen*/
+//?}
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mix.cuemymusic.client.config.CueConfig
@@ -106,8 +111,8 @@ internal class Selection {
 
     fun click(index: Int, size: Int) {
         when {
-            mc.hasShiftDown() && anchor >= 0 && picked.isNotEmpty() -> picked = (minOf(anchor, index)..maxOf(anchor, index)).filter { it < size }.toSet()
-            mc.hasControlDown() -> {
+            shiftDown() && anchor >= 0 && picked.isNotEmpty() -> picked = (minOf(anchor, index)..maxOf(anchor, index)).filter { it < size }.toSet()
+            controlDown() -> {
                 picked = if (index in picked) picked - index else picked + index
                 anchor = index
             }
@@ -353,7 +358,7 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
         Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))
             .background(if (picked) theme.componentBackground else Color.Transparent)
             .clickable {
-                if (collection != null && (mc.hasShiftDown() || mc.hasControlDown())) {
+                if (collection != null && (shiftDown() || controlDown())) {
                     selection.click(index, tracks.size)
                 } else {
                     selection.picked = emptySet()
@@ -546,12 +551,17 @@ internal fun Timestamp(seconds: Double, modifier: Modifier = Modifier, align: Te
 
 @Composable
 internal fun SearchResults(query: String) {
+    MusicLibrary.revision
+    Pools.revision
     val theme = OneConfigTheme.current
     val words = MusicPage.fold(query).split(' ').filter { it.isNotEmpty() }
     fun hit(text: String) = MusicPage.fold(text).let { t -> words.all { it in t } }
-    val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album}") }
+    val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album} ${it.id.replace('_', ' ')}") }
     val artists = MusicPage.artists().filter(::hit)
-    val albums = MusicPage.collections().filter { (it is Collection.Album || it is Collection.Pack || it is Collection.Playlist) && hit(it.title) }
+    val albums = MusicPage.collections().filter {
+        (it is Collection.Album || it is Collection.Pack || it is Collection.Playlist) &&
+            (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || hit(it.tracks().joinToString(" ") { t -> t.id.replace('_', ' ') }))))
+    }
     val pools = Pools.all.filter { hit(it.title + " " + it.context) }.map { Collection.Pool(it) }
     val list = rememberLazyListState()
     if (tracks.isEmpty() && artists.isEmpty() && albums.isEmpty() && pools.isEmpty()) {
@@ -625,3 +635,21 @@ internal fun EditedSongsView() {
         }
     }
 }
+
+private fun shiftDown(): Boolean =
+    //? if >= 1.21.10 {
+    mc.hasShiftDown()
+    //?} else if > 1.8.9 {
+    /*Screen.hasShiftDown()*/
+    //?} else {
+    /*Screen.isShiftDown()*/
+    //?}
+
+private fun controlDown(): Boolean =
+    //? if >= 1.21.10 {
+    mc.hasControlDown()
+    //?} else if > 1.8.9 {
+    /*Screen.hasControlDown()*/
+    //?} else {
+    /*Screen.isControlDown()*/
+    //?}

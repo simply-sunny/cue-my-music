@@ -1,9 +1,8 @@
 package mix.cuemymusic.client.player
 
 import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.mixins.client.Accessor_SoundEngine
-import mix.cuemymusic.mixins.client.Accessor_SoundManager
-import net.minecraft.sounds.SoundSource
+import mix.cuemymusic.client.library.masterVolume
+import mix.cuemymusic.client.library.onSoundThread
 import net.minecraft.world.phys.Vec3
 import org.lwjgl.BufferUtils
 import org.lwjgl.openal.AL10
@@ -27,7 +26,11 @@ object Ringing {
     fun onExplosion(x: Double, y: Double, z: Double) {
         if (!CueConfig.ringOnExplosion || !Focus.extrasAllowed()) return
         val player = mc.player ?: return
+        //? if > 1.8.9 {
         val distance = player.eyePosition.distanceTo(Vec3(x, y, z)).toFloat()
+        //?} else {
+        /*val distance = player.getEyePosition(1f).distanceTo(Vec3(x, y, z)).toFloat()*/
+        //?}
         val strength = (1f - (distance - NEAR) / (FAR - NEAR)).coerceIn(0f, 1f)
         if (strength > MIN_TRIGGER) level = max(level, strength)
     }
@@ -57,10 +60,9 @@ object Ringing {
         if (failed) return
         val want = level > SILENT
         if (!want && !playing && !pending) return
-        val gain = level * level * TONE_GAIN * mc.options.getSoundSourceVolume(SoundSource.MASTER)
-        val engine = runCatching { (mc.soundManager as Accessor_SoundManager).soundEngine as Accessor_SoundEngine }.getOrNull() ?: return
+        val gain = level * level * TONE_GAIN * masterVolume()
         pending = want
-        engine.executor.execute { applyTone(want, gain) }
+        onSoundThread { applyTone(want, gain) }
     }
 
     private fun applyTone(want: Boolean, gain: Float) {

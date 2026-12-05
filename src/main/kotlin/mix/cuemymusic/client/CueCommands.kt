@@ -20,15 +20,26 @@ import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.gui.time
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.musicVolume
+import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Scheduling
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
+//? if >= 26.1 {
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
+//?} else if > 1.8.9 {
+/*import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal*/
+//?} else {
+/*import com.mojang.brigadier.arguments.ArgumentType
+import com.mojang.brigadier.builder.RequiredArgumentBuilder*/
+//?}
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
+//? if >= 1.21.8 {
 import net.minecraft.client.sounds.MusicManager.MusicFrequency
+//?}
 import net.minecraft.network.chat.Component
-import net.minecraft.sounds.SoundSource
 import org.polyfrost.oneconfig.api.event.v1.eventHandler
 import org.polyfrost.oneconfig.api.event.v1.events.TickEvent
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
@@ -45,6 +56,13 @@ internal object CueCommands {
     private const val MAX_MATCHES = 5
     private const val FULL_VOLUME = 100
     private var openPage: (() -> Unit)? = null
+
+    //? if = 1.8.9 {
+    /*private fun literal(name: String): LiteralArgumentBuilder<FabricClientCommandSource> = LiteralArgumentBuilder.literal(name)
+
+    private fun <T> argument(name: String, type: ArgumentType<T>): RequiredArgumentBuilder<FabricClientCommandSource, T> =
+        RequiredArgumentBuilder.argument(name, type)*/
+    //?}
 
     fun register() {
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
@@ -86,8 +104,27 @@ internal object CueCommands {
                     })
                     .then(repeat())
                     .then(volume())
-                    .then(device())
-                    .then(settings()),
+                    .then(literal("settings").executes { open { MusicPage.openSettings() } })
+                    .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
+                    .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CueConfig.speed = it })
+                    .then(booleanSetting("equalizer") { CueConfig.eqEnabled = it })
+                    .then(frequency())
+                    .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
+                    .then(booleanSetting("muffle-submerged") { CueConfig.muffleSubmerged = it })
+                    .then(booleanSetting("muffle-on-hit") { CueConfig.muffleHit = it })
+                    .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
+                    .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
+                    .then(literal("submerged-amount").then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->
+                        val percent = IntegerArgumentType.getInteger(ctx, VALUE)
+                        CueConfig.submergedAmount = percent
+                        saved(ctx, "submerged-amount", "$percent%")
+                    }))
+                    .apply {
+                        if (Devices.supported) {
+                            then(device())
+                            then(booleanSetting("pause-on-disconnect") { CueConfig.pauseOnDeviceLoss = it })
+                        }
+                    },
             )
         }
         eventHandler { _: TickEvent.End ->
@@ -102,27 +139,6 @@ internal object CueCommands {
         openPage = action
         return 1
     }
-
-    private fun settings(): LiteralArgumentBuilder<FabricClientCommandSource> =
-        literal("settings")
-            .executes { open { MusicPage.openSettings() } }
-            .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
-            .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CueConfig.speed = it })
-            .then(booleanSetting("equalizer") { CueConfig.eqEnabled = it })
-            .then(repeat())
-            .then(frequency())
-            .then(volume())
-            .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
-            .then(booleanSetting("muffle-submerged") { CueConfig.muffleSubmerged = it })
-            .then(booleanSetting("muffle-on-hit") { CueConfig.muffleHit = it })
-            .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
-            .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
-            .then(literal("submerged-amount").then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->
-                val percent = IntegerArgumentType.getInteger(ctx, VALUE)
-                CueConfig.submergedAmount = percent
-                saved(ctx, "submerged-amount", "$percent%")
-            }))
-            .then(booleanSetting("pause-on-disconnect") { CueConfig.pauseOnDeviceLoss = it })
 
     // /cmm device: where the music plays, and what the current device does when it comes and goes.
     private fun device(): LiteralArgumentBuilder<FabricClientCommandSource> =
@@ -166,11 +182,10 @@ internal object CueCommands {
         literal("volume").then(argument(VALUE, StringArgumentType.word()).executes { ctx ->
             val text = StringArgumentType.getString(ctx, VALUE)
             val number = text.toIntOrNull() ?: return@executes error(ctx.source, "invalid-volume")
-            val option = mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC)
             val relative = text.startsWith("+") || text.startsWith("-")
-            val current = (option.get() * FULL_VOLUME).roundToInt()
+            val current = (musicVolume() * FULL_VOLUME).roundToInt()
             val percent = (if (relative) current + number else number).coerceIn(0, FULL_VOLUME)
-            option.set(percent.toDouble() / FULL_VOLUME)
+            setMusicVolume(percent.toDouble() / FULL_VOLUME)
             mc.options.save()
             settingFeedback(ctx.source, "volume", "$percent%")
         })
@@ -211,15 +226,27 @@ internal object CueCommands {
                     CueConfig.maxDelaySeconds = max
                     setCustomFrequency(ctx, true, Component.translatable("${PREFIX}frequency.random", min, max))
                 })))
+            //? if >= 1.21.8 {
             for (frequency in MusicFrequency.entries) {
                 then(literal(frequency.serializedName).executes { ctx ->
                     CueConfig.customFrequency = false
                     mc.options.musicFrequency().set(frequency)
                     mc.options.save()
                     Scheduling.apply()
+                    //? if >= 1.21.11 {
                     saved(ctx, "frequency", frequency.caption())
+                    //?} else {
+                    /*saved(ctx, "frequency", frequency.caption)*/
+                    //?}
                 })
             }
+            //?} else {
+            /*then(literal("default").executes { ctx ->
+                CueConfig.customFrequency = false
+                Scheduling.apply()
+                saved(ctx, "frequency", "Default")
+            })*/
+            //?}
         }
 
     private fun floatSetting(name: String, min: Float, max: Float, shown: (Float) -> Any = { it }, set: (Float) -> Unit) =

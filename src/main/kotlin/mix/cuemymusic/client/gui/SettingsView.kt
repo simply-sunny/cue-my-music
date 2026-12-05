@@ -75,7 +75,9 @@ import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.Scheduling
+//? if >= 1.21.8 {
 import net.minecraft.client.sounds.MusicManager
+//?}
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.NumberField
 import org.polyfrost.oneconfig.api.ui.v1.components.RangeSlider
@@ -114,19 +116,25 @@ private var settingsTab by mutableStateOf(TAB_PLAYBACK)
 
 @Composable
 internal fun SettingsView() {
+    val tabs = buildList {
+        add(TabItem(TAB_PLAYBACK, PageText.literal("Playback")))
+        if (Devices.supported) add(TabItem(TAB_DEVICES, PageText.literal("Devices")))
+        add(TabItem(TAB_EXTRAS, PageText.literal("Extras")))
+        add(TabItem(TAB_KEYBINDS, PageText.literal("Keybinds")))
+    }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         TabRow(
-            listOf(TabItem(TAB_PLAYBACK, PageText.literal("Playback")), TabItem(TAB_DEVICES, PageText.literal("Devices")), TabItem(TAB_EXTRAS, PageText.literal("Extras")), TabItem(TAB_KEYBINDS, PageText.literal("Keybinds"))),
-            settingsTab,
+            tabs,
+            if (!Devices.supported && settingsTab == TAB_DEVICES) TAB_PLAYBACK else settingsTab,
             { settingsTab = it },
             Modifier.padding(horizontal = GUTTER.dp),
             fill = false,
         )
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = SECTION_GAP.dp)) {
-            when (settingsTab) {
-                TAB_KEYBINDS -> ModConfig(FILE)
-                TAB_DEVICES -> DeviceSettings()
-                TAB_EXTRAS -> ExtraSettings()
+            when {
+                settingsTab == TAB_KEYBINDS -> ModConfig(FILE)
+                Devices.supported && settingsTab == TAB_DEVICES -> DeviceSettings()
+                settingsTab == TAB_EXTRAS -> ExtraSettings()
                 else -> PlaybackSettings()
             }
         }
@@ -155,6 +163,7 @@ private fun PlaybackSettings() {
             item {
                 revision
                 Card {
+                    //? if >= 1.21.8 {
                     val vanilla = options.musicFrequency()
                     val choices = MusicManager.MusicFrequency.entries.map { it.serializedName } + FREQ_CUSTOM
                     val selected = if (CueConfig.customFrequency) FREQ_CUSTOM else vanilla.get().serializedName
@@ -170,9 +179,22 @@ private fun PlaybackSettings() {
                             Scheduling.apply()
                             changed()
                         }, Modifier.width(CONTROL_WIDTH.dp), label = { c ->
+                            //? if >= 1.21.11 {
                             if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption().string
+                            //?} else {
+                            /*if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption.string*/
+                            //?}
                         })
                     }
+                    //?} else {
+                    /*OptionRow("Custom Music Frequency", "Use your own wait time between songs.") {
+                        Switch(CueConfig.customFrequency, {
+                            CueConfig.customFrequency = it
+                            Scheduling.apply()
+                            changed()
+                        }, label = "Custom Music Frequency")
+                    }*/
+                    //?}
                     if (CueConfig.customFrequency) {
                         OptionRow("Delay", null, divider = true) {
                             Select(CueConfig.customRandom, FIXED_RANDOM, {
@@ -207,8 +229,16 @@ private fun PlaybackSettings() {
                             }
                         }
                     }
-                    OptionRow("Track Pool Preset", "Plays the music of an older version.", divider = true) {
+                    OptionRow("Track Pool Preset", "Filters pools to an earlier soundtrack using songs in this version.", divider = true) {
                         PresetPicker { revision++ }
+                    }
+                    OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
+                        Switch(CueConfig.musicDiscs, {
+                            CueConfig.musicDiscs = it
+                            CueConfig.save()
+                            MusicLibrary.refresh()
+                            revision++
+                        }, label = "Music Discs")
                     }
                     OptionRow("Resume Music", "Picks up where the music left off when you come back.", divider = true) {
                         Switch(CueConfig.resumeMusic, {
@@ -388,6 +418,7 @@ private fun ExtraSettings() {
 }
 
 internal fun openDeviceSettings() {
+    if (!Devices.supported) return
     settingsTab = TAB_DEVICES
     MusicPage.openSettings()
 }
@@ -413,6 +444,13 @@ private fun DeviceSettings() {
                     OptionRow("Pause on Disconnect", "Pauses when the device disconnects and resumes when it is back.", divider = true) {
                         Switch(CueConfig.pauseOnDeviceLoss, {
                             CueConfig.pauseOnDeviceLoss = it
+                            CueConfig.save()
+                            revision++
+                        })
+                    }
+                    OptionRow("Device Profiles", "Remembers each output device's equalizer and music volume.", divider = true) {
+                        Switch(CueConfig.deviceProfiles, {
+                            CueConfig.deviceProfiles = it
                             CueConfig.save()
                             revision++
                         })
@@ -738,7 +776,8 @@ private const val SPEED_STEP = 0.05f
 @Composable
 private fun PresetPicker(onChange: () -> Unit) {
     presetRevision
-    PresetMenu(CueConfig.poolPreset, Presets.choices, {
+    val selected = if (CueConfig.poolPreset in Presets.choices) CueConfig.poolPreset else Presets.CURRENT
+    PresetMenu(selected, Presets.choices, {
         CueConfig.poolPreset = it
         CueConfig.save()
         presetRevision++

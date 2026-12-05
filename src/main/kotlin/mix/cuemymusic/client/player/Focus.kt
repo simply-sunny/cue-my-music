@@ -6,12 +6,18 @@ import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
 import net.minecraft.core.BlockPos
+//? if > 1.8.9 {
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.damagesource.DamageTypes
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.SoundType
+//?} else {
+/*import net.minecraft.block.material.Material
+import net.minecraft.world.WorldSettings
+import net.minecraft.world.level.block.Block*/
+//?}
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.max
 import kotlin.math.min
@@ -48,10 +54,10 @@ object Focus {
     private var level = 0f
     private var envLevel = 0f
     private var envProfile: Profile? = null
-    private var envDepth = 0f
-    private var envDepthTarget = 0f
     private var stunLevel = 0f
+    //? if > 1.8.9 {
     private var lastSource: DamageSource? = null
+    //?}
     private var last = 0L
 
     /** What a medium does to sound: the volume that gets through, the share of the highs, the low-pass it behaves like, and a slow sway of that cutoff. */
@@ -73,6 +79,7 @@ object Focus {
     // Under a pillow: mass, not absorption. The highs stop near 380 Hz and the bass passes, so the music sounds far away rather than quiet.
     private val PILLOW = Profile(0.75f, 0.03f, 380.0)
 
+    //? if > 1.8.9 {
     private val LOOSE_SOUNDS = setOf(
         SoundType.SAND, SoundType.GRAVEL, SoundType.SNOW, SoundType.POWDER_SNOW, SoundType.SOUL_SAND, SoundType.SOUL_SOIL,
         SoundType.MUD, SoundType.PACKED_MUD, SoundType.WOOL, SoundType.MOSS, SoundType.GRASS, SoundType.ROOTED_DIRT,
@@ -85,8 +92,6 @@ object Focus {
         else -> DENSE
     }
 
-    private class Surroundings(val profile: Profile, val depth: Float)
-
     /** Whether the extras apply in the player's game mode. */
     internal fun extrasAllowed(): Boolean {
         if (!CueConfig.extrasSurvivalOnly) return true
@@ -94,41 +99,17 @@ object Focus {
         return mode == GameType.SURVIVAL || mode == GameType.ADVENTURE
     }
 
-    private fun run(from: BlockPos, dx: Int, dy: Int, dz: Int, inside: (BlockPos) -> Boolean): Int {
-        var count = 0
-        val pos = BlockPos.MutableBlockPos(from.x, from.y, from.z)
-        while (count < MAX_RUN && inside(pos)) {
-            count++
-            pos.move(dx, dy, dz)
-        }
-        return count
-    }
-
-    /** How deep the player is: blocks of fluid overhead, or the thinnest stretch of solid block to open air. */
-    private fun depthOf(run: Int, full: Int) = ((run - 1f) / (full - 1f)).coerceIn(0f, 1f)
-
-    /** What the player's head is in, wherever the camera is: a fluid up to the eyes, powder snow, or a block the eyes are buried in. */
-    private fun surrounding(): Surroundings? {
+    /** What the player's head is in, wherever the camera is: water, lava, powder snow, or a block they suffocate in. */
+    private fun surrounding(): Profile? {
         val world = mc.level ?: return null
-        val eyes = (mc.cameraEntity ?: mc.player)?.eyePosition ?: return null
-        val pos = BlockPos.containing(eyes)
-        val fluid = world.getFluidState(pos)
-        val surface = pos.y + fluid.getHeight(world, pos)
-        if (!fluid.isEmpty && surface > eyes.y) {
-            if (fluid.`is`(FluidTags.WATER)) return Surroundings(WATER, depthOf(run(pos, 0, 1, 0) { world.getFluidState(it).`is`(FluidTags.WATER) }, FLUID_FULL))
-            if (fluid.`is`(FluidTags.LAVA)) return Surroundings(LAVA, depthOf(run(pos, 0, 1, 0) { world.getFluidState(it).`is`(FluidTags.LAVA) }, FLUID_FULL))
-        }
-        if (world.getBlockState(pos).`is`(Blocks.POWDER_SNOW)) {
-            return Surroundings(POWDER_SNOW, depthOf(run(pos, 0, 1, 0) { world.getBlockState(it).`is`(Blocks.POWDER_SNOW) }, FLUID_FULL))
-        }
-        val state = world.getBlockState(pos)
-        if (!state.isSuffocating(world, pos)) return null
-        val solid = { p: BlockPos -> world.getBlockState(p).isSuffocating(world, p) }
-        val thickness = listOf(
-            run(pos, 1, 0, 0, solid), run(pos, -1, 0, 0, solid), run(pos, 0, 1, 0, solid),
-            run(pos, 0, -1, 0, solid), run(pos, 0, 0, 1, solid), run(pos, 0, 0, -1, solid),
-        ).min()
-        return Surroundings(material(state.soundType), depthOf(thickness, SOLID_FULL))
+        val player = mc.player ?: return null
+        // The game's own checks, the ones drowning and suffocation use.
+        if (player.isEyeInFluid(FluidTags.WATER)) return WATER
+        if (player.isEyeInFluid(FluidTags.LAVA)) return LAVA
+        val state = world.getBlockState(BlockPos.containing(player.eyePosition))
+        // Entity has no powder snow check for the eyes alone.
+        if (state.`is`(Blocks.POWDER_SNOW)) return POWDER_SNOW
+        return if (player.isInWall) material(state.soundType) else null
     }
 
     private fun struckHard(): Boolean {
@@ -138,11 +119,48 @@ object Focus {
         lastSource = source
         return source.`is`(DamageTypes.FALLING_ANVIL) || source.`is`(DamageTypes.FALLING_BLOCK)
     }
+    //?} else {
+    /*private val LOOSE_SOUNDS = setOf(
+        Block.SAND_SOUNDS, Block.GRAVEL_SOUNDS, Block.SNOW_SOUNDS, Block.CLOTH_SOUNDS, Block.GRASS_SOUNDS,
+    )
+
+    private fun material(sound: Any?): Profile = when (sound) {
+        in LOOSE_SOUNDS -> LOOSE
+        Block.WOOD_SOUNDS -> WOODEN
+        else -> DENSE
+    }
+
+    internal fun extrasAllowed(): Boolean {
+        if (!CueConfig.extrasSurvivalOnly) return true
+        val mode = mc.interactionManager?.gameMode ?: return false
+        return mode == WorldSettings.GameMode.SURVIVAL || mode == WorldSettings.GameMode.ADVENTURE
+    }
+
+    private fun surrounding(): Profile? {
+        val world = mc.level ?: return null
+        val player = mc.player ?: return null
+        if (player.isSubmergedIn(Material.WATER)) return WATER
+        if (player.isSubmergedIn(Material.LAVA)) return LAVA
+        if (!player.isInWall) return null
+        val eye = player.getEyePosition(1f)
+        val state = world.getBlockState(BlockPos(eye.x, eye.y, eye.z))
+        return material(state.block.sounds)
+    }
+
+    private fun struckHard(): Boolean = false*/
+    //?}
 
     /** The portal swirl: the music sinks in pitch, wobbles and fades out while the swirl fills the screen, then comes back on the other side. */
     private fun warp(): Float {
         val player = mc.player ?: return 0f
-        val swirl = smooth(player.portalEffectIntensity.coerceIn(0f, 1f))
+        //? if >= 1.21.5 {
+        val intensity = player.portalEffectIntensity
+        //?} else if > 1.8.9 {
+        /*val intensity = player.spinningEffectIntensity*/
+        //?} else {
+        /*val intensity = player.portalTime*/
+        //?}
+        val swirl = smooth(intensity.coerceIn(0f, 1f))
         if (swirl <= 0f) return 0f
         val seconds = System.nanoTime() / NANOS
         pitch = (1 - WARP_DROP * swirl + WARP_WOBBLE * swirl * sin(2 * PI * WARP_HZ * seconds).toFloat()).coerceAtLeast(MIN_PITCH)
@@ -198,17 +216,13 @@ object Focus {
         muffleWith(WARPED, swirl)
         Static.update(swirl)
         val surroundings = if (CueConfig.muffleSubmerged && allowed) surrounding() else null
-        if (surroundings != null) {
-            envProfile = surroundings.profile
-            envDepthTarget = surroundings.depth
-        }
-        envDepth += (envDepthTarget - envDepth) * min(1f, dt / DEPTH_EASE)
+        if (surroundings != null) envProfile = surroundings
         val envGoal = if (surroundings != null) 1f else 0f
         envLevel = if (envGoal > envLevel) min(envGoal, envLevel + dt / FADE_IN) else max(envGoal, envLevel - dt / FADE_OUT)
         if (CueConfig.muffleHit && allowed && struckHard()) stunLevel = 1f
         stunLevel = max(0f, stunLevel - dt / STUN_SECONDS)
         val strength = CueConfig.submergedAmount / PERCENT
-        envProfile?.let { muffleWith(it, smooth(envLevel) * strength * (DEPTH_MIN + (1 - DEPTH_MIN) * envDepth)) }
+        envProfile?.let { muffleWith(it, smooth(envLevel) * strength) }
         muffleWith(STUN, smooth(stunLevel) * strength)
         muffleWith(STUN, sqrt(Ringing.update()))
     }
@@ -232,11 +246,6 @@ object Focus {
     private const val WARP_WOBBLE = 0.07f
     private const val WARP_HZ = 1.3
     private const val MIN_PITCH = 0.3f
-    private const val MAX_RUN = 8
-    private const val FLUID_FULL = 6
-    private const val SOLID_FULL = 4
-    private const val DEPTH_MIN = 0.5f
-    private const val DEPTH_EASE = 0.3f
     private const val PAUSE_AT = 0.97f
     private const val NANOS = 1e9
     private const val MAX_STEP = 0.1f

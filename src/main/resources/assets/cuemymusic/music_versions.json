@@ -39,9 +39,35 @@
   {
    "id": "26.2",
    "label": "26.2 Chaos Cubed"
+  },
+  {
+   "id": "26.3",
+   "label": "26.3 Wilderness Bound"
   }
  ],
  "tracks": {
+  "records/11": "1.7",
+  "records/13": "alpha",
+  "records/5": "1.19",
+  "records/blocks": "1.7",
+  "records/bounce": "26.2",
+  "records/cat": "alpha",
+  "records/chirp": "1.7",
+  "records/creator": "1.21",
+  "records/creator_music_box": "1.21",
+  "records/far": "1.7",
+  "records/lava_chicken": "1.21.6",
+  "records/mall": "1.7",
+  "records/mellohi": "1.7",
+  "records/otherside": "1.18",
+  "records/pigstep": "1.16",
+  "records/precipice": "1.21",
+  "records/relic": "1.20",
+  "records/stal": "1.7",
+  "records/strad": "1.7",
+  "records/tears": "1.21.6",
+  "records/wait": "1.7",
+  "records/ward": "1.7",
   "music/game/a_familiar_room": "1.20",
   "music/game/an_ordinary_day": "1.18",
   "music/game/ancestry": "1.19",

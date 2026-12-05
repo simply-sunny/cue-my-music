@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if > 1.8.9 {
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import mix.cuemymusic.client.gui.MusicPage;
@@ -31,3 +32,4 @@ abstract class Mixin_SoundOptionsScreen_Device {
         list.addSmall(label, name);
     }
 }
+//?}

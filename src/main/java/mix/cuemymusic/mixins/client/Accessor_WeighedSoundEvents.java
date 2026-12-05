@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if > 1.8.9 {
 import java.util.List;
 
 import net.minecraft.client.resources.sounds.Sound;
@@ -13,3 +14,4 @@ public interface Accessor_WeighedSoundEvents {
     @Accessor("list")
     List<Weighted<Sound>> getList();
 }
+//?}

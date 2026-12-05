@@ -63,7 +63,10 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var poolPreset = ""
 
     @Include
-    var resumeMusic = true
+    var musicDiscs = false
+
+    @Include
+    var resumeMusic = false
 
     @Include
     var resumePerPool = false
@@ -117,7 +120,10 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var dislikeExplained = false
 
     @Include
-    var pauseOnDeviceLoss = true
+    var pauseOnDeviceLoss = false
+
+    @Include
+    var deviceProfiles = false
 
 
     @Keybind(title = "Open Player", category = "Keybinds", subcategory = "Player")
@@ -163,6 +169,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         eqEnabled = false
         eqGainsRaw = FloatArray(EqPresets.BANDS)
         poolPreset = ""
+        musicDiscs = false
         unfocused = UNFOCUSED_PLAY
         muffleAmount = MUFFLE_DEFAULT
         normalize = false

@@ -2,7 +2,11 @@ package mix.cuemymusic.mixins.client;
 
 import mix.cuemymusic.client.player.CuePlayer;
 import net.minecraft.client.sounds.MusicManager;
+//? if > 1.8.9 {
 import net.minecraft.sounds.Music;
+//?} else {
+/*import net.minecraft.client.sound.MusicManager.Music;*/
+//?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

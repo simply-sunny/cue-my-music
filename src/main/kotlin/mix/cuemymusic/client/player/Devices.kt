@@ -7,10 +7,13 @@ import com.google.gson.JsonParser
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.DeviceProfile
 import mix.cuemymusic.client.config.DeviceProfiles
+//? if > 1.8.9 {
+import mix.cuemymusic.client.library.musicVolume
+import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.mixins.client.Accessor_SoundEngine
 import mix.cuemymusic.mixins.client.Accessor_SoundManager
 import net.minecraft.client.Options
-import net.minecraft.sounds.SoundSource
+//?}
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,10 +38,19 @@ object Devices {
     /** Without the game's prefix. */
     fun display(device: String): String = device.removePrefix(PREFIX)
 
+    //? if > 1.8.9 {
+    const val supported = true
+
     private fun engine() = (mc.soundManager as Accessor_SoundManager).soundEngine as Accessor_SoundEngine
 
     /** The device playing now, or null before the sound engine is up. */
-    fun current(): String? = runCatching { engine().library.currentDeviceName() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    fun current(): String? = runCatching {
+        //? if >= 26.1 {
+        engine().library.currentDeviceName()
+        //?} else {
+        /*engine().library.currentDeviceName*/
+        //?}
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     /** Every output device as the game names them. */
     fun all(): List<String> = runCatching { mc.soundManager.availableSoundDevices.toList() }.getOrDefault(emptyList())
@@ -46,10 +58,16 @@ object Devices {
     /** The device chosen: the one set in the game's Device option, or the one playing while it follows the system. */
     fun selected(): String? {
         val chosen = mc.options.soundDevice().get()
-        return if (Options.isSoundDeviceDefault(chosen)) current()?.let { display(it) } else display(chosen)
+        return if (isDefaultDevice(chosen)) current()?.let { display(it) } else display(chosen)
     }
 
-    fun followsSystem(): Boolean = Options.isSoundDeviceDefault(mc.options.soundDevice().get())
+    fun followsSystem(): Boolean = isDefaultDevice(mc.options.soundDevice().get())
+
+    //? if >= 26.1 {
+    private fun isDefaultDevice(device: String): Boolean = Options.isSoundDeviceDefault(device)
+    //?} else {
+    /*private fun isDefaultDevice(device: String): Boolean = device.isEmpty()*/
+    //?}
 
     fun use(device: String) {
         if (device == mc.options.soundDevice().get()) return
@@ -62,6 +80,21 @@ object Devices {
         mc.options.soundDevice().set("")
         mc.options.save()
     }
+    //?} else {
+    /*const val supported = false
+
+    fun current(): String? = null
+
+    fun all(): List<String> = emptyList()
+
+    fun selected(): String? = null
+
+    fun followsSystem(): Boolean = true
+
+    fun use(device: String) {}
+
+    fun followSystem() {}*/
+    //?}
 
     /** The device music was on has gone. Called before the engine moves to the next one. */
     fun lost(device: String) {
@@ -115,6 +148,7 @@ object Devices {
         runCatching { ProcessBuilder("open", "x-apple.systempreferences:$pane").start() }
     }
 
+    //? if > 1.8.9 {
     fun tick() {
         val now = current()?.takeIf { display(it) != NO_DEVICE } ?: return
         keepProfile(now)
@@ -140,6 +174,11 @@ object Devices {
 
     /** A new device gets its own profile applied; changes to the sound are kept for the device playing. */
     private fun keepProfile(now: String) {
+        if (!CueConfig.deviceProfiles) {
+            lastDevice = null
+            lastLive = null
+            return
+        }
         val name = display(now)
         val live = live()
         if (now != lastDevice) {
@@ -166,14 +205,17 @@ object Devices {
     private fun live() = DeviceProfile(
         CueConfig.eqEnabled,
         CueConfig.eqGainsRaw.toList(),
-        mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC).get(),
+        musicVolume().toDouble(),
     )
 
     private fun apply(profile: DeviceProfile) {
         CueConfig.eqEnabled = profile.eqEnabled
         CueConfig.eqGainsRaw = profile.eq.toFloatArray()
         CueConfig.save()
-        mc.options.getSoundSourceOptionInstance(SoundSource.MUSIC).set(profile.volume)
+        setMusicVolume(profile.volume)
         mc.options.save()
     }
+    //?} else {
+    /*fun tick() {}*/
+    //?}
 }

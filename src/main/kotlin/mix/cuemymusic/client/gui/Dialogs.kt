@@ -22,13 +22,12 @@ import androidx.compose.ui.unit.dp
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.Playlists
 import mix.cuemymusic.client.library.Art
+import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
-import org.lwjgl.sdl.SDLDialog
-import org.lwjgl.sdl.SDL_DialogFileCallback
-import org.lwjgl.sdl.SDL_DialogFileFilter
-import org.lwjgl.system.MemoryUtil
+import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.compose.render.ImageLoader
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.api.TinyFdApi
 import org.polyfrost.oneconfig.api.ui.v1.components.ControlStyle
 import org.polyfrost.oneconfig.api.ui.v1.components.DialogTitle
 import org.polyfrost.oneconfig.api.ui.v1.components.ModalDialog
@@ -38,7 +37,7 @@ import org.polyfrost.oneconfig.api.ui.v1.components.TextField
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import java.nio.file.Files
-import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val DESCRIPTION_MAX = 300
 private const val NAME_MAX = 100
@@ -65,9 +64,13 @@ internal fun Dialogs() {
         ) { Pools.reset(shown.pool) }
         Dialog.ResetSettings -> Confirm(
             "Reset playback settings?",
-            "Restores Pitch, Speed, the Equalizer and the track pool preset to their defaults. Playlists, track pools and Song Settings are unaffected.",
+            "Restores Pitch, Speed, the Equalizer, Music Discs and the track pool preset to their defaults. Playlists, track pools and Song Settings are unaffected.",
             "Reset",
-        ) { CueConfig.resetPlayback() }
+        ) {
+            CueConfig.resetPlayback()
+            MusicLibrary.refresh()
+            CuePlayer.refreshGame()
+        }
         Dialog.DislikeInfo -> ModalDialog(
             onDismiss = ::close,
             title = { DialogTitle("Song disliked") },
@@ -207,34 +210,38 @@ private fun ResetPoolsDialog() {
     }
 }
 
-private var pending: SDL_DialogFileCallback? = null
+private val pickingImage = AtomicBoolean(false)
 
 private fun pickImage(onPicked: (ByteArray?, String?) -> Unit) {
-    if (pending != null) return
-    val callback = SDL_DialogFileCallback.create { _, files, _ ->
-        val path = if (files == 0L) null else MemoryUtil.memGetAddress(files).takeIf { it != 0L }?.let(MemoryUtil::memUTF8)
+    if (!pickingImage.compareAndSet(false, true)) return
+    Thread {
+        var bytes: ByteArray? = null
         var error: String? = null
-        val bytes = path?.let { p ->
-            runCatching { Files.readAllBytes(Path.of(p)) }.getOrNull()?.takeIf { data ->
-                when {
-                    data.size > Playlists.MAX_COVER_BYTES -> {
-                        error = "Image is over 4 MB."
-                        false
+        try {
+            val path = TinyFdApi.getInstance().openFileSelector("Choose cover image", null, arrayOf("*.png", "*.jpg", "*.jpeg"), "Images")
+            if (path != null) {
+                bytes = runCatching { Files.readAllBytes(path) }.getOrNull()?.takeIf { data ->
+                    when {
+                        data.size > Playlists.MAX_COVER_BYTES -> {
+                            error = "Image is over 4 MB."
+                            false
+                        }
+                        runCatching { ImageLoader.fromBytes(data) }.getOrNull() == null -> {
+                            error = "Couldn't read this image. Use a PNG or JPEG."
+                            false
+                        }
+                        else -> true
                     }
-                    runCatching { ImageLoader.fromBytes(data) }.getOrNull() == null -> {
-                        error = "Couldn't read this image. Use a PNG or JPEG."
-                        false
-                    }
-                    else -> true
+                }
+            }
+        } finally {
+            mc.execute {
+                try {
+                    onPicked(bytes, error)
+                } finally {
+                    pickingImage.set(false)
                 }
             }
         }
-        mc.execute {
-            onPicked(bytes, error)
-            pending?.free()
-            pending = null
-        }
-    }
-    pending = callback
-    SDLDialog.SDL_ShowOpenFileDialog(callback, 0L, mc.window.handle(), null as SDL_DialogFileFilter.Buffer?, null as CharSequence?, false)
+    }.apply { isDaemon = true; name = "cuemymusic-file-picker" }.start()
 }

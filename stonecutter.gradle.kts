@@ -4,6 +4,10 @@ plugins {
 
 stonecutter active "26.3" /* [SC] DO NOT EDIT */
 
+stonecutter handlers {
+    inherit("json5", "json")
+}
+
 stonecutter parameters {
     swaps["mod_version"] = "\"${property("mod.version")}\";"
     swaps["minecraft"] = "\"${node.metadata.version}\";"
@@ -25,6 +29,42 @@ stonecutter parameters {
             replace(
                 "com.mojang.blaze3d.platform.NativeImage",
                 "org.polyfrost.oneconfig.internal.legacy.NativeImage",
+            )
+            replace(
+                "net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback",
+                "org.polyfrost.oneconfig.internal.legacy.command.ClientCommandRegistrationCallback",
+            )
+            replace(
+                "net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource",
+                "org.polyfrost.oneconfig.internal.legacy.command.FabricClientCommandSource",
+            )
+            replace(
+                "net.minecraft.resources.Identifier",
+                "net.minecraft.resource.Identifier",
+            )
+            replace(
+                "net.minecraft.client.resources.sounds.SoundInstance",
+                "net.minecraft.client.sound.instance.SoundInstance",
+            )
+            replace(
+                "net.minecraft.client.resources.sounds.AbstractSoundInstance",
+                "net.minecraft.client.sound.instance.AbstractSoundInstance",
+            )
+            replace(
+                "net.minecraft.client.resources.sounds.Sound",
+                "net.minecraft.client.sound.Sound",
+            )
+            replace(
+                "net.minecraft.client.sounds.SoundManager",
+                "net.minecraft.client.sound.system.SoundManager",
+            )
+            replace(
+                "net.minecraft.client.sounds.SoundEngine",
+                "net.minecraft.client.sound.system.SoundEngine",
+            )
+            replace(
+                "net.minecraft.client.sounds.MusicManager",
+                "net.minecraft.client.sound.MusicManager",
             )
         }
 

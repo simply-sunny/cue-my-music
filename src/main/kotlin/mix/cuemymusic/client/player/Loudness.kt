@@ -6,7 +6,17 @@ import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.Store
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Track
+//? if > 1.8.9 {
 import net.minecraft.client.sounds.JOrbisAudioStream
+//?} else {
+/*import paulscode.sound.codecs.CodecJOrbis
+import java.io.InputStream
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandler
+import java.nio.ByteBuffer
+import java.nio.ByteOrder*/
+//?}
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -66,6 +76,7 @@ object Loudness {
     }
 
     private fun measure(track: Track): Entry? {
+        //? if > 1.8.9 {
         val resource = mc.resourceManager.getResource(MusicLibrary.file(track.location)).orElse(null) ?: return null
         resource.open().use { input ->
             val stream = JOrbisAudioStream(input)
@@ -87,6 +98,46 @@ object Loudness {
             while (stream.readChunk(sink)) Unit
             return level(powers, peak)
         }
+        //?} else {
+        /*val resource = runCatching { mc.resourceManager.getResource(MusicLibrary.file(track.location)) }.getOrNull() ?: return null
+        resource.asStream().use { input ->
+            val codec = CodecJOrbis()
+            val url = URL(null, "cuemymusic://loudness", object : URLStreamHandler() {
+                override fun openConnection(u: URL): URLConnection = object : URLConnection(u) {
+                    override fun connect() {}
+                    override fun getInputStream(): InputStream = input
+                }
+            })
+            if (!codec.initialize(url)) return null
+            try {
+                val fmt = codec.audioFormat ?: return null
+                val block = (fmt.sampleRate * BLOCK_SECONDS).toInt() * fmt.channels
+                val powers = ArrayList<Double>()
+                var sum = 0.0
+                var count = 0
+                var peak = 0f
+                while (!codec.endOfStream()) {
+                    val buf = codec.read() ?: break
+                    val bytes = buf.audioData ?: continue
+                    val order = if (fmt.isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
+                    val bb = ByteBuffer.wrap(bytes).order(order)
+                    while (bb.remaining() >= 2) {
+                        val v = bb.getShort() / 32768f
+                        sum += v * v.toDouble()
+                        if (abs(v) > peak) peak = abs(v)
+                        if (++count >= block) {
+                            powers.add(sum / count)
+                            sum = 0.0
+                            count = 0
+                        }
+                    }
+                }
+                return level(powers, peak)
+            } finally {
+                codec.cleanup()
+            }
+        }*/
+        //?}
     }
 
     private fun level(powers: List<Double>, peak: Float): Entry? {

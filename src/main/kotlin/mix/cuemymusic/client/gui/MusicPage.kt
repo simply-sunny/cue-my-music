@@ -70,6 +70,7 @@ import mix.cuemymusic.client.library.PackInfo
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Devices
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.OneConfigUI
 import org.polyfrost.oneconfig.api.ui.v1.components.Chip
@@ -226,6 +227,7 @@ object MusicPage : OneConfigPage(
     }
 
     fun openDevices() {
+        if (!Devices.supported) return
         queueOpen = false
         devicesOpen = true
         open()
@@ -260,6 +262,34 @@ object MusicPage : OneConfigPage(
         go(Detail.Open(found))
     }
 
+    internal fun reconcileLibrary() {
+        fun reconcile(entry: Detail): Detail? = when (entry) {
+            is Detail.Open -> when (val c = entry.collection) {
+                Collection.Liked, Collection.Disliked -> entry
+                is Collection.Playlist -> if (c.playlist in Playlists.all) entry else null
+                is Collection.Album -> if (MusicLibrary.byAlbum(c.album.name).isNotEmpty()) entry else null
+                is Collection.Pack -> MusicLibrary.packs.firstOrNull { it.id == c.pack.id }?.let { Detail.Open(Collection.Pack(it)) }
+                is Collection.Pool -> Pools.get(c.pool.event)?.let { Detail.Open(Collection.Pool(it)) }
+                is Collection.Artist -> if (MusicLibrary.all.any { it.artist == c.name }) entry else null
+            }
+            is Detail.TrackSound -> MusicLibrary.get(entry.track.location)?.let { Detail.TrackSound(it) }
+            Detail.Settings, Detail.EditedSongs -> entry
+        }
+        val keptHistory = history.mapNotNull(::reconcile)
+        history.clear()
+        history.addAll(keptHistory)
+        val keptAhead = ahead.mapNotNull(::reconcile)
+        ahead.clear()
+        ahead.addAll(keptAhead)
+        detail = detail?.let { reconcile(it) ?: history.removeLastOrNull() }
+        selection.picked = emptySet()
+        selection.anchor = -1
+        val currentDialog = dialog
+        if (currentDialog is Dialog.ResetPool) {
+            dialog = Pools.get(currentDialog.pool.event)?.let { Dialog.ResetPool(it) }
+        }
+    }
+
     @Composable
     override fun Content() {
         DisposableEffect(Unit) {
@@ -278,6 +308,7 @@ object MusicPage : OneConfigPage(
         }
         MusicLibrary.revision
         Pools.revision
+        presetRevision
         val query = currentPageSearchQueryOrNull.orEmpty().trim()
         val collections = collections()
         val shown = detail ?: collections.firstOrNull { it is Collection.Album }?.let { Detail.Open(it) } ?: Detail.Settings
@@ -294,7 +325,8 @@ object MusicPage : OneConfigPage(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
-            val side = queueOpen || devicesOpen
+            val showDevices = devicesOpen && Devices.supported
+            val side = queueOpen || showDevices
             var queue = if (side) queueWidth else 0f
             var over = lib + queue + DETAIL_MIN - available
             if (over > 0 && side) {
@@ -324,7 +356,7 @@ object MusicPage : OneConfigPage(
                 }
                 if (side) {
                     QueueHandle()
-                    Box(Modifier.width(queue.dp).fillMaxHeight()) { if (devicesOpen) DevicesPanel() else QueuePanel() }
+                    Box(Modifier.width(queue.dp).fillMaxHeight()) { if (showDevices) DevicesPanel() else QueuePanel() }
                 }
             }
             }

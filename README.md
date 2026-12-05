@@ -25,7 +25,7 @@ Put the jar in `mods`. Open **Music** in OneConfig, run `/cmm`, or bind the Open
 - **Dislike** a song and it is skipped everywhere, the game's music too. **Disliked Songs** lists them.
 - **Track pools:** every place's music is a list you can edit. **Track Pool Preset** swaps them all for an older version's music, or C418 only.
 - **Resume:** music the game stopped, such as on a dimension change, picks up where it left off. A song still playing is never rewound.
-- **Packs:** a resource pack's songs appear as a playlist under its name.
+- **Packs:** a resource pack's songs appear as a playlist under its name, including the active server pack.
 - **Lobby:** the OneClient lobby keeps its own loop. A song you pick plays over it.
 
 ## Settings

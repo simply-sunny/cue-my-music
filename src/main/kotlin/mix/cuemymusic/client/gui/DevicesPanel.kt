@@ -42,6 +42,7 @@ import mix.cuemymusic.client.config.DeviceProfile
 import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.player.Devices
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
 import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
 import org.polyfrost.oneconfig.api.ui.v1.components.Switch
 import org.polyfrost.oneconfig.api.ui.v1.components.Text
@@ -81,11 +82,21 @@ internal fun DevicesPanel() {
                     item { PanelLabel("Other devices") }
                     others.forEach { item(key = it) { DeviceRow(it, false, available) { name -> current = name } } }
                 }
-                item { Spacer(Modifier.height(12.dp)) }
-                item {
-                    Card {
-                        OptionRow("Device settings", null, onClick = { openDeviceSettings() }) {
-                            Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(20.dp))
+                if (current == null && others.isEmpty()) {
+                    item {
+                        EmptyState(
+                            if (Devices.supported) "No output devices found" else "Device switching isn't supported in this version",
+                            icon = "info",
+                        )
+                    }
+                }
+                if (Devices.supported) {
+                    item { Spacer(Modifier.height(12.dp)) }
+                    item {
+                        Card {
+                            OptionRow("Device settings", null, onClick = { openDeviceSettings() }) {
+                                Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(20.dp))
+                            }
                         }
                     }
                 }

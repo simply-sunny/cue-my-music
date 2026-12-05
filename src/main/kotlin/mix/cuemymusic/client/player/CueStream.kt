@@ -5,14 +5,33 @@ import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.dsp.Biquad
 import mix.cuemymusic.client.dsp.Equalizer
 import mix.cuemymusic.client.dsp.PitchTempoProcessor
+//? if > 1.8.9 {
 import net.minecraft.client.sounds.AudioStream
 import net.minecraft.client.sounds.FloatSampleSource
-import org.slf4j.LoggerFactory
+//?} else {
+/*import net.minecraft.resource.Identifier
+import paulscode.sound.ICodec
+import paulscode.sound.SoundBuffer
+import paulscode.sound.codecs.CodecJOrbis
 import java.io.IOException
+import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap*/
+//?}
+import org.slf4j.LoggerFactory
+//? if > 1.8.9 {
+import java.io.IOException
+//?}
 import javax.sound.sampled.AudioFormat
 
+//? if > 1.8.9 {
 class CueStream private constructor(source: AudioStream, private val sound: TrackSound) : FloatSampleSource {
     private val format: AudioFormat = source.format
+//?} else {
+/*class CueStream private constructor(source: ICodec, private val format: AudioFormat, private val sound: TrackSound) {*/
+//?}
     private val channels = format.channels
     private val rate = format.sampleRate
     private val processor = PitchTempoProcessor(channels, rate)
@@ -39,9 +58,13 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         }
     }
 
+    //? if > 1.8.9 {
     override fun getFormat(): AudioFormat = format
 
     override fun readChunk(consumer: FloatConsumer): Boolean {
+    //?} else {
+    /*fun readChunk(consumer: FloatConsumer): Boolean {*/
+    //?}
         while (true) {
             val playing = sound.track
             processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(playing).toDouble()), TrackSettings.speed(playing).toDouble())
@@ -70,7 +93,11 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         }
     }
 
+    //? if > 1.8.9 {
     override fun close() {
+    //?} else {
+    /*fun close() {*/
+    //?}
         closed = true
         source.close()
     }
@@ -102,6 +129,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         private const val SAMPLE_BITS = 16
         private const val LEVEL_EASE = 0.08f
 
+        //? if > 1.8.9 {
         @JvmStatic
         fun wrap(stream: AudioStream, sound: TrackSound): AudioStream {
             val f = stream.format
@@ -111,5 +139,95 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
             }
             return CueStream(stream, sound)
         }
+        //?} else {
+        /*@JvmStatic
+        internal fun wrapCodec(codec: ICodec, sound: TrackSound): CueStream? {
+            val f = codec.audioFormat ?: return null
+            if (f.sampleSizeInBits != SAMPLE_BITS || f.encoding != AudioFormat.Encoding.PCM_SIGNED) {
+                LOGGER.warn("Not processing {}: unsupported format {}", sound.track.location, f)
+                return null
+            }
+            return CueStream(codec, f, sound)
+        }*/
+        //?}
     }
 }
+
+//? if = 1.8.9 {
+/*/** Paulscode ICodec for CuePlayer tracks on 1.8.9: runs decoding through CueStream. */
+class CueCodec : ICodec {
+    private val jorbis = CodecJOrbis()
+    private var cue: CueStream? = null
+    private var eos = false
+
+    override fun reverseByteOrder(b: Boolean) {
+        jorbis.reverseByteOrder(b)
+    }
+
+    override fun initialize(url: URL): Boolean {
+        eos = false
+        cue = null
+        val sound = take(url.toExternalForm())
+        if (!jorbis.initialize(url)) return false
+        if (sound != null) cue = CueStream.wrapCodec(jorbis, sound)
+        return true
+    }
+
+    override fun initialized(): Boolean = jorbis.initialized()
+
+    override fun read(): SoundBuffer? {
+        val stream = cue ?: return jorbis.read().also { if (it == null && jorbis.endOfStream()) eos = true }
+        val fmt = stream.let { jorbis.audioFormat } ?: return null
+        val samples = FloatArray(CHUNK_FRAMES * fmt.channels * 2)
+        var count = 0
+        val collector = FloatConsumer { v ->
+            if (count < samples.size) samples[count++] = v
+        }
+        while (count == 0) {
+            if (!stream.readChunk(collector)) {
+                eos = true
+                return null
+            }
+        }
+        val bytes = ByteArray(count * 2)
+        val order = if (fmt.isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
+        val bb = ByteBuffer.wrap(bytes).order(order)
+        for (i in 0 until count) {
+            val s = (samples[i].coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort()
+            bb.putShort(s)
+        }
+        return SoundBuffer(bytes, fmt)
+    }
+
+    override fun readAll(): SoundBuffer? = null
+
+    override fun endOfStream(): Boolean = eos || (cue == null && jorbis.endOfStream())
+
+    override fun cleanup() {
+        cue?.close() ?: jorbis.cleanup()
+        cue = null
+    }
+
+    override fun getAudioFormat(): AudioFormat? = jorbis.audioFormat
+
+    companion object {
+        const val EXTENSION = "cueogg"
+        private val pending = ConcurrentHashMap<String, ArrayDeque<TrackSound>>()
+
+        @JvmStatic
+        fun registerPending(sound: TrackSound, file: Identifier) {
+            val key = "mcsounddomain:${file.namespace}:${file.path}"
+            synchronized(pending) {
+                pending.getOrPut(key) { ArrayDeque() }.addLast(sound)
+            }
+        }
+
+        private fun take(key: String): TrackSound? = synchronized(pending) {
+            val q = pending[key] ?: return null
+            val hit = q.pollFirst()
+            if (q.isEmpty()) pending.remove(key)
+            hit
+        }
+    }
+}*/
+//?}
