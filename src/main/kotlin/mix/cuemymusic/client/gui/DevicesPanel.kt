@@ -74,6 +74,8 @@ internal fun DevicesPanel() {
         ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 4.dp)) {
                 item { Spacer(Modifier.height(8.dp)) }
+                item { RaveConnectSection() }
+                item { Spacer(Modifier.height(12.dp)) }
                 if (current != null) {
                     item { DeviceRow(current!!, true, available) { current = it } }
                     item { Spacer(Modifier.height(4.dp)) }

@@ -68,6 +68,8 @@ import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.player.Scheduling
+import mix.cuemymusic.client.rave.RaveEntry
+import mix.cuemymusic.client.rave.RaveManager
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
 import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
@@ -119,17 +121,37 @@ internal fun NowPlaying() {
             }
         }
         Column(Modifier.width(420.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
+            val playbackAllowed = RaveManager.canControlPlayback
+            val repeatAllowed = RaveManager.canChangeRepeat
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(Glyphs.PREVIOUS, "Previous", false, TRANSPORT) { CuePlayer.previous() }
-                PlayButton(CuePlayer.isPlaying, TRANSPORT) { CuePlayer.toggle() }
-                GlyphButton(Glyphs.NEXT, "Next", false, TRANSPORT) { CuePlayer.next() }
+                Box(Modifier.graphicsLayer { alpha = if (playbackAllowed) 1f else 0.4f }) {
+                    GlyphButton(Glyphs.PREVIOUS, if (playbackAllowed) "Previous" else "Host disabled playback controls", false, TRANSPORT) {
+                        if (playbackAllowed) CuePlayer.previous()
+                    }
+                }
+                Box(Modifier.graphicsLayer { alpha = if (playbackAllowed) 1f else 0.4f }) {
+                    PlayButton(CuePlayer.isPlaying, TRANSPORT) {
+                        if (playbackAllowed) CuePlayer.toggle()
+                    }
+                }
+                Box(Modifier.graphicsLayer { alpha = if (playbackAllowed) 1f else 0.4f }) {
+                    GlyphButton(Glyphs.NEXT, if (playbackAllowed) "Next" else "Host disabled playback controls", false, TRANSPORT) {
+                        if (playbackAllowed) CuePlayer.next()
+                    }
+                }
                 CuePlayer.repeatRevision
-                val repeatLabel = when (CueConfig.repeat) {
-                    REPEAT_OFF -> "Repeat off"
-                    REPEAT_ONE -> "Repeat one"
+                val activeRepeat = if (RaveManager.active) RaveManager.sharedRepeat else CueConfig.repeat
+                val repeatLabel = when {
+                    !repeatAllowed -> "Host disabled repeat control"
+                    activeRepeat == REPEAT_OFF -> "Repeat off"
+                    activeRepeat == REPEAT_ONE -> "Repeat one"
                     else -> "Repeat all"
                 }
-                GlyphButton(if (CueConfig.repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, CueConfig.repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
+                Box(Modifier.graphicsLayer { alpha = if (repeatAllowed) 1f else 0.4f }) {
+                    GlyphButton(if (activeRepeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, activeRepeat != REPEAT_OFF, TRANSPORT) {
+                        if (repeatAllowed) CuePlayer.cycleRepeat()
+                    }
+                }
             }
             Progress(track)
         }
@@ -139,12 +161,17 @@ internal fun NowPlaying() {
                 if (MusicPage.queueOpen) MusicPage.devicesOpen = false
                 MusicPage.savePrefs()
             }
-            if (Devices.supported) {
-                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Connect to a device", MusicPage.devicesOpen) {
-                    MusicPage.devicesOpen = !MusicPage.devicesOpen
-                    if (MusicPage.devicesOpen) MusicPage.queueOpen = false
-                    MusicPage.savePrefs()
-                }
+            val connectActive = MusicPage.devicesOpen || RaveManager.active || RaveManager.pendingInvite != null
+            val connectLabel = when {
+                MusicPage.devicesOpen -> "Hide Connect"
+                RaveManager.active -> "${RaveManager.hostName}'s Rave"
+                RaveManager.pendingInvite != null -> "Join Rave"
+                else -> "Connect"
+            }
+            GlyphButton(Glyphs.CONNECT, connectLabel, connectActive) {
+                MusicPage.devicesOpen = !MusicPage.devicesOpen
+                if (MusicPage.devicesOpen) MusicPage.queueOpen = false
+                MusicPage.savePrefs()
             }
             Volume()
         }
@@ -224,6 +251,10 @@ internal fun dislike(track: Track) {
 
 @Composable
 internal fun QueuePanel() {
+    if (RaveManager.active) {
+        RaveQueuePanel()
+        return
+    }
     MusicPage.clock.intValue
     CuePlayer.repeatRevision
     CuePlayer.planRevision
@@ -236,6 +267,13 @@ internal fun QueuePanel() {
     val queued = upcoming.filter { it.queued != null }
     val fromList = upcoming.filter { it.queued == null }
     val shownList = fromList.take(QUEUE_LIST_LIMIT)
+    var editMode by remember { mutableStateOf(false) }
+    var selectedKeys by remember { mutableStateOf(emptySet<Long>()) }
+    var anchorIndex by remember { mutableIntStateOf(-1) }
+    if (queued.isEmpty() && editMode) {
+        editMode = false
+        selectedKeys = emptySet()
+    }
     val reorder = quietReorder { from, to -> CuePlayer.moveQueued(from, to) }
     val reorderList = quietReorder { from, to ->
         val a = shownList.getOrNull(from)?.listIndex
@@ -245,8 +283,28 @@ internal fun QueuePanel() {
     val reorderGame = quietReorder { from, to -> CuePlayer.moveGameTrack(from, to) }
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Queue", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
-            if (queued.isNotEmpty()) TextButton("Clear", { CuePlayer.clearQueue() })
+            val header = if (editMode) "Edit queue (${selectedKeys.size})" else "Queue"
+            Text(header, Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
+            if (editMode) {
+                if (selectedKeys.isNotEmpty()) {
+                    TextButton("Remove", {
+                        val toRemove = queued.mapNotNull { it.queued }.filter { it.key in selectedKeys }
+                        toRemove.forEach { CuePlayer.removeQueued(it) }
+                        selectedKeys = emptySet()
+                        anchorIndex = -1
+                    })
+                }
+                TextButton("Done", {
+                    editMode = false
+                    selectedKeys = emptySet()
+                    anchorIndex = -1
+                })
+            } else {
+                if (queued.isNotEmpty()) {
+                    TextButton("Edit", { editMode = true })
+                    TextButton("Clear", { CuePlayer.clearQueue() })
+                }
+            }
             GlyphButton(Glyphs.CLOSE, "Hide queue", false) {
                 MusicPage.queueOpen = false
                 MusicPage.savePrefs()
@@ -260,14 +318,42 @@ internal fun QueuePanel() {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }
-                    item(key = "now") { QueueRow(now, true, null, null, null) }
+                    item(key = "now") { QueueRow(now, true, null, null, onPlay = null) }
                 }
                 if (queued.isNotEmpty()) {
                     item(key = "q:h") { Label("Next in queue") }
                     for ((i, item) in queued.withIndex()) {
-                        item(key = "q:${item.queued!!.key}") {
-                            Box(Modifier.reorderItem(reorder, item.queued.key, i, false)) {
-                                QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
+                        val qItem = item.queued!!
+                        val selected = editMode && qItem.key in selectedKeys
+                        item(key = "q:${qItem.key}") {
+                            Box(Modifier.reorderItem(reorder, qItem.key, i, false)) {
+                                QueueRow(
+                                    track = item.track,
+                                    current = false,
+                                    item = if (editMode) null else qItem,
+                                    handle = if (editMode) null else Modifier.reorderHandle(reorder, qItem.key),
+                                    selected = selected,
+                                    editMode = editMode,
+                                    onSelect = {
+                                        val keys = queued.map { it.queued!!.key }
+                                        when {
+                                            shiftDown() && anchorIndex >= 0 -> {
+                                                val lo = minOf(anchorIndex, i).coerceAtLeast(0)
+                                                val hi = maxOf(anchorIndex, i).coerceAtMost(keys.lastIndex)
+                                                selectedKeys = (lo..hi).map { keys[it] }.toSet()
+                                            }
+                                            controlDown() -> {
+                                                selectedKeys = if (qItem.key in selectedKeys) selectedKeys - qItem.key else selectedKeys + qItem.key
+                                                anchorIndex = i
+                                            }
+                                            else -> {
+                                                selectedKeys = if (qItem.key in selectedKeys) selectedKeys - qItem.key else selectedKeys + qItem.key
+                                                anchorIndex = i
+                                            }
+                                        }
+                                    },
+                                    onPlay = { if (!editMode) CuePlayer.playQueued(qItem) },
+                                )
                             }
                         }
                     }
@@ -302,6 +388,141 @@ internal fun QueuePanel() {
                     item(key = "g:more") { More() }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RaveQueuePanel() {
+    val theme = OneConfigTheme.current
+    val list = rememberLazyListState()
+    val now = RaveManager.currentEntry
+    val entries = RaveManager.sharedQueue
+    var editMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var anchorIndex by remember { mutableIntStateOf(-1) }
+    val reorder = quietReorder { from, to -> RaveManager.submitReorder(from, to) }
+
+    Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val header = if (editMode) "Edit queue (${selectedIds.size})" else "Shared Queue"
+            Text(header, Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
+            if (editMode) {
+                val permittedSelected = entries.filter { it.entryId in selectedIds && RaveManager.canDeleteEntry(it) }.map { it.entryId }
+                if (permittedSelected.isNotEmpty()) {
+                    TextButton("Remove (${permittedSelected.size})", {
+                        RaveManager.submitRemove(permittedSelected)
+                        selectedIds = emptySet()
+                        anchorIndex = -1
+                    })
+                }
+                TextButton("Done", {
+                    editMode = false
+                    selectedIds = emptySet()
+                    anchorIndex = -1
+                })
+            } else if (entries.isNotEmpty()) {
+                TextButton("Edit", { editMode = true })
+            }
+            GlyphButton(Glyphs.CLOSE, "Hide queue", false) {
+                MusicPage.queueOpen = false
+                MusicPage.savePrefs()
+            }
+        }
+        if (now == null && entries.isEmpty()) {
+            EmptyState("Shared queue is empty", icon = "info")
+            return@Column
+        }
+        ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                if (now != null) {
+                    item(key = "rnow:h") { Label("Now playing") }
+                    item(key = "rnow") {
+                        RaveQueueRow(now, current = true, handle = null, selected = false, editMode = false, onSelect = {}, onPlay = null)
+                    }
+                }
+                if (entries.isNotEmpty()) {
+                    item(key = "rq:h") { Label("Next in queue") }
+                    for ((i, entry) in entries.withIndex()) {
+                        val selected = editMode && entry.entryId in selectedIds
+                        item(key = "rq:${entry.entryId}#$i") {
+                            Box(Modifier.reorderItem(reorder, entry.entryId, i, false)) {
+                                RaveQueueRow(
+                                    entry = entry,
+                                    current = false,
+                                    handle = if (!editMode && RaveManager.canReorderQueue) Modifier.reorderHandle(reorder, entry.entryId) else null,
+                                    selected = selected,
+                                    editMode = editMode,
+                                    onSelect = {
+                                        val ids = entries.map { it.entryId }
+                                        when {
+                                            shiftDown() && anchorIndex >= 0 -> {
+                                                val lo = minOf(anchorIndex, i).coerceAtLeast(0)
+                                                val hi = maxOf(anchorIndex, i).coerceAtMost(ids.lastIndex)
+                                                selectedIds = (lo..hi).map { ids[it] }.toSet()
+                                            }
+                                            else -> {
+                                                selectedIds = if (entry.entryId in selectedIds) selectedIds - entry.entryId else selectedIds + entry.entryId
+                                                anchorIndex = i
+                                            }
+                                        }
+                                    },
+                                    onPlay = {
+                                        if (!editMode && RaveManager.canControlPlayback) {
+                                            RaveManager.submitPlayEntry(entry.entryId)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RaveQueueRow(
+    entry: RaveEntry,
+    current: Boolean,
+    handle: Modifier?,
+    selected: Boolean,
+    editMode: Boolean,
+    onSelect: () -> Unit,
+    onPlay: (() -> Unit)?,
+) {
+    val theme = OneConfigTheme.current
+    val canDelete = RaveManager.canDeleteEntry(entry)
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp))
+            .then(if (selected) Modifier.background(theme.componentBackground) else Modifier)
+            .then(
+                when {
+                    editMode -> Modifier.clickable(onClick = onSelect)
+                    onPlay != null -> Modifier.combinedClickable(onClick = {}, onDoubleClick = onPlay)
+                    else -> Modifier
+                },
+            )
+            .then(handle ?: Modifier)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (editMode) {
+            Text(if (selected) "✓" else "○", color = if (selected) OneConfigTheme.accent else theme.textColorSecondary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(entry.title, color = if (current) OneConfigTheme.accent else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (entry.contributorUuid != null) {
+            SkinHead(entry.contributorUuid, entry.contributorName, size = 20.dp)
+        }
+        if (!current && !editMode && canDelete) {
+            GlyphButton(Glyphs.CLOSE, "Remove from queue", false) { RaveManager.submitRemove(listOf(entry.entryId)) }
         }
     }
 }
@@ -345,16 +566,35 @@ private fun Label(text: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?, handle: Modifier?, onPlay: (() -> Unit)?) {
+private fun QueueRow(
+    track: Track,
+    current: Boolean,
+    item: CuePlayer.QueueItem?,
+    handle: Modifier?,
+    selected: Boolean = false,
+    editMode: Boolean = false,
+    onSelect: (() -> Unit)? = null,
+    onPlay: (() -> Unit)? = null,
+) {
     val theme = OneConfigTheme.current
     Row(
         Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp))
-            .then(if (onPlay != null) Modifier.combinedClickable(onClick = {}, onDoubleClick = onPlay) else Modifier)
+            .then(if (selected) Modifier.background(theme.componentBackground) else Modifier)
+            .then(
+                when {
+                    editMode && onSelect != null -> Modifier.clickable(onClick = onSelect)
+                    onPlay != null -> Modifier.combinedClickable(onClick = {}, onDoubleClick = onPlay)
+                    else -> Modifier
+                },
+            )
             .then(handle ?: Modifier)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (editMode && onSelect != null) {
+            Text(if (selected) "✓" else "○", color = if (selected) OneConfigTheme.accent else theme.textColorSecondary)
+        }
         Cover(track.art, 40.dp, Glyphs.NOTE)
         Column(Modifier.weight(1f)) {
             Text(track.title, color = if (current) OneConfigTheme.accent else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)

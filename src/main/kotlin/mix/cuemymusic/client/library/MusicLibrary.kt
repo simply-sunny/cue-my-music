@@ -32,6 +32,8 @@ import net.minecraft.resources.Identifier
 //?}
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -43,6 +45,7 @@ object MusicLibrary {
 
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
     private const val VANILLA = "vanilla"
+    private val audioHashCache = ConcurrentHashMap<Identifier, String>()
 
     private var tracks: Map<Identifier, Track> = emptyMap()
     private var sounds: Map<Identifier, Sound> = emptyMap()
@@ -113,6 +116,23 @@ object MusicLibrary {
 
     fun byPack(packId: String): List<Track> = all.filter { it.packId == packId }
 
+    fun audioHash(location: Identifier): String? {
+        audioHashCache[location]?.let { return it }
+        val res = mc.resourceManager.getResource(file(location)).orElse(null) ?: return null
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            res.open().use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            HexFormat.of().formatHex(digest.digest()).also { audioHashCache[location] = it }
+        }.getOrNull()
+    }
+
     fun file(location: Identifier): Identifier =
         //? if > 1.8.9 {
         location.withPath { "sounds/$it.ogg" }
@@ -162,6 +182,7 @@ object MusicLibrary {
         refreshing = true
         try {
             val gen = measureGeneration.incrementAndGet()
+            audioHashCache.clear()
             Art.clearTextures()
             val manager = mc.soundManager
             val soundCache = (manager as Accessor_SoundManager).soundCache
@@ -222,6 +243,7 @@ object MusicLibrary {
             CuePlayer.onLibraryRefreshed()
             if (loaded) CuePlayer.restoreSession()
             MusicPage.reconcileLibrary()
+            mix.cuemymusic.client.rave.RaveManager.onResourceReloadCompleted()
             revision++
             CuePlayer.release(CuePlayer.Hold.RELOAD)
         } finally {
@@ -276,6 +298,7 @@ object MusicLibrary {
         val unmeasured = HashSet<Resource>()
         try {
             val gen = measureGeneration.incrementAndGet()
+            audioHashCache.clear()
             Art.clearTextures()
             val manager = mc.soundManager
             val registry = (manager as Accessor_SoundManager).registry
@@ -356,6 +379,7 @@ object MusicLibrary {
             CuePlayer.onLibraryRefreshed()
             if (loaded) CuePlayer.restoreSession()
             MusicPage.reconcileLibrary()
+            mix.cuemymusic.client.rave.RaveManager.onResourceReloadCompleted()
             revision++
             CuePlayer.release(CuePlayer.Hold.RELOAD)
         } finally {

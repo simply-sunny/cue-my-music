@@ -84,3 +84,34 @@ stonecutter tasks {
     order("publishModrinth")
     order("publishCurseforge")
 }
+
+tasks.register("twoptest") {
+    group = "rave"
+    description = "Launches two offline 26.3 clients (Player1 host & Player2 guest) for local Rave testing."
+    doLast {
+        val gradlew = rootProject.file(
+            if (System.getProperty("os.name").lowercase().contains("win")) "gradlew.bat" else "gradlew",
+        ).absolutePath
+        val host = ProcessBuilder(gradlew, ":26.3:runRaveHost")
+            .directory(rootProject.projectDir)
+            .inheritIO()
+            .start()
+        val guest = ProcessBuilder(gradlew, ":26.3:runRaveGuest")
+            .directory(rootProject.projectDir)
+            .inheritIO()
+            .start()
+        val hook = Thread {
+            host.destroy()
+            guest.destroy()
+        }
+        Runtime.getRuntime().addShutdownHook(hook)
+        try {
+            host.waitFor()
+            guest.waitFor()
+        } finally {
+            runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
+            host.destroy()
+            guest.destroy()
+        }
+    }
+}

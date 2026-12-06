@@ -108,6 +108,27 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var muffleHit = false
 
     @Include
+    var raveInvitations = true
+
+    @Include
+    var raveAllowPlayback = true
+
+    @Include
+    var raveAllowReorder = true
+
+    @Include
+    var raveAllowDeleteOthers = true
+
+    @Include
+    var raveAllowRepeat = false
+
+    @Include
+    var raveAdoptHostEq = false
+
+    @Include
+    var raveRetainPacks = false
+
+    @Include
     var ringOnExplosion = false
 
     @Include

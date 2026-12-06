@@ -99,6 +99,10 @@ dependencies {
     modImplementation("org.polyfrost.oneconfig:$mcversion-$loader:$oneconfigversion")
     modImplementation("org.polyfrost:polycompose-$mcversion-$loader:$polycomposeversion")
     modCompileOnly("maven.modrinth:evergreenhud:${sc.properties.get<String>("deps.evergreenhud")}")
+    val polyPlusApiJar = rootProject.file("../PolyPlus-rave-api/versions/26.3-fabric/build/libs/polyplus-2.6.1+26.3.jar")
+    if (polyPlusApiJar.exists()) {
+        compileOnly(files(polyPlusApiJar))
+    }
 
     testImplementation("org.junit.jupiter:junit-jupiter:${sc.properties.get<String>("deps.junit")}")
     testImplementation("net.fabricmc:fabric-loader-junit:$loaderversion")
@@ -135,6 +139,21 @@ loom {
     }
 
     runConfigs.remove(runConfigs["server"])
+
+    runConfigs.create("raveHost") {
+        client()
+        ideConfigGenerated(false)
+        runDirectory = rootProject.file("run-host")
+        programArgs("--username", "Player1", "--width", "854", "--height", "480")
+        jvmArguments.add("-Dcmm.rave.loopback=true")
+    }
+    runConfigs.create("raveGuest") {
+        client()
+        ideConfigGenerated(false)
+        runDirectory = rootProject.file("run-guest")
+        programArgs("--username", "Player2", "--width", "854", "--height", "480")
+        jvmArguments.add("-Dcmm.rave.loopback=true")
+    }
 }
 
 java {

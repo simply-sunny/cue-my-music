@@ -636,7 +636,7 @@ internal fun EditedSongsView() {
     }
 }
 
-private fun shiftDown(): Boolean =
+internal fun shiftDown(): Boolean =
     //? if >= 1.21.10 {
     mc.hasShiftDown()
     //?} else if > 1.8.9 {
@@ -645,7 +645,7 @@ private fun shiftDown(): Boolean =
     /*Screen.isShiftDown()*/
     //?}
 
-private fun controlDown(): Boolean =
+internal fun controlDown(): Boolean =
     //? if >= 1.21.10 {
     mc.hasControlDown()
     //?} else if > 1.8.9 {

@@ -5,6 +5,7 @@ import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.dsp.Biquad
 import mix.cuemymusic.client.dsp.Equalizer
 import mix.cuemymusic.client.dsp.PitchTempoProcessor
+import mix.cuemymusic.client.rave.RaveManager
 //? if > 1.8.9 {
 import net.minecraft.client.sounds.AudioStream
 import net.minecraft.client.sounds.FloatSampleSource
@@ -67,8 +68,12 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     //?}
         while (true) {
             val playing = sound.track
-            processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(playing).toDouble()), TrackSettings.speed(playing).toDouble())
-            eq.setGains(TrackSettings.eq(playing))
+            val effectivePitch = RaveManager.effectivePitch(playing, TrackSettings.pitch(playing))
+            val effectiveSpeed = RaveManager.effectiveSpeed(playing, TrackSettings.speed(playing)) * RaveManager.tempoNudgeFactor
+            processor.setParams(PitchTempoProcessor.semitonesToRatio(effectivePitch.toDouble()), effectiveSpeed.toDouble())
+            val eqBands = RaveManager.effectiveEqBands(TrackSettings.eq(playing))
+            val eqOn = RaveManager.effectiveEqEnabled(TrackSettings.eq(playing).any { it != 0f })
+            eq.setGains(if (eqOn) eqBands else FloatArray(6))
             if (processor.available > 0) {
                 emit(consumer, out, processor.take(out, 0, CHUNK_FRAMES))
                 return true

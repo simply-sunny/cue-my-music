@@ -2,7 +2,9 @@
 
 package mix.cuemymusic.client
 
+import mix.cuemymusic.client.compat.rave.RaveBridgeLoader
 import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.rave.RaveManager
 import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.config.Dislikes
 import mix.cuemymusic.client.config.Likes
@@ -27,6 +29,7 @@ object CueMyMusicClient : ClientModInitializer {
         TrackSettings.load()
         MusicLibrary.initialize()
         CuePlayer.initialize()
+        RaveManager.initialize(RaveBridgeLoader.load())
         OneConfigPages.registerIfAbsent(MusicPage)
         CueCommands.register()
     }

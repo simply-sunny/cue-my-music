@@ -20,6 +20,7 @@ import mix.cuemymusic.client.library.Presets
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.player.Settling
 import mix.cuemymusic.client.player.Settling.Effect
+import mix.cuemymusic.client.rave.RaveManager
 import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -148,12 +149,14 @@ private fun PlaybackSettings() {
     revision
     fun changed() {
         CueConfig.save()
+        if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
         revision++
     }
     fun updateEqualizer(gains: FloatArray) {
         if (CueConfig.eqGainsRaw.contentEquals(gains)) return
         CueConfig.eqGainsRaw = gains
         Settling.mark(Effect.EQ)
+        if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
         revision++
     }
     val options = mc.options
@@ -268,6 +271,12 @@ private fun PlaybackSettings() {
                             }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
                         }
                     }
+                    OptionRow("Rave Invitations", "Show a notification when a party member starts a Rave.", divider = true) {
+                        Switch(CueConfig.raveInvitations, {
+                            CueConfig.raveInvitations = it
+                            changed()
+                        }, label = "Rave Invitations")
+                    }
                     if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
                         OptionRow("Media Controls", "Which music the media widget and HUD control.", divider = true) {
                             Select(CueConfig.mediaSource, MEDIA_CHOICES, {
@@ -284,23 +293,35 @@ private fun PlaybackSettings() {
                 Card {
                     OptionRow("Pitch", null) {
                         SettlingBar(Effect.PITCH)
-                        SliderField(CueConfig.pitch, {
-                            if (CueConfig.pitch != it) {
+                        SliderField(if (RaveManager.isGuest) RaveManager.sharedPitch else CueConfig.pitch, {
+                            if (!RaveManager.isGuest && CueConfig.pitch != it) {
                                 CueConfig.pitch = it
                                 Settling.mark(Effect.PITCH)
+                                if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
                                 revision++
                             }
-                        }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() })
+                        }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = {
+                            if (!RaveManager.isGuest) {
+                                CueConfig.save()
+                                if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
+                            }
+                        })
                     }
                     OptionRow("Speed", null, divider = true) {
                         SettlingBar(Effect.SPEED)
-                        SpeedField(CueConfig.speed, {
-                            if (CueConfig.speed != it) {
+                        SpeedField(if (RaveManager.isGuest) RaveManager.sharedSpeed else CueConfig.speed, {
+                            if (!RaveManager.isGuest && CueConfig.speed != it) {
                                 CueConfig.speed = it
                                 Settling.mark(Effect.SPEED)
+                                if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
                                 revision++
                             }
-                        }, { CueConfig.save() })
+                        }, {
+                            if (!RaveManager.isGuest) {
+                                CueConfig.save()
+                                if (RaveManager.isHost) RaveManager.onHostSettingsChanged()
+                            }
+                        })
                     }
                     OptionRow("Normalize Loudness", "Brings loud and quiet songs to one level.", divider = true) {
                         Switch(CueConfig.normalize, {

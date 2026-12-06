@@ -5,6 +5,7 @@ import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
 import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
+import mix.cuemymusic.client.rave.RaveManager
 import net.minecraft.core.BlockPos
 //? if > 1.8.9 {
 import net.minecraft.tags.FluidTags
@@ -231,6 +232,10 @@ object Focus {
 
     /** Pause mode: fade out, pause, and pick up again on return unless the player took over meanwhile. */
     private fun pauseWhileAway(mode: Int, away: Boolean, eased: Float) {
+        if (RaveManager.active) {
+            pausedByFocus = false
+            return
+        }
         if (mode == UNFOCUSED_PAUSE && away) {
             if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.pauseForFocus()) pausedByFocus = true
         } else if (pausedByFocus) {

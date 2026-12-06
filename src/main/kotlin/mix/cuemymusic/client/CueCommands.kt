@@ -23,6 +23,7 @@ import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.rave.RaveManager
 import mix.cuemymusic.client.player.Scheduling
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 //? if >= 26.1 {
@@ -104,6 +105,7 @@ internal object CueCommands {
                     })
                     .then(repeat())
                     .then(volume())
+                    .then(rave())
                     .then(literal("settings").executes { open { MusicPage.openSettings() } })
                     .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
                     .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CueConfig.speed = it })
@@ -139,6 +141,33 @@ internal object CueCommands {
         openPage = action
         return 1
     }
+
+    private fun rave(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("rave")
+            .executes { open { MusicPage.openDevices() } }
+            .then(literal("start").executes { ctx ->
+                if (RaveManager.startRave()) {
+                    ctx.source.sendFeedback(Component.literal("Started a Rave."))
+                } else {
+                    ctx.source.sendError(Component.literal(RaveManager.statusBanner ?: "Cannot start a Rave right now."))
+                }
+                1
+            })
+            .then(literal("join").executes { ctx ->
+                RaveManager.joinRave()
+                ctx.source.sendFeedback(Component.literal("Joining Rave..."))
+                1
+            })
+            .then(literal("leave").executes { ctx ->
+                RaveManager.leaveRave()
+                ctx.source.sendFeedback(Component.literal("Left the Rave."))
+                1
+            })
+            .then(literal("end").executes { ctx ->
+                RaveManager.endRave()
+                ctx.source.sendFeedback(Component.literal("Ended the Rave."))
+                1
+            })
 
     // /cmm device: where the music plays, and what the current device does when it comes and goes.
     private fun device(): LiteralArgumentBuilder<FabricClientCommandSource> =

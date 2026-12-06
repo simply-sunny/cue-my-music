@@ -20,6 +20,8 @@ import mix.cuemymusic.client.library.mcId
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.parseId
 import mix.cuemymusic.client.library.setMusicVolume
+import mix.cuemymusic.client.rave.RaveManager
+import mix.cuemymusic.client.rave.SoloSnapshot
 import mix.cuemymusic.mixins.client.Accessor_MusicManager
 //? if = 1.8.9 {
 /*import mix.cuemymusic.mixins.client.Accessor_SoundManager
@@ -102,6 +104,8 @@ object CuePlayer {
     private var sound: TrackSound? = null
     private var heard = false
     private var startedAt = 0L
+    internal var estimatedStartupLatencySec = 0.12
+        private set
     private var offset = 0.0
     private var pausedAt = 0.0
     private var gameHeld: Remembered? = null
@@ -137,6 +141,8 @@ object CuePlayer {
 
     val isPlaying: Boolean get() = if (current != null && !(idle && gameSong != null)) playing else gameSong != null
 
+    internal val isSoundHeard: Boolean get() = sound != null && heard
+
     internal val audibleSound: TrackSound?
         get() = when {
             !isPlaying -> null
@@ -147,7 +153,7 @@ object CuePlayer {
 
     val manual: Boolean get() = current != null && playing
 
-    val suppressesAmbience: Boolean get() = overrideAmbience && manual
+    val suppressesAmbience: Boolean get() = (overrideAmbience && manual) || RaveManager.active
 
     val currentList: List<Track> get() = list
 
@@ -156,14 +162,14 @@ object CuePlayer {
             val track = nowPlaying ?: return 0.0
             val raw = when {
                 current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
-                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
+                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * RaveManager.effectiveSpeed(current, TrackSettings.speed(current))
                 sound != null -> offset
                 else -> pausedAt
             }
             return if (track.seconds.isNaN()) raw else raw.coerceIn(0.0, track.seconds)
         }
 
-    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held
+    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || RaveManager.active
 
     fun initialize() {
         eventHandler { _: TickEvent.End -> tick() }
@@ -171,6 +177,13 @@ object CuePlayer {
 
     fun play(key: String, tracks: List<Track>, at: Int, from: Double = 0.0) {
         if (at !in tracks.indices) return
+        if (RaveManager.active) {
+            if (!RaveManager.canControlPlayback) return
+            val wasIdle = RaveManager.currentEntry == null
+            RaveManager.submitEnqueue(listOf(tracks[at]), playNext = true)
+            if (!wasIdle) RaveManager.submitNext()
+            return
+        }
         list = tracks
         listKey = key
         index = at
@@ -189,6 +202,10 @@ object CuePlayer {
     }
 
     fun toggle() {
+        if (RaveManager.active) {
+            RaveManager.submitPlayPause(!playing)
+            return
+        }
         when {
             (current == null || (idle && gameSong != null)) && adoptGameSong() -> pause()
             current == null -> startGameMusic()
@@ -201,6 +218,10 @@ object CuePlayer {
     }
 
     fun pause() {
+        if (RaveManager.active) {
+            RaveManager.submitPlayPause(false)
+            return
+        }
         if (current == null) return
         pausedAt = position
         stopSound()
@@ -221,6 +242,10 @@ object CuePlayer {
     }
 
     fun next() {
+        if (RaveManager.active) {
+            RaveManager.submitNext()
+            return
+        }
         if (current == null || (idle && gameSong != null)) {
             if (gameSong != null) return skipGame()
             return startGameMusic()
@@ -271,12 +296,21 @@ object CuePlayer {
     }
 
     fun cycleRepeat() {
+        if (RaveManager.active) {
+            if (!RaveManager.canChangeRepeat) return
+            RaveManager.submitRepeat((RaveManager.sharedRepeat + 1) % 3)
+            return
+        }
         CueConfig.repeat = (CueConfig.repeat + 1) % 3
         CueConfig.save()
         repeatRevision++
     }
 
     fun previous() {
+        if (RaveManager.active) {
+            RaveManager.submitPrevious()
+            return
+        }
         if (current == null && !adoptGameSong()) return
         explicit()
         if (position > RESTART_SECONDS) return seek(0.0)
@@ -304,6 +338,10 @@ object CuePlayer {
     }
 
     fun seek(seconds: Double) {
+        if (RaveManager.active) {
+            RaveManager.submitSeek(seconds)
+            return
+        }
         val followingGame = current == null || (idle && gameSong != null)
         if (followingGame && !adoptGameSong()) return
         val track = current ?: return
@@ -320,6 +358,10 @@ object CuePlayer {
     fun enqueue(track: Track, source: String? = null) = enqueueAll(listOf(track), source)
 
     fun enqueueAll(tracks: List<Track>, source: String? = null) {
+        if (RaveManager.active) {
+            RaveManager.submitEnqueue(tracks, playNext = false)
+            return
+        }
         queue.addAll(tracks.map { QueueItem(it, source) })
         if (current == null) {
             explicit()
@@ -328,6 +370,10 @@ object CuePlayer {
     }
 
     fun playNext(tracks: List<Track>, source: String? = null) {
+        if (RaveManager.active) {
+            RaveManager.submitEnqueue(tracks, playNext = true)
+            return
+        }
         queue.addAll(0, tracks.map { QueueItem(it, source) })
         if (current == null) {
             explicit()
@@ -336,10 +382,15 @@ object CuePlayer {
     }
 
     fun removeQueued(item: QueueItem) {
+        if (RaveManager.active) return
         queue.remove(item)
     }
 
     fun moveQueued(from: Int, to: Int) {
+        if (RaveManager.active) {
+            RaveManager.submitReorder(from, to)
+            return
+        }
         if (from !in queue.indices || to !in queue.indices) return
         queue.add(to, queue.removeAt(from))
     }
@@ -566,6 +617,10 @@ object CuePlayer {
     }
 
     private fun advance(ended: Boolean) {
+        if (RaveManager.active) {
+            if (RaveManager.isHost && ended) RaveManager.onHostTrackEnded()
+            return
+        }
         if (ended && CueConfig.repeat == REPEAT_ONE) {
             val active = current
             if (active != null && MusicLibrary.get(active.location) != null) return start(active, 0.0)
@@ -802,6 +857,7 @@ object CuePlayer {
     }
 
     private fun tick() {
+        RaveManager.tick()
         trackHistory()
         Devices.tick()
         Integrations.tick()
@@ -811,8 +867,11 @@ object CuePlayer {
         if (active != null && held.isEmpty()) {
             if (isSoundActive(active)) {
                 if (!heard) {
+                    val now = System.nanoTime()
+                    val sampleLatency = ((now - startedAt) / NANOS).coerceIn(0.0, 1.5)
+                    estimatedStartupLatencySec = estimatedStartupLatencySec * 0.6 + sampleLatency * 0.4
                     heard = true
-                    startedAt = System.nanoTime()
+                    startedAt = now
                 }
             } else if (heard || System.nanoTime() - startedAt > START_TIMEOUT_NS) {
                 val track = current
@@ -820,10 +879,14 @@ object CuePlayer {
                 if (heard && track != null && !track.seconds.isNaN() && at < track.seconds - END_MARGIN) start(track, at) else advance(true)
             }
         }
-        followContext()
-        if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
-        if (current == null || idle) followGame()
-        if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
+        if (!RaveManager.active) {
+            followContext()
+            if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
+            if (current == null || idle) followGame()
+        } else if (current == null) {
+            silenceGame()
+        }
+        if (!RaveManager.active && ++ticks % SAVE_EVERY_TICKS == 0) saveSession()
     }
 
     private fun silenceGame() {
@@ -1067,5 +1130,71 @@ object CuePlayer {
         pausedAt = root["at"]?.asDouble ?: 0.0
         playing = false
         idle = true
+    }
+
+    internal fun captureSoloSnapshot(): SoloSnapshot = SoloSnapshot(
+        currentTrackId = current?.id,
+        positionSeconds = position,
+        wasPlaying = playing,
+        repeat = CueConfig.repeat,
+        listKey = listKey,
+        listTrackIds = list.map { it.id },
+        listIndex = index,
+        queue = queue.map { it.track.id to it.source },
+    )
+
+    internal fun restoreSoloSnapshot(snapshot: SoloSnapshot) {
+        stopSound()
+        CueConfig.repeat = snapshot.repeat
+        CueConfig.save()
+        repeatRevision++
+        queue.clear()
+        snapshot.queue.forEach { (id, src) ->
+            parseId(id)?.let(MusicLibrary::get)?.let { queue.add(QueueItem(it, src)) }
+        }
+        list = snapshot.listTrackIds.mapNotNull { parseId(it)?.let(MusicLibrary::get) }
+        listKey = snapshot.listKey
+        index = snapshot.listIndex.coerceIn(-1, list.lastIndex)
+        val track = snapshot.currentTrackId?.let(::parseId)?.let(MusicLibrary::get)
+        if (track == null) {
+            current = null
+            playing = false
+            pausedAt = 0.0
+            idle = true
+        } else if (snapshot.wasPlaying) {
+            explicit()
+            start(track, snapshot.positionSeconds)
+        } else {
+            current = track
+            pausedAt = snapshot.positionSeconds
+            playing = false
+            idle = false
+        }
+    }
+
+    internal fun replaceQueue(items: List<QueueItem>) {
+        queue.clear()
+        queue.addAll(items)
+    }
+
+    internal fun applyRavePlayback(track: Track?, positionSeconds: Double, shouldPlay: Boolean) {
+        if (track == null) {
+            stopSound()
+            current = null
+            playing = false
+            pausedAt = 0.0
+            idle = false
+            return
+        }
+        explicit()
+        if (shouldPlay) {
+            start(track, positionSeconds)
+        } else {
+            stopSound()
+            current = track
+            pausedAt = positionSeconds
+            playing = false
+            idle = false
+        }
     }
 }
