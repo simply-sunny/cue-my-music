@@ -7,20 +7,27 @@ import com.google.gson.JsonParser
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.DeviceProfile
 import mix.cuemymusic.client.config.DeviceProfiles
-//? if > 1.8.9 {
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.setMusicVolume
+//? if > 1.8.9 {
 import mix.cuemymusic.mixins.client.Accessor_SoundEngine
 import mix.cuemymusic.mixins.client.Accessor_SoundManager
 import net.minecraft.client.Options
+//?} else {
+/*import org.lwjgl.openal.ALC10
+import org.lwjgl.openal.ALC11
+import org.lwjgl.openal.ALUtil
+import org.lwjgl.openal.SOFTReopenDevice
+import paulscode.sound.SoundSystemConfig
+import org.slf4j.LoggerFactory*/
 //?}
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The computer's output devices and what the player does as they come and go. Picking one sets the
- * game's own Device option, so every sound moves with the music. Each device keeps a profile (EQ,
+ * The computer's output devices and what the player does as they come and go. Picking one moves every
+ * sound with the music: newer versions set the game's own Device option, 1.8.9 reopens the game's OpenAL device. Each device keeps a profile (EQ,
  * music volume, whether it pauses on disconnect, whether music moves to it when it connects).
  */
 object Devices {
@@ -80,20 +87,83 @@ object Devices {
         mc.options.soundDevice().set("")
         mc.options.save()
     }
+
+    /** The device set by name, or blank while the music follows the system. */
+    private fun chosen(): String = if (followsSystem()) "" else mc.options.soundDevice().get()
+
+    private fun bringTo(device: String) {
+        if (mc.options.soundDevice().get() == device) engine().reloadEngine() else use(device)
+    }
+
+    /** The game itself watches for lost and changed devices. */
+    private fun watch(now: String, available: List<String>) {}
     //?} else {
-    /*const val supported = false
+    /*const val supported = true
 
-    fun current(): String? = null
+    private const val ALC_CONNECTED = 0x313
+    private val LOGGER = LoggerFactory.getLogger("cuemymusic")
+    private var lastDefault: String? = null
 
-    fun all(): List<String> = emptyList()
+    private fun handle(): Long {
+        val context = ALC10.alcGetCurrentContext()
+        return if (context == 0L) 0L else ALC10.alcGetContextsDevice(context)
+    }
 
-    fun selected(): String? = null
+    fun current(): String? {
+        val device = handle()
+        if (device == 0L) return null
+        return ALC10.alcGetString(device, ALC11.ALC_ALL_DEVICES_SPECIFIER)?.takeIf { it.isNotEmpty() }
+    }
 
-    fun followsSystem(): Boolean = true
+    fun all(): List<String> =
+        if (handle() == 0L) emptyList() else ALUtil.getStringList(0L, ALC11.ALC_ALL_DEVICES_SPECIFIER).orEmpty()
 
-    fun use(device: String) {}
+    private fun chosen(): String = CueConfig.outputDevice
 
-    fun followSystem() {}*/
+    fun selected(): String? = chosen().ifEmpty { current().orEmpty() }.takeIf { it.isNotEmpty() }?.let { display(it) }
+
+    fun followsSystem(): Boolean = chosen().isEmpty()
+
+    fun use(device: String) {
+        if (device == chosen()) return
+        CueConfig.outputDevice = device
+        CueConfig.save()
+        reopen(device)
+    }
+
+    fun followSystem() {
+        if (followsSystem()) return
+        CueConfig.outputDevice = ""
+        CueConfig.save()
+        reopen(null)
+    }
+
+    private fun bringTo(device: String) = reopen(device)
+
+    /** Moves the open device, and everything playing on it, to another output. Null is the system's default. */
+    private fun reopen(device: String?) {
+        synchronized(SoundSystemConfig.THREAD_SYNC) {
+            val open = handle()
+            if (open == 0L) return
+            if (!ALC10.alcIsExtensionPresent(open, "ALC_SOFT_reopen_device")) {
+                LOGGER.warn("This OpenAL can't switch output devices")
+            } else if (!SOFTReopenDevice.alcReopenDeviceSOFT(open, device as CharSequence?, null as IntArray?)) {
+                LOGGER.warn("Could not switch to {}", device ?: "the default device")
+            }
+        }
+    }
+
+    private fun watch(now: String, available: List<String>) {
+        val gone = now !in available || ALC10.alcGetInteger(handle(), ALC_CONNECTED) == 0
+        val default = ALC10.alcGetString(0L, ALC11.ALC_DEFAULT_ALL_DEVICES_SPECIFIER)
+        if (gone) {
+            lost(now)
+            reopen(chosen().takeIf { it in available && it != now })
+        } else if (default != lastDefault && lastDefault != null && followsSystem()) {
+            reopen(null)
+        }
+        lastDefault = default
+    }*/
     //?}
 
     /** The device music was on has gone. Called before the engine moves to the next one. */
@@ -148,7 +218,6 @@ object Devices {
         runCatching { ProcessBuilder("open", "x-apple.systempreferences:$pane").start() }
     }
 
-    //? if > 1.8.9 {
     fun tick() {
         val now = current()?.takeIf { display(it) != NO_DEVICE } ?: return
         keepProfile(now)
@@ -156,9 +225,9 @@ object Devices {
         val name = display(now)
         if (pausedFor != null && CuePlayer.isPlaying) pausedFor = null
         val available = all()
+        watch(now, available)
         tried.retainAll(available.toSet())
-        val chosen = mc.options.soundDevice().get()
-        val wanted = chosen.takeIf { !followsSystem() && it in available && it != now && it !in tried }
+        val wanted = chosen().takeIf { it.isNotEmpty() && it in available && it != now && it !in tried }
         if (wanted != null) {
             tried += wanted
             bringTo(wanted)
@@ -166,10 +235,6 @@ object Devices {
             pausedFor = null
             CuePlayer.resumeAfterFocus()
         }
-    }
-
-    private fun bringTo(device: String) {
-        if (mc.options.soundDevice().get() == device) engine().reloadEngine() else use(device)
     }
 
     /** A new device gets its own profile applied; changes to the sound are kept for the device playing. */
@@ -215,7 +280,4 @@ object Devices {
         setMusicVolume(profile.volume)
         mc.options.save()
     }
-    //?} else {
-    /*fun tick() {}*/
-    //?}
 }

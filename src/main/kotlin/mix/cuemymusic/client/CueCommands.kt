@@ -111,7 +111,9 @@ internal object CueCommands {
                     .then(frequency())
                     .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
                     .then(booleanSetting("muffle-submerged") { CueConfig.muffleSubmerged = it })
+                    //? if > 1.8.9 {
                     .then(booleanSetting("muffle-on-hit") { CueConfig.muffleHit = it })
+                    //?}
                     .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
                     .then(literal("submerged-amount").then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->

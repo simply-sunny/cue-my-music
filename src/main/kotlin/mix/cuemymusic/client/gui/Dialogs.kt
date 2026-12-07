@@ -25,6 +25,7 @@ import mix.cuemymusic.client.library.Art
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Scheduling
 import org.polyfrost.compose.render.ImageLoader
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.api.TinyFdApi
@@ -62,15 +63,7 @@ internal fun Dialogs() {
             "Restores its default songs. Other pools are unaffected.",
             "Reset",
         ) { Pools.reset(shown.pool) }
-        Dialog.ResetSettings -> Confirm(
-            "Reset playback settings?",
-            "Restores Pitch, Speed, the Equalizer, Music Discs and the track pool preset to their defaults. Playlists, track pools and Song Settings are unaffected.",
-            "Reset",
-        ) {
-            CueConfig.resetPlayback()
-            MusicLibrary.refresh()
-            CuePlayer.refreshGame()
-        }
+        is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
         Dialog.DislikeInfo -> ModalDialog(
             onDismiss = ::close,
             title = { DialogTitle("Song disliked") },
@@ -78,6 +71,29 @@ internal fun Dialogs() {
         ) {
             Text("Disliked songs never play on their own, even from a track pool. They still play when you pick them or add them to the queue.", color = OneConfigTheme.current.textColorSecondary)
         }
+    }
+}
+
+@Composable
+private fun ResetSettingsDialog(scope: ResetScope) {
+    val (name, restored) = when (scope) {
+        ResetScope.MUSIC -> "music" to "Music Frequency, the track pool preset, Music Discs and Resume"
+        ResetScope.SOUND -> "sound" to "Pitch, Speed, Normalize Loudness and the Equalizer"
+        ResetScope.REACTIONS -> "reaction" to "every setting on the Reactions tab"
+    }
+    Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {
+        when (scope) {
+            ResetScope.MUSIC -> {
+                CueConfig.resetMusic()
+                MusicLibrary.refresh()
+                Scheduling.apply()
+                CuePlayer.clearRememberedPools()
+                CuePlayer.refreshGame()
+            }
+            ResetScope.SOUND -> CueConfig.resetSound()
+            ResetScope.REACTIONS -> CueConfig.resetReactions()
+        }
+        refreshSettings()
     }
 }
 

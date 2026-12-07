@@ -14,6 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -174,7 +177,7 @@ sealed class Collection(val key: String, val title: String) {
     override fun hashCode(): Int = key.hashCode()
 }
 
-internal enum class Shelf(val label: String) { PLAYLISTS("Playlists"), POOLS("Track pools"), ARTISTS("Artists") }
+internal enum class Shelf(val label: String) { PLAYLISTS("Playlists"), ALBUMS("Albums"), PACKS("Resource packs"), POOLS("Track pools"), ARTISTS("Artists") }
 
 internal sealed interface Detail {
     class Open(val collection: Collection) : Detail
@@ -183,13 +186,15 @@ internal sealed interface Detail {
     data object EditedSongs : Detail
 }
 
+internal enum class ResetScope { MUSIC, SOUND, REACTIONS }
+
 internal sealed interface Dialog {
     class Create(val adding: List<Track>) : Dialog
     class Details(val playlist: Playlists.Playlist) : Dialog
     class DeletePlaylist(val playlist: Playlists.Playlist) : Dialog
     data object ResetPools : Dialog
     class ResetPool(val pool: Pools.Pool) : Dialog
-    data object ResetSettings : Dialog
+    class ResetSettings(val scope: ResetScope) : Dialog
     data object DislikeInfo : Dialog
 }
 
@@ -218,6 +223,10 @@ object MusicPage : OneConfigPage(
     private var libraryWidth by mutableFloatStateOf(LIBRARY_DEFAULT)
     private var collapsed by mutableStateOf(false)
     private var queueWidth by mutableFloatStateOf(QUEUE_DEFAULT)
+    /** What the last layout showed, which is narrower than the saved widths in a small window. */
+    private var shownLibrary = LIBRARY_DEFAULT
+    private var shownQueue = QUEUE_DEFAULT
+    private var room = 0f
     private var showing = false
     private var prefsLoaded = false
 
@@ -348,6 +357,9 @@ object MusicPage : OneConfigPage(
             }
             narrow = !collapsed && over > 0
             if (narrow) lib = LIBRARY_COLLAPSED
+            shownLibrary = lib
+            shownQueue = queue
+            room = available
             Row(Modifier.fillMaxSize()) {
                 Library(collections, shown, lib)
                 ResizeHandle()
@@ -373,56 +385,76 @@ object MusicPage : OneConfigPage(
     }
 
     @Composable
-    private fun ResizeHandle() {
-        val density = LocalDensity.current
-        Box(
-            Modifier.width(7.dp).fillMaxHeight().pointerInput(Unit) {
-                var raw = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { raw = if (collapsed) LIBRARY_COLLAPSED else libraryWidth },
-                    onDragEnd = { savePrefs() },
-                ) { change, amount ->
-                    change.consume()
-                    raw += amount / density.density
-                    if (raw < LIBRARY_MIN - COLLAPSE_SNAP) {
-                        collapsed = true
-                    } else {
-                        collapsed = false
-                        libraryWidth = raw.coerceIn(LIBRARY_MIN, LIBRARY_MAX)
-                    }
-                }
-            },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.width(1.dp).fillMaxHeight().background(OneConfigTheme.current.componentBackground))
+    private fun ResizeHandle() = DragHandle(
+        start = { shownLibrary },
+        direction = 1f,
+    ) { raw ->
+        if (raw < LIBRARY_MIN - COLLAPSE_SNAP) {
+            collapsed = true
+        } else {
+            collapsed = false
+            // No wider than what fits, so the handle stays under the pointer.
+            val beside = if (shownQueue > 0f) QUEUE_MIN else 0f
+            libraryWidth = raw.coerceIn(LIBRARY_MIN, (room - DETAIL_MIN - beside).coerceIn(LIBRARY_MIN, LIBRARY_MAX))
         }
     }
 
     @Composable
-    private fun QueueHandle() {
+    private fun QueueHandle() = DragHandle(
+        start = { shownQueue },
+        direction = -1f,
+    ) { raw ->
+        if (raw < QUEUE_MIN - COLLAPSE_SNAP) {
+            queueOpen = false
+            devicesOpen = false
+            savePrefs()
+        } else {
+            val beside = if (collapsed) LIBRARY_COLLAPSED else LIBRARY_MIN
+            queueWidth = raw.coerceIn(QUEUE_MIN, (room - DETAIL_MIN - beside).coerceIn(QUEUE_MIN, QUEUE_MAX))
+            // The library gives way first, or it would take the new width straight back from this panel.
+            if (!collapsed && !narrow) libraryWidth = minOf(libraryWidth, (room - DETAIL_MIN - queueWidth).coerceAtLeast(LIBRARY_MIN))
+        }
+    }
+
+    /** A divider dragged sideways. [resize] gets the width the pointer asks for, counted from the width on screen. */
+    @Composable
+    private fun DragHandle(start: () -> Float, direction: Float, resize: (Float) -> Unit) {
         val density = LocalDensity.current
+        val hover = remember { MutableInteractionSource() }
+        val hovered by hover.collectIsHoveredAsState()
+        var dragging by remember { mutableStateOf(false) }
         Box(
-            Modifier.width(7.dp).fillMaxHeight().pointerInput(Unit) {
+            Modifier.width(7.dp).fillMaxHeight().hoverable(hover).pointerInput(Unit) {
                 var raw = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { raw = queueWidth },
-                    onDragEnd = { savePrefs() },
+                    onDragStart = {
+                        raw = start()
+                        dragging = true
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        savePrefs()
+                    },
+                    onDragCancel = { dragging = false },
                 ) { change, amount ->
                     change.consume()
-                    raw -= amount / density.density
-                    queueWidth = raw.coerceIn(QUEUE_MIN, QUEUE_MAX)
+                    raw += direction * amount / density.density
+                    resize(raw)
                 }
             },
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.width(1.dp).fillMaxHeight().background(OneConfigTheme.current.componentBackground))
+            val active = hovered || dragging
+            Box(Modifier.width(if (active) 3.dp else 1.dp).fillMaxHeight().background(if (active) OneConfigTheme.accent else OneConfigTheme.current.componentBackground))
         }
     }
 
     private val folded: Boolean get() = collapsed || narrow
 
     private fun shelfItems(shelf: Shelf, collections: List<Collection>): List<Collection> = when (shelf) {
-        Shelf.PLAYLISTS -> collections.filter { it == Collection.Liked || it == Collection.Disliked || it is Collection.Playlist || it is Collection.Pack || (it is Collection.Listed && !it.list.album) }
+        Shelf.PLAYLISTS -> collections.filter { it == Collection.Liked || it == Collection.Disliked || it is Collection.Playlist || (it is Collection.Listed && !it.list.album) }
+        Shelf.ALBUMS -> collections.filter { it is Collection.Album || (it is Collection.Listed && it.list.album) }
+        Shelf.PACKS -> collections.filterIsInstance<Collection.Pack>()
         Shelf.POOLS -> Pools.all.map { Collection.Pool(it) }
         Shelf.ARTISTS -> artists().map { Collection.Artist(it) }
     }

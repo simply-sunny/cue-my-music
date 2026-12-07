@@ -2,6 +2,15 @@
 
 package mix.cuemymusic.client.gui
 
+import mix.cuemymusic.client.dsp.OrbitSettings
+import mix.cuemymusic.client.config.AWAY_EITHER
+import mix.cuemymusic.client.config.AWAY_MENU
+import mix.cuemymusic.client.config.AWAY_TABBED
+import mix.cuemymusic.client.config.STYLE_NEXT_ROOM
+import mix.cuemymusic.client.config.STYLE_PILLOW
+import mix.cuemymusic.client.config.STYLE_UNDERWATER
+import mix.cuemymusic.client.config.STYLE_WALL
+import mix.cuemymusic.client.player.Focus
 import mix.cuemymusic.client.config.MEDIA_AUTO
 import mix.cuemymusic.client.config.MEDIA_BOTH
 import mix.cuemymusic.client.config.MEDIA_IN_GAME
@@ -22,6 +31,7 @@ import mix.cuemymusic.client.player.Settling
 import mix.cuemymusic.client.player.Settling.Effect
 import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import kotlin.math.log2
@@ -103,323 +113,452 @@ import kotlin.math.roundToInt
 internal const val GUTTER = 25
 internal const val SECTION_GAP = 14
 internal const val CONTROL_WIDTH = 220
-private const val TAB_PLAYBACK = "playback"
-private const val TAB_KEYBINDS = "keybinds"
+private const val TAB_MUSIC = "music"
+private const val TAB_SOUND = "sound"
+private const val TAB_REACTIONS = "reactions"
+private const val TAB_CONTROLS = "controls"
 private const val TAB_DEVICES = "devices"
-private const val TAB_EXTRAS = "extras"
 private const val FREQ_CUSTOM = "custom"
 private const val EQ_HEIGHT = 170
 private const val EQ_SNAP = 0.5f
 private val FIXED_RANDOM = listOf(false, true)
 
-private var settingsTab by mutableStateOf(TAB_PLAYBACK)
+private var settingsTab by mutableStateOf(TAB_MUSIC)
+// A row's control reads this itself, or Compose skips it and shows the old value.
+private var revision by mutableIntStateOf(0)
+
+/** Redraws the open tab after something outside it changed a setting. */
+internal fun refreshSettings() {
+    revision++
+}
+
+private fun changed() {
+    CueConfig.save()
+    revision++
+}
 
 @Composable
 internal fun SettingsView() {
     val tabs = buildList {
-        add(TabItem(TAB_PLAYBACK, PageText.literal("Playback")))
+        add(TabItem(TAB_MUSIC, PageText.literal("Music")))
+        add(TabItem(TAB_SOUND, PageText.literal("Sound")))
+        add(TabItem(TAB_REACTIONS, PageText.literal("Reactions")))
+        add(TabItem(TAB_CONTROLS, PageText.literal("Controls")))
         if (Devices.supported) add(TabItem(TAB_DEVICES, PageText.literal("Devices")))
-        add(TabItem(TAB_EXTRAS, PageText.literal("Extras")))
-        add(TabItem(TAB_KEYBINDS, PageText.literal("Keybinds")))
     }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         TabRow(
             tabs,
-            if (!Devices.supported && settingsTab == TAB_DEVICES) TAB_PLAYBACK else settingsTab,
+            if (!Devices.supported && settingsTab == TAB_DEVICES) TAB_MUSIC else settingsTab,
             { settingsTab = it },
             Modifier.padding(horizontal = GUTTER.dp),
             fill = false,
         )
         Box(Modifier.fillMaxWidth().weight(1f).padding(top = SECTION_GAP.dp)) {
             when {
-                settingsTab == TAB_KEYBINDS -> ModConfig(FILE)
+                settingsTab == TAB_SOUND -> SoundSettings()
+                settingsTab == TAB_REACTIONS -> ReactionSettings()
+                settingsTab == TAB_CONTROLS -> ControlSettings()
                 Devices.supported && settingsTab == TAB_DEVICES -> DeviceSettings()
-                settingsTab == TAB_EXTRAS -> ExtraSettings()
-                else -> PlaybackSettings()
+                else -> MusicSettings()
             }
         }
     }
 }
 
 @Composable
-private fun PlaybackSettings() {
+private fun SettingsList(content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
-    var revision by remember { mutableIntStateOf(0) }
     revision
-    fun changed() {
-        CueConfig.save()
-        revision++
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
+            content()
+            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
+        }
     }
+}
+
+@Composable
+private fun MusicSettings() {
+    val options = mc.options
+    SettingsList {
+        item { Heading("Game music", first = true) }
+        item {
+            revision
+            Card {
+                // Read here too: Card is skipped otherwise, and rows that come and go would not.
+                revision
+                //? if >= 1.21.8 {
+                val vanilla = options.musicFrequency()
+                val choices = MusicManager.MusicFrequency.entries.map { it.serializedName } + FREQ_CUSTOM
+                val selected = if (CueConfig.customFrequency) FREQ_CUSTOM else vanilla.get().serializedName
+                OptionRow("Music Frequency", "How long to wait between songs.") {
+                    revision
+                    Select(selected, choices, { choice ->
+                        if (choice == FREQ_CUSTOM) {
+                            CueConfig.customFrequency = true
+                        } else {
+                            CueConfig.customFrequency = false
+                            vanilla.set(MusicManager.MusicFrequency.entries.first { it.serializedName == choice })
+                            options.save()
+                        }
+                        Scheduling.apply()
+                        changed()
+                    }, Modifier.width(CONTROL_WIDTH.dp), label = { c ->
+                        //? if >= 1.21.11 {
+                        if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption().string
+                        //?} else {
+                        /*if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption.string*/
+                        //?}
+                    })
+                }
+                //?} else {
+                /*OptionRow("Custom Music Frequency", "Use your own wait time between songs.") {
+                    revision
+                    Switch(CueConfig.customFrequency, {
+                        CueConfig.customFrequency = it
+                        Scheduling.apply()
+                        changed()
+                    }, label = "Custom Music Frequency")
+                }*/
+                //?}
+                if (CueConfig.customFrequency) {
+                    OptionRow("Delay", null, divider = true) {
+                        revision
+                        Select(CueConfig.customRandom, FIXED_RANDOM, {
+                            CueConfig.customRandom = it
+                            Scheduling.apply()
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { if (it) "Random between" else "Fixed" })
+                    }
+                    if (CueConfig.customRandom) {
+                        OptionRow("Between", null, divider = true) {
+                            revision
+                            DelayRange(
+                                CueConfig.minDelaySeconds, CueConfig.maxDelaySeconds,
+                                { a, b ->
+                                    CueConfig.minDelaySeconds = minOf(a, b)
+                                    CueConfig.maxDelaySeconds = maxOf(a, b)
+                                    revision++
+                                },
+                            ) {
+                                Scheduling.apply()
+                                changed()
+                            }
+                        }
+                    } else {
+                        OptionRow("Wait", null, divider = true) {
+                            revision
+                            SliderField(CueConfig.delaySeconds, {
+                                CueConfig.delaySeconds = it
+                                revision++
+                            }, 0f..CueConfig.DELAY_MAX, 5f, digits = 0, unit = "s", onDone = {
+                                Scheduling.apply()
+                                changed()
+                            })
+                        }
+                    }
+                }
+                OptionRow("Track Pool Preset", "Filters pools to an earlier soundtrack using songs in this version.", divider = true) {
+                    revision
+                    PresetPicker { revision++ }
+                }
+                OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
+                    revision
+                    Switch(CueConfig.musicDiscs, {
+                        CueConfig.musicDiscs = it
+                        CueConfig.save()
+                        MusicLibrary.refresh()
+                        revision++
+                    }, label = "Music Discs")
+                }
+            }
+        }
+        item { Heading("Resume") }
+        item {
+            revision
+            Card {
+                OptionRow("Resume Music", "Picks up where the music left off when you come back.") {
+                    revision
+                    Switch(CueConfig.resumeMusic, {
+                        CueConfig.resumeMusic = it
+                        CuePlayer.clearRememberedPools()
+                        changed()
+                    }, label = "Resume Music")
+                }
+                OptionRow("Set Resume per Track Pool", "Adds a Resume switch to each track pool's page.", divider = true) {
+                    revision
+                    Switch(CueConfig.resumePerPool, {
+                        CueConfig.resumePerPool = it
+                        CuePlayer.clearRememberedPools()
+                        changed()
+                    }, enabled = CueConfig.resumeMusic, label = "Set Resume per Track Pool")
+                }
+            }
+        }
+        item { Heading("Reset") }
+        item {
+            revision
+            Card {
+                OptionRow("Reset Music Settings", "Playlists and track pool edits are unaffected.") {
+                    TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.MUSIC) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoundSettings() {
     fun updateEqualizer(gains: FloatArray) {
         if (CueConfig.eqGainsRaw.contentEquals(gains)) return
         CueConfig.eqGainsRaw = gains
         Settling.mark(Effect.EQ)
         revision++
     }
-    val options = mc.options
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
-            item { Heading("Game music", first = true) }
-            item {
+    SettingsList {
+        item { Heading("Every song", first = true) }
+        item {
+            revision
+            Card {
+                // Read here too: Card is skipped otherwise, and rows that come and go would not.
                 revision
-                Card {
-                    //? if >= 1.21.8 {
-                    val vanilla = options.musicFrequency()
-                    val choices = MusicManager.MusicFrequency.entries.map { it.serializedName } + FREQ_CUSTOM
-                    val selected = if (CueConfig.customFrequency) FREQ_CUSTOM else vanilla.get().serializedName
-                    OptionRow("Music Frequency", "How long to wait between songs.") {
-                        Select(selected, choices, { choice ->
-                            if (choice == FREQ_CUSTOM) {
-                                CueConfig.customFrequency = true
-                            } else {
-                                CueConfig.customFrequency = false
-                                vanilla.set(MusicManager.MusicFrequency.entries.first { it.serializedName == choice })
-                                options.save()
-                            }
-                            Scheduling.apply()
-                            changed()
-                        }, Modifier.width(CONTROL_WIDTH.dp), label = { c ->
-                            //? if >= 1.21.11 {
-                            if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption().string
-                            //?} else {
-                            /*if (c == FREQ_CUSTOM) "Custom" else MusicManager.MusicFrequency.entries.first { it.serializedName == c }.caption.string*/
-                            //?}
-                        })
-                    }
-                    //?} else {
-                    /*OptionRow("Custom Music Frequency", "Use your own wait time between songs.") {
-                        Switch(CueConfig.customFrequency, {
-                            CueConfig.customFrequency = it
-                            Scheduling.apply()
-                            changed()
-                        }, label = "Custom Music Frequency")
-                    }*/
-                    //?}
-                    if (CueConfig.customFrequency) {
-                        OptionRow("Delay", null, divider = true) {
-                            Select(CueConfig.customRandom, FIXED_RANDOM, {
-                                CueConfig.customRandom = it
-                                Scheduling.apply()
-                                changed()
-                            }, Modifier.width(CONTROL_WIDTH.dp), label = { if (it) "Random between" else "Fixed" })
-                        }
-                        if (CueConfig.customRandom) {
-                            OptionRow("Between", null, divider = true) {
-                                DelayRange(
-                                    CueConfig.minDelaySeconds, CueConfig.maxDelaySeconds,
-                                    { a, b ->
-                                        CueConfig.minDelaySeconds = minOf(a, b)
-                                        CueConfig.maxDelaySeconds = maxOf(a, b)
-                                        revision++
-                                    },
-                                ) {
-                                    Scheduling.apply()
-                                    changed()
-                                }
-                            }
-                        } else {
-                            OptionRow("Wait", null, divider = true) {
-                                SliderField(CueConfig.delaySeconds, {
-                                    CueConfig.delaySeconds = it
-                                    revision++
-                                }, 0f..CueConfig.DELAY_MAX, 5f, digits = 0, unit = "s", onDone = {
-                                    Scheduling.apply()
-                                    changed()
-                                })
-                            }
-                        }
-                    }
-                    OptionRow("Track Pool Preset", "Filters pools to an earlier soundtrack using songs in this version.", divider = true) {
-                        PresetPicker { revision++ }
-                    }
-                    OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
-                        Switch(CueConfig.musicDiscs, {
-                            CueConfig.musicDiscs = it
-                            CueConfig.save()
-                            MusicLibrary.refresh()
+                OptionRow("Pitch", null) {
+                    revision
+                    SettlingBar(Effect.PITCH)
+                    SliderField(CueConfig.pitch, {
+                        if (CueConfig.pitch != it) {
+                            CueConfig.pitch = it
+                            Settling.mark(Effect.PITCH)
                             revision++
-                        }, label = "Music Discs")
-                    }
-                    OptionRow("Resume Music", "Picks up where the music left off when you come back.", divider = true) {
-                        Switch(CueConfig.resumeMusic, {
-                            CueConfig.resumeMusic = it
-                            CuePlayer.clearRememberedPools()
-                            changed()
-                        }, label = "Resume Music")
-                    }
-                    OptionRow("Set Resume per Track Pool", "Choose which biomes and track pools resume.", divider = true) {
-                        Switch(CueConfig.resumePerPool, {
-                            CueConfig.resumePerPool = it
-                            CuePlayer.clearRememberedPools()
-                            changed()
-                        }, enabled = CueConfig.resumeMusic, label = "Set Resume per Track Pool")
-                    }
-                    OptionRow("When Unfocused", "Changes the music when Minecraft isn't active.", divider = true) {
-                        Select(CueConfig.unfocused, UNFOCUSED_CHOICES, {
-                            CueConfig.unfocused = it
-                            changed()
-                        }, Modifier.width(CONTROL_WIDTH.dp), label = { UNFOCUSED_LABELS.getValue(it) })
-                    }
-                    if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
-                        OptionRow("Muffle Amount", "How much quieter and duller the music gets.", divider = true) {
-                            SliderField(CueConfig.muffleAmount.toFloat(), {
-                                CueConfig.muffleAmount = it.roundToInt()
-                                revision++
-                            }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                        }
+                    }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() })
+                }
+                OptionRow("Speed", null, divider = true) {
+                    revision
+                    SettlingBar(Effect.SPEED)
+                    SpeedField(CueConfig.speed, {
+                        if (CueConfig.speed != it) {
+                            CueConfig.speed = it
+                            Settling.mark(Effect.SPEED)
+                            revision++
+                        }
+                    }, { CueConfig.save() })
+                }
+                OptionRow("8D Audio", "Moves the music around your head in a small room. Use headphones.", divider = true) {
+                    revision
+                    SettlingBar(Effect.ORBIT)
+                    Switch(CueConfig.orbit, {
+                        CueConfig.orbit = it
+                        Settling.mark(Effect.ORBIT)
+                        changed()
+                    })
+                }
+                if (CueConfig.orbit) {
+                    OrbitStage(CueConfig.orbitSettings, {
+                        CueConfig.orbitSettings = it
+                        Settling.mark(Effect.ORBIT)
+                        revision++
+                    }, { CueConfig.save() })
+                }
+                OptionRow("Normalize Loudness", "Brings loud and quiet songs to one level.", divider = true) {
+                    revision
+                    Switch(CueConfig.normalize, {
+                        CueConfig.normalize = it
+                        Loudness.warm()
+                        changed()
+                    })
+                }
+                OptionRow("Equalizer", null, divider = true) {
+                    revision
+                    SettlingBar(Effect.EQ)
+                    Switch(CueConfig.eqEnabled, {
+                        CueConfig.eqEnabled = it
+                        if (CueConfig.eqGainsRaw.any { gain -> gain != 0f }) Settling.mark(Effect.EQ)
+                        changed()
+                    })
+                }
+                if (CueConfig.eqEnabled) {
+                    OptionRow("Preset", null, divider = true) {
+                        revision
+                        PresetSelect(CueConfig.eqGainsRaw) {
+                            updateEqualizer(it)
+                            CueConfig.save()
                         }
                     }
-                    if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
-                        OptionRow("Pause While Media Plays", "Pauses the music while YouTube, Spotify or another app is playing audio.", divider = true) {
-                            Switch(CueConfig.pauseWhileMedia, {
-                                CueConfig.pauseWhileMedia = it
-                                changed()
-                            }, label = "Pause While Media Plays")
-                        }
-                        OptionRow("Media Controls", "Which music the media widget and HUD control.", divider = true) {
-                            Select(CueConfig.mediaSource, MEDIA_CHOICES, {
-                                CueConfig.mediaSource = it
-                                changed()
-                            }, Modifier.width(CONTROL_WIDTH.dp), label = { MEDIA_LABELS.getValue(it) })
-                        }
+                    Divider()
+                    Box(Modifier.padding(16.dp)) {
+                        EqGraph(CueConfig.eqGainsRaw, ::updateEqualizer, { CueConfig.save() })
                     }
                 }
-            }
-            item { Heading("Playback") }
-            item {
-                revision
-                Card {
-                    OptionRow("Pitch", null) {
-                        SettlingBar(Effect.PITCH)
-                        SliderField(CueConfig.pitch, {
-                            if (CueConfig.pitch != it) {
-                                CueConfig.pitch = it
-                                Settling.mark(Effect.PITCH)
-                                revision++
-                            }
-                        }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() })
-                    }
-                    OptionRow("Speed", null, divider = true) {
-                        SettlingBar(Effect.SPEED)
-                        SpeedField(CueConfig.speed, {
-                            if (CueConfig.speed != it) {
-                                CueConfig.speed = it
-                                Settling.mark(Effect.SPEED)
-                                revision++
-                            }
-                        }, { CueConfig.save() })
-                    }
-                    OptionRow("Normalize Loudness", "Brings loud and quiet songs to one level.", divider = true) {
-                        Switch(CueConfig.normalize, {
-                            CueConfig.normalize = it
-                            Loudness.warm()
-                            changed()
-                        })
-                    }
-                    OptionRow("Equalizer", null, divider = true) {
-                        SettlingBar(Effect.EQ)
-                        Switch(CueConfig.eqEnabled, {
-                            CueConfig.eqEnabled = it
-                            if (CueConfig.eqGainsRaw.any { gain -> gain != 0f }) Settling.mark(Effect.EQ)
-                            changed()
-                        })
-                    }
-                    if (CueConfig.eqEnabled) {
-                        OptionRow("Preset", null, divider = true) {
-                            PresetSelect(CueConfig.eqGainsRaw) {
-                                updateEqualizer(it)
-                                CueConfig.save()
-                            }
-                        }
-                        Divider()
-                        Box(Modifier.padding(16.dp)) {
-                            EqGraph(CueConfig.eqGainsRaw, ::updateEqualizer, { CueConfig.save() })
-                        }
-                    }
-                    TrackSettings.revision
-                    val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
-                    OptionRow("Song Settings", if (edited == 1) "1 song has its own settings." else "$edited songs have their own settings.", divider = true) {
-                        TextButton("View", { MusicPage.go(Detail.EditedSongs) })
-                    }
+                TrackSettings.revision
+                val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
+                OptionRow("Edited Songs", if (edited == 1) "1 song has its own settings." else "$edited songs have their own settings.", divider = true) {
+                    TextButton("View", { MusicPage.go(Detail.EditedSongs) })
                 }
             }
-            item { Heading("Reset") }
-            item {
-                revision
-                Card {
-                    OptionRow("Reset Playback Settings", "Playlists, track pools and Song Settings are unaffected.") {
-                        TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings })
-                    }
+        }
+        item { Heading("Reset") }
+        item {
+            revision
+            Card {
+                OptionRow("Reset Sound Settings", "Edited songs keep their own settings.") {
+                    TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.SOUND) })
                 }
             }
-            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
         }
     }
 }
 
 @Composable
-private fun ExtraSettings() {
-    val list = rememberLazyListState()
-    var revision by remember { mutableIntStateOf(0) }
-    revision
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
-            item { revision; Heading("Muffle", first = true) }
-            item {
+private fun ReactionSettings() {
+    SettingsList {
+        item { Heading("In the background", first = true) }
+        item {
+            revision
+            Card {
+                // Read here too: Card is skipped otherwise, and rows that come and go would not.
                 revision
-                Card {
-                    OptionRow("Only in Survival", "Skips Creative and Spectator modes.") {
-                        Switch(CueConfig.extrasSurvivalOnly, {
-                            CueConfig.extrasSurvivalOnly = it
-                            CueConfig.save()
-                            revision++
-                        }, label = "Only in Survival")
+                OptionRow("When Away", "What the music does while you're away.") {
+                    revision
+                    Select(CueConfig.unfocused, UNFOCUSED_CHOICES, {
+                        CueConfig.unfocused = it
+                        changed()
+                    }, Modifier.width(CONTROL_WIDTH.dp), label = { UNFOCUSED_LABELS.getValue(it) })
+                }
+                if (CueConfig.unfocused != UNFOCUSED_PLAY) {
+                    OptionRow("Away Means", "With F3+P pause on, tabbing out also opens the game menu.", divider = true) {
+                        revision
+                        Select(CueConfig.awayWhen, AWAY_CHOICES, {
+                            CueConfig.awayWhen = it
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { AWAY_LABELS.getValue(it) })
                     }
-                    OptionRow("Muffle When Submerged", "Muffles the music in water, lava, powder snow and blocks.", divider = true) {
-                        Switch(CueConfig.muffleSubmerged, {
-                            CueConfig.muffleSubmerged = it
-                            CueConfig.save()
-                            revision++
-                        }, label = "Muffle When Submerged")
+                }
+                if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
+                    val (volume, treble) = Focus.styleNumbers(CueConfig.muffleStyle)
+                    OptionRow("Muffle Style", "Keeps $volume% of the volume and $treble% of the treble.", divider = true) {
+                        revision
+                        Select(CueConfig.muffleStyle, STYLE_CHOICES, {
+                            CueConfig.muffleStyle = it
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { STYLE_LABELS.getValue(it) })
                     }
-                    if (CueConfig.muffleSubmerged) {
-                        OptionRow("Submerged Muffle Amount", "How strongly each medium muffles the music.", divider = true) {
-                            SliderField(CueConfig.submergedAmount.toFloat(), {
-                                CueConfig.submergedAmount = it.roundToInt()
-                                revision++
-                            }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
-                        }
-                    }
-                    OptionRow("Ears Ringing", "Rings and muffles the music after a nearby explosion.", divider = true) {
-                        Switch(CueConfig.ringOnExplosion, {
-                            CueConfig.ringOnExplosion = it
-                            CueConfig.save()
+                    OptionRow("Muffle Amount", "How much quieter and duller the music gets.", divider = true) {
+                        revision
+                        SliderField(CueConfig.muffleAmount.toFloat(), {
+                            CueConfig.muffleAmount = it.roundToInt()
                             revision++
-                        }, label = "Ears Ringing")
-                    }
-                    OptionRow("Muffle on Heavy Hit", "Muffles the music briefly when a falling anvil or block hits you.", divider = true) {
-                        Switch(CueConfig.muffleHit, {
-                            CueConfig.muffleHit = it
-                            CueConfig.save()
-                            revision++
-                        }, label = "Muffle on Heavy Hit")
+                        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
                     }
                 }
             }
-            item { revision; Heading("Portals") }
-            item {
-                revision
-                Card {
-                    OptionRow("Warp in Portals", "Warps the music with static and fades it out while a Nether portal swirls, then brings it back.") {
-                        Switch(CueConfig.warpInPortals, {
-                            CueConfig.warpInPortals = it
-                            CueConfig.save()
-                            revision++
-                        }, label = "Warp in Portals")
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(SECTION_GAP.dp)) }
         }
+        item { Heading("In the world") }
+        item {
+            revision
+            Card {
+                // Read here too: Card is skipped otherwise, and rows that come and go would not.
+                revision
+                OptionRow("Only in Survival", "Turns the effects below off in Creative and Spectator.") {
+                    revision
+                    Switch(CueConfig.extrasSurvivalOnly, {
+                        CueConfig.extrasSurvivalOnly = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Only in Survival")
+                }
+                OptionRow("Muffle When Submerged", "Muffles the music in water, lava, powder snow and blocks.", divider = true) {
+                    revision
+                    Switch(CueConfig.muffleSubmerged, {
+                        CueConfig.muffleSubmerged = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Muffle When Submerged")
+                }
+                if (CueConfig.muffleSubmerged) {
+                    OptionRow("Submerged Muffle Amount", "How strongly each medium muffles the music.", divider = true) {
+                        revision
+                        SliderField(CueConfig.submergedAmount.toFloat(), {
+                            CueConfig.submergedAmount = it.roundToInt()
+                            revision++
+                        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                    }
+                }
+                OptionRow("Ears Ringing", "Rings and muffles the music after a nearby explosion.", divider = true) {
+                    revision
+                    Switch(CueConfig.ringOnExplosion, {
+                        CueConfig.ringOnExplosion = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Ears Ringing")
+                }
+                //? if > 1.8.9 {
+                OptionRow("Muffle on Heavy Hit", "Muffles the music briefly when a falling anvil or block hits you.", divider = true) {
+                    revision
+                    Switch(CueConfig.muffleHit, {
+                        CueConfig.muffleHit = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Muffle on Heavy Hit")
+                }
+                if (CueConfig.muffleHit) {
+                    OptionRow("Heavy Hit Muffle Amount", "How strongly a hit muffles the music.", divider = true) {
+                        revision
+                        SliderField(CueConfig.hitAmount.toFloat(), {
+                            CueConfig.hitAmount = it.roundToInt()
+                            revision++
+                        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                    }
+                }
+                //?}
+                OptionRow("Warp in Portals", "Warps the music with static and fades it out while a Nether portal swirls, then brings it back.", divider = true) {
+                    revision
+                    Switch(CueConfig.warpInPortals, {
+                        CueConfig.warpInPortals = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Warp in Portals")
+                }
+            }
+        }
+        item { Heading("Reset") }
+        item {
+            revision
+            Card {
+                OptionRow("Reset Reaction Settings", "Restores every setting on this tab.") {
+                    TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.REACTIONS) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlSettings() {
+    revision
+    Column(Modifier.fillMaxSize()) {
+        if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
+            Box(Modifier.padding(start = GUTTER.dp, end = GUTTER.dp, bottom = SECTION_GAP.dp)) {
+                Card {
+                    OptionRow("Pause While Media Plays", "Pauses the music while YouTube, Spotify or another app is playing audio.") {
+                        revision
+                        Switch(CueConfig.pauseWhileMedia, {
+                            CueConfig.pauseWhileMedia = it
+                            changed()
+                        }, label = "Pause While Media Plays")
+                    }
+                    OptionRow("Media Controls", "Which music the media widget and HUD control.", divider = true) {
+                        revision
+                        Select(CueConfig.mediaSource, MEDIA_CHOICES, {
+                            CueConfig.mediaSource = it
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { MEDIA_LABELS.getValue(it) })
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) { ModConfig(FILE) }
     }
 }
 
@@ -433,7 +572,6 @@ internal fun openDeviceSettings() {
 private fun DeviceSettings() {
     val list = rememberLazyListState()
     val mac = System.getProperty("os.name").lowercase().contains("mac")
-    var revision by remember { mutableIntStateOf(0) }
     revision
     ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
@@ -442,12 +580,14 @@ private fun DeviceSettings() {
                 revision
                 Card {
                     OptionRow("Follow System Default", "Plays on the output the system uses.") {
+                        revision
                         Switch(Devices.followsSystem(), {
                             if (it) Devices.followSystem() else Devices.selected()?.let { name -> Devices.all().firstOrNull { d -> Devices.display(d) == name }?.let { d -> Devices.use(d) } }
                             revision++
                         })
                     }
                     OptionRow("Pause on Disconnect", "Pauses when the device disconnects and resumes when it is back.", divider = true) {
+                        revision
                         Switch(CueConfig.pauseOnDeviceLoss, {
                             CueConfig.pauseOnDeviceLoss = it
                             CueConfig.save()
@@ -455,6 +595,7 @@ private fun DeviceSettings() {
                         })
                     }
                     OptionRow("Device Profiles", "Remembers each output device's equalizer and music volume.", divider = true) {
+                        revision
                         Switch(CueConfig.deviceProfiles, {
                             CueConfig.deviceProfiles = it
                             CueConfig.save()
@@ -634,7 +775,7 @@ internal fun TrackSoundView(track: Track) {
                     Column(Modifier.weight(1f)) {
                         Text("Song Settings", style = OneConfigTheme.typography.titleLarge)
                         Text("${track.title} · ${track.artist}", color = theme.textColorSecondary)
-                        Text("Overrides global pitch, speed and equalizer for this song.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+                        Text("Overrides global pitch, speed, equalizer and 8D for this song.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
                     }
                     TextButton("Use global settings", { TrackSettings.resetAll(track) }, enabled = TrackSettings.hasOverrides(track))
                 }
@@ -642,6 +783,9 @@ internal fun TrackSoundView(track: Track) {
             item {
                 TrackSettings.revision
                 Card {
+                    // Read again here: Card skips unless its content reads the revision itself.
+                    TrackSettings.revision
+                    val o = TrackSettings.of(track)
                     val pitch = o?.pitch
                     OptionRow("Pitch", if (pitch == null) "Global: %+.1f semitones".format(CueConfig.pitch) else "Custom: %+.1f semitones".format(pitch)) {
                         Switch(pitch != null, { TrackSettings.setPitch(track, if (it) CueConfig.pitch else null) })
@@ -673,6 +817,17 @@ internal fun TrackSoundView(track: Track) {
                         OptionRow("Preset", null, divider = true) { PresetSelect(eq) { TrackSettings.setEq(track, it) } }
                         Divider()
                         Box(Modifier.padding(16.dp)) { EqGraph(eq, { TrackSettings.setEq(track, it) }, {}) }
+                    }
+                    val orbit = o?.orbit
+                    OptionRow("8D Audio", if (orbit == null) "Global: " + CueConfig.orbitSettings.describe() else "Custom: " + orbit.describe(), divider = true) {
+                        SettlingBar(Effect.ORBIT, track)
+                        Switch(orbit != null, { TrackSettings.setOrbit(track, if (it) CueConfig.orbitSettings.copy(on = true) else null) })
+                    }
+                    if (orbit != null) {
+                        OptionRow("Move This Song", null, divider = true) {
+                            Switch(orbit.on, { TrackSettings.setOrbit(track, orbit.copy(on = it)) })
+                        }
+                        if (orbit.on) OrbitStage(orbit, { TrackSettings.setOrbit(track, it) }, {}, track)
                     }
                 }
             }
@@ -731,11 +886,12 @@ internal fun SliderField(
     digits: Int,
     format: ((Float) -> String)? = null,
     unit: String? = null,
+    width: Int = CONTROL_WIDTH,
     onDone: (() -> Unit)? = null,
 ) {
     val shown = value.coerceIn(range.start, range.endInclusive)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
-        Slider(shown, onChange, Modifier.width(CONTROL_WIDTH.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
+        Slider(shown, onChange, Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
         NumberField(
             shown, onChange, range = range, step = step, roundToDecimals = false, fractionDigits = digits, format = format, unit = unit,
             onEditEnd = onDone, fontSize = 13.sp,
@@ -812,5 +968,9 @@ internal var presetRevision by mutableIntStateOf(0)
 private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MEDIA_BOTH)
 private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
 
+private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
+private val AWAY_LABELS = mapOf(AWAY_EITHER to "Tabbed Out or Menu", AWAY_TABBED to "Tabbed Out", AWAY_MENU to "Game Menu")
+private val STYLE_CHOICES = listOf(STYLE_PILLOW, STYLE_NEXT_ROOM, STYLE_UNDERWATER, STYLE_WALL)
+private val STYLE_LABELS = mapOf(STYLE_PILLOW to "Pillow", STYLE_NEXT_ROOM to "Next Room", STYLE_UNDERWATER to "Underwater", STYLE_WALL to "Thick Wall")
 private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUFFLE, UNFOCUSED_MUTE)
 private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUFFLE to "Muffle", UNFOCUSED_MUTE to "Mute")
