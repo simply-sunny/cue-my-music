@@ -1,0 +1,659 @@
+@file:OptIn(ExperimentalOneConfigUiApi::class, ExperimentalFoundationApi::class)
+
+package mix.cuemymusic.client.gui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import mix.cuemymusic.client.library.Presets
+import androidx.compose.foundation.Canvas
+import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
+import org.polyfrost.oneconfig.api.ui.v1.components.Switch
+import org.polyfrost.oneconfig.api.ui.v1.components.contextMenu
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+//? if < 1.21.10 && > 1.8.9 {
+/*import net.minecraft.client.gui.screens.Screen*/
+//?} elif = 1.8.9 {
+/*import net.minecraft.client.gui.screen.Screen*/
+//?}
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.Dislikes
+import mix.cuemymusic.client.config.Likes
+import mix.cuemymusic.client.config.Playlists
+import mix.cuemymusic.client.config.TrackSettings
+import mix.cuemymusic.client.library.MusicLibrary
+import mix.cuemymusic.client.library.Pools
+import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.player.CuePlayer
+import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.a11y.Motion
+import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuSeparator
+import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
+import org.polyfrost.oneconfig.api.ui.v1.components.MoreButton
+import org.polyfrost.oneconfig.api.ui.v1.components.ReorderState
+import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
+import org.polyfrost.oneconfig.api.ui.v1.components.SelectionBar
+import org.polyfrost.oneconfig.api.ui.v1.components.Text
+import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.TextField
+import org.polyfrost.oneconfig.api.ui.v1.components.rememberReorderState
+import org.polyfrost.oneconfig.api.ui.v1.components.reorderHandle
+import org.polyfrost.oneconfig.api.ui.v1.components.reorderItem
+import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
+import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import kotlin.math.sin
+
+private const val FIND_LIMIT = 30
+
+internal class Selection {
+    var scope by mutableStateOf("")
+    var picked by mutableStateOf<Set<Int>>(emptySet())
+    var anchor by mutableIntStateOf(-1)
+
+    fun reset(key: String) {
+        if (scope == key) return
+        scope = key
+        picked = emptySet()
+        anchor = -1
+    }
+
+    fun click(index: Int, size: Int) {
+        when {
+            shiftDown() && anchor >= 0 && picked.isNotEmpty() -> picked = (minOf(anchor, index)..maxOf(anchor, index)).filter { it < size }.toSet()
+            controlDown() -> {
+                picked = if (index in picked) picked - index else picked + index
+                anchor = index
+            }
+            else -> {
+                picked = setOf(index)
+                anchor = index
+            }
+        }
+    }
+}
+
+internal val selection = Selection()
+
+@Composable
+internal fun CollectionView(collection: Collection) {
+    Playlists.all.size
+    TrackSettings.revision
+    Dislikes.ids.size
+    val tracks = collection.tracks()
+    selection.reset(collection.key)
+    val list = rememberLazyListState()
+    val theme = OneConfigTheme.current
+    val focus = remember { FocusRequester() }
+    val playlist = (collection as? Collection.Playlist)?.playlist
+    val pool = (collection as? Collection.Pool)?.pool
+    val hidden = pool?.let(Pools::hiddenMembers).orEmpty()
+    var showHidden by remember(collection.key, CueConfig.poolPreset) { mutableStateOf(false) }
+    val reorder = rememberReorderState { from, to -> playlist?.let { Playlists.move(it, from, to) } }
+    Column(
+        Modifier.fillMaxSize().padding(start = 24.dp, top = 8.dp).focusRequester(focus).focusable().onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val command = event.isCtrlPressed || event.isMetaPressed
+            when {
+                command && event.key == Key.A -> {
+                    selection.picked = tracks.indices.toSet()
+                    selection.anchor = 0
+                    true
+                }
+                event.key == Key.Escape && selection.picked.isNotEmpty() -> {
+                    selection.picked = emptySet()
+                    true
+                }
+                (event.key == Key.DirectionDown || event.key == Key.DirectionUp) && tracks.isNotEmpty() -> {
+                    val step = if (event.key == Key.DirectionDown) 1 else -1
+                    val from = selection.picked.let { if (it.isEmpty()) -1 else if (step > 0) it.max() else it.min() }
+                    val to = (from + step).coerceIn(0, tracks.lastIndex)
+                    if (event.isShiftPressed && selection.anchor >= 0) {
+                        selection.picked = (minOf(selection.anchor, to)..maxOf(selection.anchor, to)).toSet()
+                    } else {
+                        selection.picked = setOf(to)
+                        selection.anchor = to
+                    }
+                    true
+                }
+                event.key == Key.Enter && selection.picked.isNotEmpty() -> {
+                    CuePlayer.play(collection.key, tracks, selection.picked.min())
+                    true
+                }
+                (event.key == Key.Delete || event.key == Key.Backspace) && selection.picked.isNotEmpty() && collection.editable -> {
+                    removeSelected(collection, tracks)
+                    true
+                }
+                else -> false
+            }
+        },
+    ) {
+        Header(collection, tracks)
+        if (pool != null && Presets.active) {
+            val label = Presets.label(CueConfig.poolPreset)
+            val text = when {
+                Pools.redirected(pool) -> label + ": plays " + Pools.effective(pool).title + " music here."
+                tracks.isEmpty() -> label + ": no music plays here."
+                hidden.isNotEmpty() -> label + ": " + hidden.size + (if (hidden.size == 1) " song hidden." else " songs hidden.")
+                else -> null
+            }
+            if (text != null) Notice(Glyphs.WARNING, text) {
+                if (hidden.isNotEmpty()) TextButton(if (showHidden) "Hide songs" else "Show songs", {
+                    showHidden = !showHidden
+                    list.requestScrollToItem(0)
+                })
+                TextButton("Change", { MusicPage.openSettings() })
+            }
+        }
+        if (pool != null && Pools.isEdited(pool) && tracks.isEmpty() && !Presets.active) {
+            Notice(Glyphs.WARNING, "No songs in this pool") {
+                TextButton("Reset pool", { MusicPage.dialog = Dialog.ResetPool(pool) })
+            }
+        }
+        if (playlist != null) {
+            val missing = Playlists.missing(playlist)
+            if (missing > 0) Notice(Glyphs.WARNING, if (missing == 1) "1 song unavailable. Enable its resource pack or mod to play it." else "$missing songs unavailable. Enable their resource pack or mod to play them.") {}
+        }
+        if (tracks.isEmpty() && pool == null) {
+            if (!collection.editable) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyState("No songs", icon = "info") }
+            }
+        } else {
+            ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
+                    if (showHidden && hidden.isNotEmpty()) {
+                        item(key = "hidden:heading") {
+                            Text("Hidden by ${Presets.label(CueConfig.poolPreset)}", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp), style = OneConfigTheme.typography.titleSmall)
+                        }
+                        for (member in hidden) {
+                            item(key = "hidden:${member.location}") {
+                                val track = member.track
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(track?.title ?: member.location.path, Modifier.weight(1f), color = theme.textColorSecondary)
+                                    if (track != null) Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+                                }
+                            }
+                        }
+                    }
+                    if (collection is Collection.Artist) {
+                        val albums = tracks.withIndex().groupBy { it.value.album }
+                        for ((album, entries) in albums) {
+                            item(key = "album:$album") {
+                                Text(album, Modifier.padding(top = 12.dp, bottom = 4.dp, start = 8.dp), style = OneConfigTheme.typography.titleSmall)
+                            }
+                            for (entry in entries) trackItem(collection, tracks, entry.index, entry.value, null)
+                        }
+                    } else {
+                        for ((index, track) in tracks.withIndex()) {
+                            trackItem(collection, tracks, index, track, if (playlist != null) reorder else null)
+                        }
+                    }
+                    if (collection.editable) item(key = "find") { FindSongs(collection) }
+                }
+            }
+        }
+        if (tracks.isEmpty() && collection.editable && pool == null) FindSongs(collection)
+        SelectionBar(selection.picked.size, { selection.picked = emptySet() }, Modifier.align(Alignment.CenterHorizontally).padding(end = 24.dp, bottom = 8.dp)) {
+            val picked = selection.picked.sorted().mapNotNull { tracks.getOrNull(it) }
+            TextButton("Play next", { CuePlayer.playNext(picked, collection.key) })
+            TextButton("Add to queue", { CuePlayer.enqueueAll(picked, collection.key) })
+            MoreButton(addToEntries(picked), size = ControlSize.Regular)
+            if (collection.editable) TextButton("Remove", { removeSelected(collection, tracks) })
+        }
+    }
+}
+
+private fun removeSelected(collection: Collection, tracks: List<Track>) {
+    val picked = selection.picked
+    when (collection) {
+        is Collection.Playlist -> Playlists.removeAll(collection.playlist, picked)
+        is Collection.Pool -> picked.mapNotNull { tracks.getOrNull(it) }.forEach { Pools.remove(collection.pool, it.location) }
+        else -> return
+    }
+    selection.picked = emptySet()
+}
+
+private fun LazyListScope.trackItem(
+    collection: Collection,
+    tracks: List<Track>,
+    index: Int,
+    track: Track,
+    reorder: ReorderState?,
+) {
+    item(key = "${track.id}#$index") {
+        val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, "${track.id}#$index", index) else Modifier
+        Box(rowModifier) {
+            TrackRow(index, track, collection, tracks, reorder)
+        }
+    }
+}
+
+@Composable
+private fun Header(collection: Collection, tracks: List<Track>) {
+    val theme = OneConfigTheme.current
+    val playlist = (collection as? Collection.Playlist)?.playlist
+    val pool = (collection as? Collection.Pool)?.pool
+    val edit = { playlist?.let { MusicPage.dialog = Dialog.Details(it) } }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Box(if (playlist != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable { edit() } else Modifier) {
+            Cover(collection.art(), 132.dp, collection.glyph())
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(collection.kind(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
+            Text(
+                collection.title,
+                modifier = if (playlist != null) Modifier.clickable { edit() } else Modifier,
+                style = OneConfigTheme.typography.display,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            playlist?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = theme.textColorSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (pool != null) Text(pool.event.toString(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
+            Text(collection.byline(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
+        }
+    }
+    Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
+        PlayButton(mine && CuePlayer.isPlaying, 44.dp) {
+            if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, tracks)
+        }
+        MoreButton(collectionMenu(collection), size = ControlSize.Regular)
+        Spacer(Modifier.weight(1f))
+        if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
+            Pools.revision
+            TooltipBox("Picks up where this pool left off when you come back to it.") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Resume", color = theme.textColorSecondary)
+                    Switch(Pools.resumes(pool), { Pools.setResume(pool, it) }, label = "Resume", stateLabel = false)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        GlyphButton(if (MusicPage.compact) Glyphs.LIST else Glyphs.COMPACT, if (MusicPage.compact) "List view" else "Compact view", false) {
+            MusicPage.compact = !MusicPage.compact
+            MusicPage.savePrefs()
+        }
+        Spacer(Modifier.width(12.dp))
+    }
+}
+
+@Composable
+private fun Notice(glyph: Glyph, text: String, action: @Composable () -> Unit) {
+    val theme = OneConfigTheme.current
+    Row(
+        Modifier.fillMaxWidth().padding(end = 24.dp, bottom = 12.dp).clip(RoundedCornerShape(10.dp)).background(theme.componentBackground).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Image(GlyphPainter(glyph, theme.textColor), null, Modifier.size(18.dp))
+        Text(text, Modifier.weight(1f))
+        action()
+    }
+}
+
+@Composable
+private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?) {
+    val theme = OneConfigTheme.current
+    val current = CuePlayer.nowPlaying == track
+    val playing = current && CuePlayer.isPlaying
+    val picked = collection != null && index in selection.picked
+    val compact = MusicPage.compact
+    val height: Dp = if (compact) 36.dp else 56.dp
+    Row(
+        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))
+            .background(if (picked) theme.componentBackground else Color.Transparent)
+            .clickable {
+                if (collection != null && (shiftDown() || controlDown())) {
+                    selection.click(index, tracks.size)
+                } else {
+                    selection.picked = emptySet()
+                    selection.anchor = index
+                    CuePlayer.play(collection?.key ?: CuePlayer.SEARCH, tracks, index)
+                }
+            }
+            .contextMenu(entries = { trackMenu(track, collection, index) })
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+            if (reorder != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(GlyphPainter(Glyphs.GRIP, theme.textColorSecondary), "Drag to reorder", Modifier.size(14.dp).reorderHandle(reorder, "${track.id}#$index"))
+                    TrackIndex(index, current, picked, playing)
+                }
+            } else {
+                TrackIndex(index, current, picked, playing)
+            }
+        }
+        if (!compact) Cover(track.art, 40.dp, Glyphs.NOTE)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(track.title, Modifier.weight(1f, fill = false), color = if (current) OneConfigTheme.accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (Dislikes.has(track)) Image(GlyphPainter(Glyphs.DISLIKE, theme.textColorSecondary), "Disliked", Modifier.size(12.dp))
+                if (TrackSettings.hasOverrides(track)) Image(GlyphPainter(Glyphs.SLIDERS, theme.textColorSecondary), "Custom Song Settings", Modifier.size(12.dp))
+            }
+            if (!compact) Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val pool = (collection as? Collection.Pool)?.pool
+        if (pool != null) {
+            val member = Pools.visibleMembers(pool).firstOrNull { it.location == track.location }
+            Text(member?.let(::provenance) ?: "", modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else if (collection?.kind() != "Album") {
+            Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val liked = Likes.ids.contains(track.id)
+        GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
+        Timestamp(track.seconds, Modifier.width(44.dp), TextAlign.End)
+        MoreButton(trackMenu(track, collection, index), size = ControlSize.Regular)
+    }
+}
+
+@Composable
+private fun PlayingBars() {
+    val color = OneConfigTheme.accent
+    val phase = Motion.animateInfiniteFloat(0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(800, easing = LinearEasing)), "Playing bars")
+    Canvas(Modifier.size(14.dp).semantics { contentDescription = "Now playing" }) {
+        val unit = size.width / 7f
+        for (bar in 0..2) {
+            val height = unit * (2.2f + 1.4f * sin(phase.value + bar * 2.1f))
+            drawRoundRect(color, Offset(unit * (1 + bar * 2), size.height - unit - height), Size(unit, height), CornerRadius(unit / 2f))
+        }
+    }
+}
+
+@Composable
+private fun TrackIndex(index: Int, current: Boolean, picked: Boolean, playing: Boolean) {
+    if (playing) {
+        PlayingBars()
+        return
+    }
+    val theme = OneConfigTheme.current
+    Text(
+        "${index + 1}",
+        color = if (current || picked) OneConfigTheme.accent else theme.textColorSecondary,
+        style = OneConfigTheme.typography.small.copy(fontFeatureSettings = "tnum"),
+    )
+}
+
+internal fun provenance(member: Pools.Member): String = when (member.source) {
+    Pools.Source.VANILLA -> "Minecraft"
+    Pools.Source.PACK -> member.origin ?: "Resource pack"
+    Pools.Source.MOD -> member.origin ?: "Mod"
+    Pools.Source.ADDED -> "Added"
+    Pools.Source.MISSING -> "Unavailable"
+}
+
+internal fun collectionMenu(collection: Collection): List<MenuEntry> {
+    val entries = mutableListOf<MenuEntry>(
+        MenuAction("Play", { CuePlayer.playAll(collection.key, collection.tracks()) }),
+        MenuAction("Add to queue", { CuePlayer.enqueueAll(collection.tracks(), collection.key) }),
+    )
+    when (collection) {
+        is Collection.Playlist -> {
+            entries += MenuAction("Edit details", { MusicPage.dialog = Dialog.Details(collection.playlist) })
+            entries += MenuSeparator
+            entries += MenuAction("Delete playlist", { MusicPage.dialog = Dialog.DeletePlaylist(collection.playlist) })
+        }
+        is Collection.Pool -> if (Pools.isEdited(collection.pool)) {
+            entries += MenuSeparator
+            entries += MenuAction("Reset pool", { MusicPage.dialog = Dialog.ResetPool(collection.pool) })
+        }
+        else -> {}
+    }
+    return entries
+}
+
+internal fun addToEntries(tracks: List<Track>): List<MenuEntry> {
+    val playlists = Playlists.all.map { p -> MenuAction(p.name, { Playlists.addAll(p, tracks) }) } +
+        listOf(MenuSeparator, MenuAction("New playlist", { MusicPage.dialog = Dialog.Create(tracks) }))
+    val pools = Pools.all.groupBy {
+        when {
+            it.context == "Biome" && it.event.path.startsWith("music.nether.") -> "Nether biomes"
+            it.context == "Biome" -> "Overworld biomes"
+            it.context == "Menu" || it.context == "Dimension" -> "Menus and dimensions"
+            else -> it.context
+        }
+    }.map { (group, members) ->
+        MenuAction(group, {}, children = members.map { p -> MenuAction(p.title, { tracks.forEach { Pools.add(p, it) } }) })
+    }
+    return listOfNotNull(
+        MenuAction("Add to playlist", {}, children = playlists),
+        pools.takeIf { it.isNotEmpty() }?.let { MenuAction("Add to track pool", {}, children = it) },
+    )
+}
+
+private fun trackMenu(track: Track, collection: Collection?, index: Int): List<MenuEntry> {
+    val entries = mutableListOf<MenuEntry>(
+        MenuAction("Play next", { CuePlayer.playNext(listOf(track), collection?.key) }),
+        MenuAction("Add to queue", { CuePlayer.enqueue(track, collection?.key) }),
+    )
+    entries += addToEntries(listOf(track))
+    entries += MenuSeparator
+    entries += MenuAction("Go to artist", { MusicPage.go(Detail.Open(Collection.Artist(track.primaryArtist))) })
+    MusicPage.collections().firstOrNull {
+        it is Collection.Album && track.packId == null && it.title == track.album ||
+            it is Collection.Listed && it.list.album && track.id in it.list.ids ||
+            it is Collection.Pack && it.title == track.album
+    }?.let { album ->
+        entries += MenuAction("Go to album", { MusicPage.go(Detail.Open(album)) })
+    }
+    entries += MenuAction("Song settings", { MusicPage.go(Detail.TrackSound(track)) })
+    entries += MenuAction(if (Dislikes.has(track)) "Remove dislike" else "Dislike", { dislike(track) })
+    when (collection) {
+        is Collection.Playlist -> {
+            entries += MenuSeparator
+            entries += MenuAction("Remove from this playlist", { Playlists.remove(collection.playlist, index) })
+        }
+        is Collection.Pool -> {
+            entries += MenuSeparator
+            entries += MenuAction("Remove from this pool", { Pools.remove(collection.pool, track.location) })
+        }
+        else -> Unit
+    }
+    return entries
+}
+
+@Composable
+private fun FindSongs(collection: Collection) {
+    val theme = OneConfigTheme.current
+    var query by remember(collection.key) { mutableStateOf("") }
+    val playlist = (collection as? Collection.Playlist)?.playlist
+    val pool = (collection as? Collection.Pool)?.pool
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp, end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(theme.componentBackground))
+        Text(if (pool != null) "Add songs to this pool" else "Add songs to this playlist", style = OneConfigTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        TextField(query, { query = it }, Modifier.width(360.dp), placeholder = "Search songs", leadingIcon = "search")
+        if (query.isNotBlank()) {
+            val words = MusicPage.fold(query).split(' ').filter { it.isNotEmpty() }
+            val found = MusicLibrary.all.filter { t -> MusicPage.fold("${t.title} ${t.artist} ${t.album}").let { text -> words.all { it in text } } }.take(FIND_LIMIT)
+            if (found.isEmpty()) Text("No songs match \"$query\"", color = theme.textColorSecondary)
+            for (track in found) {
+                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Cover(track.art, 36.dp, Glyphs.NOTE)
+                    Column(Modifier.weight(1f)) {
+                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${track.artist} · ${track.album}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val inPool = pool != null && Pools.contains(pool, track)
+                    TextButton(if (inPool) "Added" else "Add", {
+                        playlist?.let { Playlists.add(it, track) }
+                        if (pool != null && !inPool) Pools.add(pool, track)
+                    }, enabled = !inPool)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Timestamp(seconds: Double, modifier: Modifier = Modifier, align: TextAlign? = null) {
+    Text(
+        time(seconds),
+        modifier = modifier,
+        textAlign = align,
+        color = OneConfigTheme.current.textColorSecondary,
+        style = OneConfigTheme.typography.small.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+    )
+}
+
+@Composable
+internal fun SearchResults(query: String) {
+    MusicLibrary.revision
+    Pools.revision
+    val theme = OneConfigTheme.current
+    val words = MusicPage.fold(query).split(' ').filter { it.isNotEmpty() }
+    fun hit(text: String) = MusicPage.fold(text).let { t -> words.all { it in t } }
+    val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album} ${it.id.replace('_', ' ')}") }
+    val artists = MusicPage.artists().filter(::hit)
+    val albums = MusicPage.collections().filter {
+        (it is Collection.Album || it is Collection.Pack || it is Collection.Listed || it is Collection.Playlist) &&
+            (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || hit(it.tracks().joinToString(" ") { t -> t.id.replace('_', ' ') }))))
+    }
+    val pools = Pools.all.filter { hit(it.title + " " + it.context) }.map { Collection.Pool(it) }
+    val list = rememberLazyListState()
+    if (tracks.isEmpty() && artists.isEmpty() && albums.isEmpty() && pools.isEmpty()) {
+        EmptyState("Nothing matches \"$query\"", icon = "search")
+        return
+    }
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp)) {
+            val groups = listOf("Artists" to artists.map { Collection.Artist(it) }, "Albums and playlists" to albums, "Track pools" to pools)
+            for ((label, items) in groups) {
+                if (items.isEmpty()) continue
+                item(key = "h:$label") { Text(label, Modifier.padding(top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
+                for (c in items.take(8)) {
+                    item(key = "c:${c.key}") {
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.Open(c)) }.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Cover(c.art(), 40.dp, c.glyph())
+                            Column(Modifier.weight(1f)) {
+                                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${c.kind()} · ${c.byline()}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            if (tracks.isNotEmpty()) {
+                item(key = "h:songs") { Text("Songs", Modifier.padding(top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
+                for ((index, track) in tracks.withIndex()) item(key = "s:${track.id}") { TrackRow(index, track, null, tracks, null) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EditedSongsView() {
+    TrackSettings.revision
+    val theme = OneConfigTheme.current
+    val tracks = MusicLibrary.all.filter { TrackSettings.hasOverrides(it) }
+    val list = rememberLazyListState()
+    Column(Modifier.fillMaxSize().padding(start = 24.dp, top = 8.dp, end = 12.dp)) {
+        Text("Edited Songs", style = OneConfigTheme.typography.titleLarge)
+        Text("Songs with their own pitch, speed or equalizer.", color = theme.textColorSecondary, modifier = Modifier.padding(bottom = 12.dp))
+        if (tracks.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyState("No edited songs", icon = "info", text = "Open a song's menu and choose Song settings.")
+            }
+            return@Column
+        }
+        ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                items(tracks.size) { i ->
+                    val track = tracks[i]
+                    Row(
+                        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.TrackSound(track)) }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Cover(track.art, 40.dp, Glyphs.NOTE)
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(TrackSettings.summary(track), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+                        Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun shiftDown(): Boolean =
+    //? if >= 1.21.10 {
+    mc.hasShiftDown()
+    //?} else if > 1.8.9 {
+    /*Screen.hasShiftDown()*/
+    //?} else {
+    /*Screen.isShiftDown()*/
+    //?}
+
+private fun controlDown(): Boolean =
+    //? if >= 1.21.10 {
+    mc.hasControlDown()
+    //?} else if > 1.8.9 {
+    /*Screen.hasControlDown()*/
+    //?} else {
+    /*Screen.isControlDown()*/
+    //?}

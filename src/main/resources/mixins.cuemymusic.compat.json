@@ -1,0 +1,17 @@
+{
+  "required": false,
+  "compatibilityLevel": "${java}",
+  "minVersion": "0.8",
+  "package": "mix.cuemymusic.mixins.compat",
+  "plugin": "mix.cuemymusic.mixins.CompatPlugin",
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "client": [
+    "Mixin_ConfigRegistry_HideCard",
+    "Mixin_LobbyAmbience_Ambience",
+    "Mixin_MediaBackend_AddCue",
+    "Mixin_UiSounds_Ambience"
+  ],
+  "mixins": []
+}

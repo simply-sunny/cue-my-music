@@ -4,6 +4,73 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ## [Unreleased]
 
+### Added
+
+- A resource pack can describe its music in `assets/<namespace>/cmm.json`: song titles, artists, albums, covers and its own read-only playlists.
+- **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
+- **Reactions** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you, with its own amount (not on 1.8.9). **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
+- **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
+- `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm settings pause-on-disconnect` sets whether it pauses when the device disconnects.
+- **8D Audio** in Settings → Sound and per song: the music moves around your head, with a picture of where it is. Pick a pattern (Circle, Figure 8, Front Arc, Ear to Ear), speed, direction and how much reverb. Stereo songs only.
+- **Away Means** (tabbed out, the game menu, or either) and **Muffle Style** (Pillow, Next Room, Underwater, Thick Wall) in Reactions.
+- Drag the edge of the library or the queue to resize it. Dragged narrow, the library folds to icons and the queue closes.
+- On 1.8.9, output devices: the Connect panel, `/cmm device`, pause on disconnect and device profiles.
+- On 1.8.9, the music keeps playing on the single-player game menu, as on newer versions.
+- **Muffle** in When Away now sounds like a pillow over the speakers: the highs stop near 380 Hz and the bass stays. Muffle Amount defaults to 100%.
+- **Pause** in When Away: the music fades out, pauses, and picks up when you come back.
+- **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm settings frequency fixed <seconds>` and `random <min> <max>` set it.
+- `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
+- **Disliked Songs** in Playlists.
+- Previous steps back through the songs that played, game songs included.
+- **Muffle Amount** in Settings, and a faster fade when you switch windows, with the muffle and the volume changing together. Muffle now works with Pause on lost focus.
+- **Normalize Loudness** in Settings: songs play at one level.
+- **Resume Music** and **Set Resume per Track Pool** in Settings.
+- `/cmm` opens Music in OneConfig. Use its playback commands to play, queue, pause, seek, or skip songs, and `/cmm settings` to open or edit playback settings.
+- **Track Pool Preset** in Settings: every pool plays the music of an older version (26.2 back to Alpha) or C418 only. Pools and the queue change as soon as you choose, and a pool that plays another's music or none says so.
+- **Dislike**, in the player bar and on any song's menu. A disliked song is skipped in your lists and in the game's music. The first dislike explains this. **Edited Songs → View** lists songs you changed.
+- **Resume Music** is on by default. Turn on **Set Resume per Track Pool** to choose which pools resume.
+- **Music Frequency** in Settings. The option in Minecraft's Music & Sounds and in PolyPlus now says Cue My Music manages it and opens it.
+- **When Away** in Settings: Play, Pause, Muffle or Mute while you're away.
+- **Media Controls** in Settings (with EvergreenHUD): control the game's player, the music app outside, or both.
+- **Pause While Media Plays** in Settings (with EvergreenHUD): the music pauses while YouTube, Spotify or another app is playing, and picks up when it stops. Sound effects are untouched.
+- The game's music doesn't start in the OneClient lobby, which has its own loop. A song you pick plays over it.
+- The queue moves rows by dragging them anywhere, plays one on double-click, has **Clear**, and shows up to 10 songs from the list playing, then `…`.
+- 24 equalizer presets and per-song pitch, speed and EQ.
+- The library is five fold-open sections: Playlists, Albums, Resource packs, Track pools and Artists.
+
+### Changed
+
+- The player bar's top divider lines up with the OneConfig footer divider to the pixel.
+- Out of the box the game's music plays exactly as it does without the mod. Songs from a track pool are bound to that place.
+- Track pools follow the active preset, and the preset is chosen in one place, Settings.
+- Settings are grouped into Music, Sound, Reactions, Controls and Devices tabs.
+- Click plays a song and Shift-click selects. Cover art keeps its proportions.
+- The Music player bar divider lines up with the OneConfig sidebar footer.
+- The seek bar also works on songs the game picked.
+- Preset menus scroll. A track pool can show which songs its preset hides.
+- The library uses a smaller Settings row, icons for list layouts, and animated bars beside the playing song.
+
+### Removed
+
+- Auto Mix and music discs. Auto Mix is kept on the `feature/automix` branch.
+- Low Volume Alert and Shuffle (Repeat stays).
+
+### Fixed
+
+- SkyBlock resource-pack songs yield to Cue My Music even when the server plays them outside the Music category.
+
+- Open searches update when a server resource pack loads or unloads.
+- On 1.8.9, server-pack tracks appear under their pack name, and the library closes sound resources after scanning them.
+
+- Stereo songs sounded hollow with spatial audio on (Directional Audio on AirPods). Music now plays straight to the left and right speakers.
+- A song no longer jumps back to where it was when you cross biomes. Resume only restores a song the game actually stopped, such as on a dimension change, and leaves a song that is still playing alone, as the game does.
+- OneConfig's menu music restarted on the title or pause menu after a song stopped, and held the game's music there. It now only returns with a OneConfig screen open.
+- Scrolling the queue could close and reopen the OneConfig menu.
+- Reselecting the active track pool preset keeps the upcoming songs in order. The game stays in its active pool, and **C418 only** filters songs added by hand too.
+- **Muffle** and **Mute** update the music volume while Minecraft is paused. Pitch, Speed and Equalizer each show their own applying bar.
+- Applying bars start as you adjust a control and finish when the previous audio buffer is expected to drain.
+- Raising pitch no longer folds as much high-frequency sound into audible noise.
+
 ## [1.5.0] - 2026-11-06
 
 ### Changed

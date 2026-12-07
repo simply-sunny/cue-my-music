@@ -1,27 +1,37 @@
 {
-	"schemaVersion": 1,
-	"id": "cuemymusic",
-	"version": "${version}",
-	"name": "Cue My Music",
-	"description": "A music player for the game's soundtrack, with pitch, speed and EQ.",
-	"authors": ["simply-sunny"],
-	"contact": {
-		"sources": "https://github.com/simply-sunny/cue-my-music",
-		"issues": "https://github.com/simply-sunny/cue-my-music/issues"
-	},
-	"license": "MIT",
-	"icon": "assets/cuemymusic/icon.png",
-	"environment": "client",
-	"entrypoints": {
-		"client": ["mix.cuemymusic.CueMyMusicClient"],
-		"modmenu": ["mix.cuemymusic.ModMenuIntegration"]
-	},
-	"mixins": ["cuemymusic.mixins.json"],
-	"depends": {
-		"fabricloader": ">=0.16.0",
-		"minecraft": "~26.3",
-		"java": ">=25",
-		"fabric-api": "*",
-		"modmenu": "*"
-	}
+    "schemaVersion": 1,
+    "id": "${mod_id}",
+    "version": "${mod_version}",
+    "name": "${mod_name}",
+    "description": "Play Minecraft's music and your resource packs' music, and see what's playing in a HUD.",
+    "authors": [
+        "simply-sunny"
+    ],
+    "contact": {
+        "homepage": "https://modrinth.com/mod/cue-my-music",
+        "sources": "https://github.com/simply-sunny/cue-my-music"
+    },
+    "license": "MIT",
+    "icon": "assets/cuemymusic/icon.png",
+    "environment": "client",
+    "accessWidener": "cuemymusic.classtweaker",
+    "entrypoints": {
+        "client": [
+            {
+                "value": "mix.cuemymusic.client.CueMyMusicClient",
+                "adapter": "kotlin"
+            }
+        ]
+    },
+    "mixins": [
+        "mixins.cuemymusic.json",
+    "mixins.cuemymusic.compat.json"
+    ],
+    "depends": {
+        "minecraft": "${minecraft_version_range}",
+        "fabric-command-api-v2": "*",
+        "fabricloader": ">=${loader_version}",
+        "oneconfigv1": ">=${oneconfig_version}",
+        "polycompose": ">=${polycompose_version}"
+    }
 }
