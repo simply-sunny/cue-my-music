@@ -605,7 +605,7 @@ internal fun EditedSongsView() {
     val tracks = MusicLibrary.all.filter { TrackSettings.hasOverrides(it) }
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize().padding(start = 24.dp, top = 8.dp, end = 12.dp)) {
-        Text("Song Settings", style = OneConfigTheme.typography.titleLarge)
+        Text("Edited Songs", style = OneConfigTheme.typography.titleLarge)
         Text("Songs with their own pitch, speed or equalizer.", color = theme.textColorSecondary, modifier = Modifier.padding(bottom = 12.dp))
         if (tracks.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

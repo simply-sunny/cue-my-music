@@ -1,10 +1,12 @@
 package mix.cuemymusic.client.player
 
+import mix.cuemymusic.client.dsp.Orbit
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.dsp.Biquad
 import mix.cuemymusic.client.dsp.Equalizer
 import mix.cuemymusic.client.dsp.PitchTempoProcessor
+import mix.cuemymusic.client.dsp.Upmix
 //? if > 1.8.9 {
 import net.minecraft.client.sounds.AudioStream
 import net.minecraft.client.sounds.FloatSampleSource
@@ -28,17 +30,22 @@ import javax.sound.sampled.AudioFormat
 
 //? if > 1.8.9 {
 class CueStream private constructor(source: AudioStream, private val sound: TrackSound) : FloatSampleSource {
-    private val format: AudioFormat = source.format
+    private val input: AudioFormat = source.format
 //?} else {
-/*class CueStream private constructor(source: ICodec, private val format: AudioFormat, private val sound: TrackSound) {*/
+/*class CueStream private constructor(source: ICodec, private val input: AudioFormat, private val sound: TrackSound) {*/
 //?}
-    private val channels = format.channels
-    private val rate = format.sampleRate
+    // Mono songs (every music disc) play as stereo, or 8D has no two ears to move them between.
+    private val channels = maxOf(input.channels, 2)
+    private val rate = input.sampleRate
+
+    /** What [readChunk] hands out. */
+    internal val output = if (channels == input.channels) input else AudioFormat(rate, SAMPLE_BITS, channels, true, input.isBigEndian)
     private val processor = PitchTempoProcessor(channels, rate)
     private val eq = Equalizer(channels, rate.toDouble())
     private val muffle = Biquad(channels, rate.toDouble())
+    private val orbit = Orbit(channels, rate.toDouble())
     private val out = FloatArray(CHUNK_FRAMES * channels)
-    private var source = Reader(source, channels)
+    private var source = Reader(source, input.channels)
     private var sourceDone = false
     private var flushed = false
 
@@ -59,7 +66,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     }
 
     //? if > 1.8.9 {
-    override fun getFormat(): AudioFormat = format
+    override fun getFormat(): AudioFormat = output
 
     override fun readChunk(consumer: FloatConsumer): Boolean {
     //?} else {
@@ -113,6 +120,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
             for (i in 0 until frames * channels) samples[i] *= level
         }
         eq.process(samples, 0, frames)
+        orbit.process(samples, frames, TrackSettings.orbit(sound.track), sound.startSeconds + emittedFrames / rate.toDouble())
         muffle.lowPass(if (Efx.available) 0.0 else Focus.cutoffHz)
         muffle.process(samples, frames)
         for (i in 0 until frames * channels) consumer.accept(samples[i])
@@ -121,7 +129,10 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         sound.bufferedUntilNanos = startNanos + (emittedFrames / rate.toDouble() * NANOS).toLong()
     }
 
-    private fun pull(): FloatArray? = source.read(CHUNK_FRAMES)
+    private fun pull(): FloatArray? {
+        val chunk = source.read(CHUNK_FRAMES) ?: return null
+        return if (channels == input.channels) chunk else Upmix.stereo(chunk)
+    }
 
     companion object {
         private val LOGGER = LoggerFactory.getLogger("cuemymusic")
@@ -158,6 +169,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
 class CueCodec : ICodec {
     private val jorbis = CodecJOrbis()
     private var cue: CueStream? = null
+    private var sound: TrackSound? = null
     private var eos = false
 
     override fun reverseByteOrder(b: Boolean) {
@@ -167,9 +179,10 @@ class CueCodec : ICodec {
     override fun initialize(url: URL): Boolean {
         eos = false
         cue = null
-        val sound = take(url.toExternalForm())
+        // Paulscode initializes a streaming codec again when it starts to play.
+        sound = take(url.toExternalForm()) ?: sound
         if (!jorbis.initialize(url)) return false
-        if (sound != null) cue = CueStream.wrapCodec(jorbis, sound)
+        cue = sound?.let { CueStream.wrapCodec(jorbis, it) }
         return true
     }
 
@@ -177,7 +190,7 @@ class CueCodec : ICodec {
 
     override fun read(): SoundBuffer? {
         val stream = cue ?: return jorbis.read().also { if (it == null && jorbis.endOfStream()) eos = true }
-        val fmt = stream.let { jorbis.audioFormat } ?: return null
+        val fmt = stream.output
         val samples = FloatArray(CHUNK_FRAMES * fmt.channels * 2)
         var count = 0
         val collector = FloatConsumer { v ->
@@ -208,10 +221,10 @@ class CueCodec : ICodec {
         cue = null
     }
 
-    override fun getAudioFormat(): AudioFormat? = jorbis.audioFormat
+    override fun getAudioFormat(): AudioFormat? = cue?.output ?: jorbis.audioFormat
 
     companion object {
-        const val EXTENSION = "cueogg"
+        const val EXTENSION = "cue"
         private val pending = ConcurrentHashMap<String, ArrayDeque<TrackSound>>()
 
         @JvmStatic

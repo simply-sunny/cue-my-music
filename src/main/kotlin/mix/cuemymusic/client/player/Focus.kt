@@ -1,12 +1,18 @@
 package mix.cuemymusic.client.player
 
+import mix.cuemymusic.client.config.AWAY_MENU
+import mix.cuemymusic.client.config.AWAY_TABBED
 import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.STYLE_NEXT_ROOM
+import mix.cuemymusic.client.config.STYLE_UNDERWATER
+import mix.cuemymusic.client.config.STYLE_WALL
 import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
 import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
 import net.minecraft.core.BlockPos
 //? if > 1.8.9 {
+import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.damagesource.DamageTypes
@@ -15,14 +21,18 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.SoundType
 //?} else {
 /*import net.minecraft.block.material.Material
+import net.minecraft.client.gui.screen.menu.GameMenuScreen
 import net.minecraft.world.WorldSettings
 import net.minecraft.world.level.block.Block*/
 //?}
+import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
+import org.polyfrost.oneconfig.api.ui.v1.platform.OneConfigScreens
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.PI
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -78,6 +88,32 @@ object Focus {
 
     // Under a pillow: mass, not absorption. The highs stop near 380 Hz and the bass passes, so the music sounds far away rather than quiet.
     private val PILLOW = Profile(0.75f, 0.03f, 380.0)
+    private val NEXT_ROOM = Profile(0.55f, 0.12f, 900.0)
+    private val WALL = Profile(0.35f, 0.02f, 260.0)
+
+    private fun awayProfile(style: Int): Profile = when (style) {
+        STYLE_NEXT_ROOM -> NEXT_ROOM
+        STYLE_UNDERWATER -> WATER
+        STYLE_WALL -> WALL
+        else -> PILLOW
+    }
+
+    /** The share of the volume and of the treble that a style lets through at full strength, in percent. */
+    internal fun styleNumbers(style: Int): Pair<Int, Int> =
+        awayProfile(style).let { (it.gain * PERCENT).roundToInt() to (it.high * PERCENT).roundToInt() }
+
+    /** Tabbed out, on the game menu, or either, as the player chose. */
+    @OptIn(ExperimentalOneConfigUiApi::class)
+    private fun away(): Boolean {
+        val chosen = CueConfig.awayWhen
+        if (chosen != AWAY_MENU && !windowActive()) return true
+        if (chosen == AWAY_TABBED) return false
+        //? if > 1.8.9 {
+        return OneConfigScreens.current() is PauseScreen
+        //?} else {
+        /*return OneConfigScreens.current() is GameMenuScreen*/
+        //?}
+    }
 
     //? if > 1.8.9 {
     private val LOOSE_SOUNDS = setOf(
@@ -187,7 +223,7 @@ object Focus {
         val dt = if (last == 0L) 0f else ((now - last) / NANOS).toFloat().coerceIn(0f, MAX_STEP)
         last = now
         val mode = CueConfig.unfocused
-        val goal = if (!windowActive() && mode != UNFOCUSED_PLAY) 1f else 0f
+        val goal = if (mode != UNFOCUSED_PLAY && away()) 1f else 0f
         level = if (goal > level) min(goal, level + dt / FADE_IN) else max(goal, level - dt / FADE_OUT)
         val eased = level * level * (3 - 2 * level)
         val amount = CueConfig.muffleAmount / PERCENT
@@ -202,7 +238,7 @@ object Focus {
                 gain = 1f
                 highGain = 1f
                 cutoffHz = 0.0
-                muffleWith(PILLOW, eased * amount)
+                muffleWith(awayProfile(CueConfig.muffleStyle), eased * amount)
             }
             else -> {
                 gain = 1f
@@ -223,7 +259,7 @@ object Focus {
         stunLevel = max(0f, stunLevel - dt / STUN_SECONDS)
         val strength = CueConfig.submergedAmount / PERCENT
         envProfile?.let { muffleWith(it, smooth(envLevel) * strength) }
-        muffleWith(STUN, smooth(stunLevel) * strength)
+        muffleWith(STUN, smooth(stunLevel) * CueConfig.hitAmount / PERCENT)
         muffleWith(STUN, sqrt(Ringing.update()))
     }
 

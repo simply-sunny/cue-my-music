@@ -5,7 +5,7 @@ import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.library.Track
 
 object Settling {
-    enum class Effect { PITCH, SPEED, EQ }
+    enum class Effect { PITCH, SPEED, EQ, ORBIT }
 
     private data class Pending(val track: Track?, val sound: TrackSound, val from: Long, val until: Long)
     private val pending = mutableStateMapOf<Effect, Pending>()
@@ -19,6 +19,7 @@ object Settling {
                 Effect.PITCH -> override?.pitch != null
                 Effect.SPEED -> override?.speed != null
                 Effect.EQ -> override?.eq != null
+                Effect.ORBIT -> override?.orbit != null
             }
         ) return
         val now = System.nanoTime()

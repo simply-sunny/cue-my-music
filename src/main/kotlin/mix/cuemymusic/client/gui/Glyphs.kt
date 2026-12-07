@@ -140,6 +140,7 @@ object Glyphs {
             line(3f, 18.5f, 21f, 18.5f),
         ),
     )
+    val PENCIL = Glyph(listOf(line(4f, 20f, 5f, 15.5f, 15.5f, 5f, 19f, 8.5f, 8.5f, 19f, 4f, 20f), line(13f, 7.5f, 16.5f, 11f)))
     val CHECK = Glyph(listOf(line(5f, 12.5f, 10f, 17.5f, 19f, 7f)))
     val CONNECT = Glyph(
         listOf(

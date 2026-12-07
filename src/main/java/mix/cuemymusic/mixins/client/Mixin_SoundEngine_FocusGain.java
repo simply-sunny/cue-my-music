@@ -87,8 +87,32 @@ abstract class Mixin_SoundEngine_FocusGain {
     @Invoker("getPitch")
     public abstract float cuemymusic$pitch(SoundInstance sound, Sound entry);
 
+    @Unique private long cuemymusic$applied;
+
     @Inject(method = "tick", at = @At("TAIL"))
     private void cuemymusic$updateFocusGain(CallbackInfo ci) {
+        cuemymusic$apply();
+    }
+
+    // The game stops ticking sound while it is paused but still moves the listener every frame.
+    @Inject(method = "update", at = @At("HEAD"))
+    private void cuemymusic$updateWhilePaused(CallbackInfo ci) {
+        if (System.nanoTime() - cuemymusic$applied > 100_000_000L) cuemymusic$apply();
+    }
+
+    // The pause menu pauses every sound. Music keeps playing there, as it does on newer versions.
+    @Inject(method = "pause", at = @At("TAIL"))
+    private void cuemymusic$keepMusicPlaying(CallbackInfo ci) {
+        SoundSystem sys = soundSystem();
+        if (sys == null) return;
+        eventsByChannel.forEach((channel, sound) -> {
+            if (sound instanceof TrackSound) sys.play(channel);
+        });
+    }
+
+    @Unique
+    private void cuemymusic$apply() {
+        cuemymusic$applied = System.nanoTime();
         Focus.INSTANCE.tick();
         float highGain = Focus.INSTANCE.getHighGain();
         float focusPitch = Focus.INSTANCE.getPitch();

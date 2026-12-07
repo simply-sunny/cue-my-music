@@ -151,6 +151,13 @@ object CuePlayer {
 
     val currentList: List<Track> get() = list
 
+    /** [position] in the time the stream counts in, which the 8D path runs on: real seconds from where it began. */
+    val streamSeconds: Double
+        get() {
+            val start = sound?.startSeconds ?: 0.0
+            return start + (position - start) / TrackSettings.speed(nowPlaying)
+        }
+
     val position: Double
         get() {
             val track = nowPlaying ?: return 0.0

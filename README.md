@@ -20,33 +20,42 @@ Put the jar in `mods`. Open **Music** in OneConfig, run `/cmm`, or bind the Open
 
 ## Use
 
-- **Library:** Playlists (yours, and a resource pack's songs), Track pools, Artists. Click a song to play, right-click for its menu, `Shift`-click to select.
+- **Library:** Playlists, Albums, Resource packs, Track pools, Artists. Click a song to play, right-click for its menu, `Shift`-click to select.
 - **Queue:** drag a row to move it, double-click to play it, **Clear** empties it. It also shows what the game will play next.
+- **Panels:** drag the edge of the library or the queue to resize it. Dragged narrow, the library folds to icons and the queue closes.
 - **Dislike** a song and it is skipped everywhere, the game's music too. **Disliked Songs** lists them.
 - **Track pools:** every place's music is a list you can edit. **Track Pool Preset** swaps them all for an older version's music, or C418 only.
 - **Resume:** music the game stopped, such as on a dimension change, picks up where it left off. A song still playing is never rewound.
-- **Packs:** a resource pack's songs appear as a playlist under its name, including the active server pack.
+- **Packs:** a resource pack's songs are listed under its name in **Resource packs**, including the active server pack.
 - **Lobby:** the OneClient lobby keeps its own loop. A song you pick plays over it.
 
 ## Settings
 
-Music → **Settings**. Every slider has a number field beside it.
+Music → **Settings**. Every slider has a number field beside it. Music, Sound and Reactions each reset on their own.
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| Music Frequency | Default | Wait between songs: the game's choices, or Custom (fixed, or random between two times). |
-| Track Pool Preset | Current | Plays an older version's music, or C418 only. |
-| Resume Music / per Track Pool | On / Off | Pick up where music left off. The second adds a switch to each pool. |
-| When Unfocused | Play | Play, Pause, Muffle or Mute while Minecraft is in the background. |
-| Pitch, Speed | 0, 1× | −12 to +12 semitones, 0.5× to 2×, each without changing the other. |
-| Normalize Loudness | Off | Brings every song to one level without clipping. |
-| Equalizer | Off | 6 bands, 24 presets. |
+| Tab | Setting | Default | What it does |
+| --- | --- | --- | --- |
+| Music | Music Frequency | Default | Wait between songs: the game's choices, or Custom (fixed, or random between two times). |
+| Music | Track Pool Preset | Current | Plays an older version's music, or C418 only. |
+| Music | Music Discs | Off | Adds a Music Discs pool. |
+| Music | Resume Music / per Track Pool | Off / Off | Pick up where music left off. The second adds a switch to each pool. |
+| Sound | Pitch, Speed | 0, 1× | −12 to +12 semitones, 0.5× to 2×, each without changing the other. |
+| Sound | 8D Audio | Off | Moves stereo music around your head. Pick the pattern, speed, direction and reverb. Also per song. |
+| Sound | Normalize Loudness | Off | Brings every song to one level without clipping. |
+| Sound | Equalizer | Off | 6 bands, 24 presets. |
+| Reactions | When Away | Play | Play, Pause, Muffle or Mute while you're away. |
+| Reactions | Away Means | Tabbed Out or Menu | What counts as away. With F3+P pause on, tabbing out also opens the game menu. |
+| Reactions | Muffle Style | Pillow | Pillow, Next Room, Underwater or Thick Wall. |
+| Reactions | Only in Survival | On | Turns the in-world effects off in Creative and Spectator. |
+| Reactions | Muffle When Submerged, Ears Ringing, Warp in Portals | Off | The music reacts to water, explosions and portals. |
+| Reactions | Muffle on Heavy Hit | Off | Muffles after a falling anvil or block hits you. Not on 1.8.9. |
+| Controls | Media Controls, keys | Auto, unbound | Media Controls needs EvergreenHUD. |
 
 Likes, dislikes, playlists, pool edits and per-song settings are in `config/cuemymusic/`.
 
 ## Commands and keys
 
-`/cmm` opens Music. `play [song]`, `queue <song>`, `pause`, `next`, `prev`, `seek <seconds>`, `mute`, `volume <0-100|+10|-10>`, `repeat [off|all|one]`, and `settings [pitch|speed|equalizer|repeat|frequency|volume <value>]`. They work on any server. Keys (Open Player, Play / Pause, Next, Previous, Repeat, Volume Up and Down, Mute) are unbound until you set them in Music → Keybinds.
+`/cmm` opens Music. `play [song]`, `queue <song>`, `pause`, `next`, `prev`, `seek <seconds>`, `mute`, `volume <0-100|+10|-10>`, `repeat [off|all|one]`, and `settings [pitch|speed|equalizer|repeat|frequency|volume <value>]`. They work on any server. Keys (Open Player, Play / Pause, Next, Previous, Repeat, Volume Up and Down, Mute) are unbound until you set them in Music → Settings → Controls.
 
 ## Troubleshooting
 
