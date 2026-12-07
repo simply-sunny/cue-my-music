@@ -158,6 +158,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
 class CueCodec : ICodec {
     private val jorbis = CodecJOrbis()
     private var cue: CueStream? = null
+    private var sound: TrackSound? = null
     private var eos = false
 
     override fun reverseByteOrder(b: Boolean) {
@@ -167,9 +168,10 @@ class CueCodec : ICodec {
     override fun initialize(url: URL): Boolean {
         eos = false
         cue = null
-        val sound = take(url.toExternalForm())
+        // Paulscode initializes a streaming codec again when it starts to play.
+        sound = take(url.toExternalForm()) ?: sound
         if (!jorbis.initialize(url)) return false
-        if (sound != null) cue = CueStream.wrapCodec(jorbis, sound)
+        cue = sound?.let { CueStream.wrapCodec(jorbis, it) }
         return true
     }
 
@@ -211,7 +213,7 @@ class CueCodec : ICodec {
     override fun getAudioFormat(): AudioFormat? = jorbis.audioFormat
 
     companion object {
-        const val EXTENSION = "cueogg"
+        const val EXTENSION = "cue"
         private val pending = ConcurrentHashMap<String, ArrayDeque<TrackSound>>()
 
         @JvmStatic

@@ -394,7 +394,7 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
         if (pool != null) {
             val member = Pools.visibleMembers(pool).firstOrNull { it.location == track.location }
             Text(member?.let(::provenance) ?: "", modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else if (collection !is Collection.Album) {
+        } else if (collection?.kind() != "Album") {
             Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val liked = Likes.ids.contains(track.id)
@@ -485,8 +485,12 @@ private fun trackMenu(track: Track, collection: Collection?, index: Int): List<M
     )
     entries += addToEntries(listOf(track))
     entries += MenuSeparator
-    entries += MenuAction("Go to artist", { MusicPage.go(Detail.Open(Collection.Artist(track.artist))) })
-    MusicPage.collections().firstOrNull { it is Collection.Album && it.title == track.album || it is Collection.Pack && it.title == track.album }?.let { album ->
+    entries += MenuAction("Go to artist", { MusicPage.go(Detail.Open(Collection.Artist(track.primaryArtist))) })
+    MusicPage.collections().firstOrNull {
+        it is Collection.Album && track.packId == null && it.title == track.album ||
+            it is Collection.Listed && it.list.album && track.id in it.list.ids ||
+            it is Collection.Pack && it.title == track.album
+    }?.let { album ->
         entries += MenuAction("Go to album", { MusicPage.go(Detail.Open(album)) })
     }
     entries += MenuAction("Song settings", { MusicPage.go(Detail.TrackSound(track)) })
@@ -559,7 +563,7 @@ internal fun SearchResults(query: String) {
     val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album} ${it.id.replace('_', ' ')}") }
     val artists = MusicPage.artists().filter(::hit)
     val albums = MusicPage.collections().filter {
-        (it is Collection.Album || it is Collection.Pack || it is Collection.Playlist) &&
+        (it is Collection.Album || it is Collection.Pack || it is Collection.Listed || it is Collection.Playlist) &&
             (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || hit(it.tracks().joinToString(" ") { t -> t.id.replace('_', ' ') }))))
     }
     val pools = Pools.all.filter { hit(it.title + " " + it.context) }.map { Collection.Pool(it) }

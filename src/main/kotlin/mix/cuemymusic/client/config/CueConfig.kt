@@ -93,6 +93,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var muffleAmount = MUFFLE_DEFAULT
 
     @Include
+    var pauseWhileMedia = false
+
+    @Include
     var extrasSurvivalOnly = true
 
     @Include

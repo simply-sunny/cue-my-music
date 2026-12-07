@@ -25,7 +25,7 @@ Put the jar in `mods`. Open **Music** in OneConfig, run `/cmm`, or bind the Open
 - **Dislike** a song and it is skipped everywhere, the game's music too. **Disliked Songs** lists them.
 - **Track pools:** every place's music is a list you can edit. **Track Pool Preset** swaps them all for an older version's music, or C418 only.
 - **Resume:** music the game stopped, such as on a dimension change, picks up where it left off. A song still playing is never rewound.
-- **Packs:** a resource pack's songs appear as a playlist under its name, including the active server pack.
+- **Packs:** a resource pack's songs appear as a playlist under its name, including the active server pack. A pack with `assets/<namespace>/cmm.json` supplies its own titles, artists, covers, playlists and albums.
 - **Lobby:** the OneClient lobby keeps its own loop. A song you pick plays over it.
 
 ## Settings
@@ -38,6 +38,7 @@ Music → **Settings**. Every slider has a number field beside it.
 | Track Pool Preset | Current | Plays an older version's music, or C418 only. |
 | Resume Music / per Track Pool | On / Off | Pick up where music left off. The second adds a switch to each pool. |
 | When Unfocused | Play | Play, Pause, Muffle or Mute while Minecraft is in the background. |
+| Pause While Media Plays | Off | Pauses the music while YouTube, Spotify or another app is playing audio. Sound effects keep playing. |
 | Pitch, Speed | 0, 1× | −12 to +12 semitones, 0.5× to 2×, each without changing the other. |
 | Normalize Loudness | Off | Brings every song to one level without clipping. |
 | Equalizer | Off | 6 bands, 24 presets. |

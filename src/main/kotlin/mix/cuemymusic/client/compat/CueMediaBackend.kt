@@ -66,10 +66,36 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
     }
 
     companion object {
-        const val PLAYER = "Minecraft"
+        const val PLAYER = IN_GAME_PLAYER
         private const val MILLIS = 1000.0
+        private const val CHECK_MS = 1000L
+
+        @Volatile
+        private var backend: MediaBackend? = null
+
+        @Volatile
+        private var playing = false
+
+        private var checkedAt = 0L
+
+        /** Whether another app is playing audio, asked at most once a second. The widget may not be on screen to poll for us. */
+        @JvmStatic
+        fun externalPlaying(): Boolean {
+            // The mixin gives us the system backend; nobody else adds the widget for us.
+            if (backend == null) runCatching { MediaBackend.get() }
+            val source = backend ?: return false
+            val now = System.currentTimeMillis()
+            if (now - checkedAt >= CHECK_MS) {
+                checkedAt = now
+                playing = runCatching { source.poll() }.getOrNull()?.let { outsidePlays(it.playing, it.player) } == true
+            }
+            return playing
+        }
 
         @JvmStatic
-        fun wrap(system: MediaBackend?): MediaBackend = CueMediaBackend(system)
+        fun wrap(system: MediaBackend?): MediaBackend {
+            backend = system
+            return CueMediaBackend(system)
+        }
     }
 }

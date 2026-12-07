@@ -6,6 +6,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Added
 
+- A resource pack can describe its music in `assets/<namespace>/cmm.json`: song titles, artists, albums, covers and its own read-only playlists.
 - **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
 - **Extras** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you. **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
 - **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
@@ -26,6 +27,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 - **Music Frequency** in Settings. The option in Minecraft's Music & Sounds and in PolyPlus now says Cue My Music manages it and opens it.
 - **When Unfocused** in Settings: Play, Muffle or Mute while Minecraft is in the background.
 - **Media Controls** in Settings (with EvergreenHUD): control the game's player, the music app outside, or both.
+- **Pause While Media Plays** in Settings (with EvergreenHUD): the music pauses while YouTube, Spotify or another app is playing, and picks up when it stops. Sound effects are untouched.
 - The game's music doesn't start in the OneClient lobby, which has its own loop. A song you pick plays over it.
 - The queue moves rows by dragging them anywhere, plays one on double-click, has **Clear**, and shows up to 10 songs from the list playing, then `…`.
 - 24 equalizer presets and per-song pitch, speed and EQ.

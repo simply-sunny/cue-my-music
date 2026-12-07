@@ -17,6 +17,7 @@ class Track(
     val art: Art,
     val packId: String?,
     seconds: Double,
+    val primaryArtist: String = artist,
 ) {
     private val secondsState = mutableDoubleStateOf(seconds)
 
@@ -34,3 +35,5 @@ class Track(
 }
 
 class PackInfo(val id: String, val name: String, val author: String?, val art: Art)
+
+class PackList(val packId: String, val key: String, val name: String, val author: String?, val art: Art, val ids: List<String>, val album: Boolean)

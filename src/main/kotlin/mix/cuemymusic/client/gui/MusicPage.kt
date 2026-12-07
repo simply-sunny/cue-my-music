@@ -67,6 +67,7 @@ import mix.cuemymusic.client.library.Art
 import mix.cuemymusic.client.library.Catalog
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.PackInfo
+import mix.cuemymusic.client.library.PackList
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.CuePlayer
@@ -107,6 +108,7 @@ sealed class Collection(val key: String, val title: String) {
     class Playlist(val playlist: Playlists.Playlist) : Collection(CuePlayer.PLAYLIST_PREFIX + playlist.id, playlist.name)
     class Album(val album: Catalog.Album) : Collection("album:${album.name}", album.name)
     class Pack(val pack: PackInfo) : Collection("pack:${pack.id}", pack.name)
+    class Listed(val list: PackList) : Collection("list:${list.key}", list.name)
     class Pool(val pool: Pools.Pool) : Collection(CuePlayer.POOL_PREFIX + pool.key, pool.title)
     class Artist(val name: String) : Collection("artist:$name", name)
 
@@ -116,8 +118,9 @@ sealed class Collection(val key: String, val title: String) {
         is Playlist -> Playlists.tracks(playlist)
         is Album -> MusicLibrary.byAlbum(album.name)
         is Pack -> MusicLibrary.byPack(pack.id)
+        is Listed -> MusicLibrary.tracks(list.ids).filter { it.packId == list.packId }
         is Pool -> Pools.visibleTracks(pool)
-        is Artist -> MusicLibrary.all.filter { it.artist == name }
+        is Artist -> MusicLibrary.all.filter { it.primaryArtist == name }
     }
 
     fun art(): Art = when (this) {
@@ -125,6 +128,7 @@ sealed class Collection(val key: String, val title: String) {
         is Playlist -> playlist.cover.takeIf { it != Art.NONE } ?: tracks().firstOrNull()?.art ?: Art.NONE
         is Album -> Art.block(album.texture)
         is Pack -> pack.art
+        is Listed -> list.art
         is Pool -> Pools.art(pool) ?: tracks().firstOrNull()?.art ?: Art.NONE
         is Artist -> tracks().firstOrNull()?.art ?: Art.NONE
     }
@@ -133,6 +137,7 @@ sealed class Collection(val key: String, val title: String) {
         Liked, Disliked, is Playlist -> "Playlist"
         is Album -> "Album"
         is Pack -> "Resource pack"
+        is Listed -> if (list.album) "Album" else "Playlist"
         is Pool -> "Track pool"
         is Artist -> "Artist"
     }
@@ -143,6 +148,7 @@ sealed class Collection(val key: String, val title: String) {
         return when (this) {
             is Album -> listOfNotNull(tracks().map { it.artist }.distinct().singleOrNull(), songs).joinToString(" · ")
             is Pack -> listOfNotNull(pack.author, songs).joinToString(" · ")
+            is Listed -> listOfNotNull(list.author, songs).joinToString(" · ")
             is Pool -> when {
                 Pools.redirected(pool) -> "Plays " + Pools.effective(pool).title
                 count == 0 && Presets.active -> "No music"
@@ -269,8 +275,9 @@ object MusicPage : OneConfigPage(
                 is Collection.Playlist -> if (c.playlist in Playlists.all) entry else null
                 is Collection.Album -> if (MusicLibrary.byAlbum(c.album.name).isNotEmpty()) entry else null
                 is Collection.Pack -> MusicLibrary.packs.firstOrNull { it.id == c.pack.id }?.let { Detail.Open(Collection.Pack(it)) }
+                is Collection.Listed -> MusicLibrary.lists.firstOrNull { it.key == c.list.key }?.let { Detail.Open(Collection.Listed(it)) }
                 is Collection.Pool -> Pools.get(c.pool.event)?.let { Detail.Open(Collection.Pool(it)) }
-                is Collection.Artist -> if (MusicLibrary.all.any { it.artist == c.name }) entry else null
+                is Collection.Artist -> if (MusicLibrary.all.any { it.primaryArtist == c.name }) entry else null
             }
             is Detail.TrackSound -> MusicLibrary.get(entry.track.location)?.let { Detail.TrackSound(it) }
             Detail.Settings, Detail.EditedSongs -> entry
@@ -415,7 +422,7 @@ object MusicPage : OneConfigPage(
     private val folded: Boolean get() = collapsed || narrow
 
     private fun shelfItems(shelf: Shelf, collections: List<Collection>): List<Collection> = when (shelf) {
-        Shelf.PLAYLISTS -> collections.filter { it == Collection.Liked || it == Collection.Disliked || it is Collection.Playlist || it is Collection.Pack }
+        Shelf.PLAYLISTS -> collections.filter { it == Collection.Liked || it == Collection.Disliked || it is Collection.Playlist || it is Collection.Pack || (it is Collection.Listed && !it.list.album) }
         Shelf.POOLS -> Pools.all.map { Collection.Pool(it) }
         Shelf.ARTISTS -> artists().map { Collection.Artist(it) }
     }
@@ -572,13 +579,18 @@ object MusicPage : OneConfigPage(
 
     internal fun collections(): List<Collection> {
         val albums = (Catalog.ALBUMS + Catalog.DISCS + Catalog.UNKNOWN_ALBUM).filter { MusicLibrary.byAlbum(it.name).isNotEmpty() }
-        return listOfNotNull(Collection.Liked.takeIf { Likes.ids.isNotEmpty() }, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.packs.map { Collection.Pack(it) }
+        return listOfNotNull(Collection.Liked.takeIf { Likes.ids.isNotEmpty() }, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.lists.map { Collection.Listed(it) } + unlistedPacks().map { Collection.Pack(it) }
+    }
+
+    private fun unlistedPacks(): List<PackInfo> {
+        val listed = MusicLibrary.lists.filter { !it.album }.flatMapTo(HashSet()) { it.ids }
+        return MusicLibrary.packs.filter { pack -> MusicLibrary.byPack(pack.id).any { it.id !in listed } }
     }
 
     internal fun allCollections(): List<Collection> =
         collections() + Pools.all.map { Collection.Pool(it) } + artists().map { Collection.Artist(it) }
 
-    internal fun artists(): List<String> = MusicLibrary.all.map { it.artist }.distinct().sortedBy { it.lowercase(Locale.ROOT) }
+    internal fun artists(): List<String> = MusicLibrary.all.map { it.primaryArtist }.distinct().sortedBy { it.lowercase(Locale.ROOT) }
 
     internal fun fold(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)

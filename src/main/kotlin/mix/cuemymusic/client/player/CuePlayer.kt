@@ -51,7 +51,7 @@ object CuePlayer {
     const val GAME_PLAN = 10
     const val GAME = "game"
 
-    enum class Hold { RELOAD, AMBIENCE }
+    enum class Hold { RELOAD, AMBIENCE, MEDIA }
 
     class QueueItem(track: Track, val source: String?) {
         val key: Long = nextKey++
@@ -163,7 +163,7 @@ object CuePlayer {
             return if (track.seconds.isNaN()) raw else raw.coerceIn(0.0, track.seconds)
         }
 
-    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held
+    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || Hold.MEDIA in held
 
     fun initialize() {
         eventHandler { _: TickEvent.End -> tick() }
@@ -806,6 +806,7 @@ object CuePlayer {
         Devices.tick()
         Integrations.tick()
         if (Integrations.ambiencePlaying()) hold(Hold.AMBIENCE) else release(Hold.AMBIENCE)
+        if (Integrations.externalMedia()) hold(Hold.MEDIA) else release(Hold.MEDIA)
         rememberPools()
         val active = sound
         if (active != null && held.isEmpty()) {

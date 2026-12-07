@@ -52,9 +52,9 @@ class Art private constructor(val key: String, val pixelated: Boolean, private v
 
         val NONE = Art("none", false) { null }
 
-        fun texture(id: Identifier): Art = synchronized(textureCache) {
+        fun texture(id: Identifier, pixelated: Boolean = true): Art = synchronized(textureCache) {
             textureCache.getOrPut(id) {
-                Art("$id#$textureGeneration", true) {
+                Art("$id#$textureGeneration", pixelated) {
                     //? if > 1.8.9 {
                     mc.resourceManager.getResource(id).orElse(null)?.open()?.use { it.readBytes() }
                     //?} else {

@@ -269,6 +269,12 @@ private fun PlaybackSettings() {
                         }
                     }
                     if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
+                        OptionRow("Pause While Media Plays", "Pauses the music while YouTube, Spotify or another app is playing audio.", divider = true) {
+                            Switch(CueConfig.pauseWhileMedia, {
+                                CueConfig.pauseWhileMedia = it
+                                changed()
+                            }, label = "Pause While Media Plays")
+                        }
                         OptionRow("Media Controls", "Which music the media widget and HUD control.", divider = true) {
                             Select(CueConfig.mediaSource, MEDIA_CHOICES, {
                                 CueConfig.mediaSource = it

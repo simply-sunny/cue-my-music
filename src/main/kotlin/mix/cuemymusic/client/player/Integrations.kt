@@ -94,6 +94,16 @@ object Integrations {
 
     fun ambiencePlaying(): Boolean = (!suppressUi() && uiAmbienceOn()) || (!suppressLobby() && lobbyPlaying())
 
+    fun externalMedia(): Boolean = CueConfig.pauseWhileMedia && mediaPlaying()
+
+    // Loaded by name: the media backend only exists when EvergreenHUD does.
+    private val mediaMethod: Method? by lazy {
+        runCatching { Class.forName("mix.cuemymusic.client.compat.CueMediaBackend").getMethod("externalPlaying") }.getOrNull()
+    }
+
+    private fun mediaPlaying(): Boolean =
+        mediaMethod?.let { runCatching { it.invoke(null) as Boolean }.getOrDefault(false) } == true
+
     fun tick() {
         if (suppressUi()) {
             if (!stopped) {
