@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -120,8 +121,10 @@ internal fun NowPlaying() {
         }
         Column(Modifier.width(420.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Balances the repeat button, so play sits over the middle of the seek bar.
+                Spacer(Modifier.size(TRANSPORT))
                 GlyphButton(Glyphs.PREVIOUS, "Previous", false, TRANSPORT) { CuePlayer.previous() }
-                PlayButton(CuePlayer.isPlaying, TRANSPORT) { CuePlayer.toggle() }
+                PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
                 GlyphButton(Glyphs.NEXT, "Next", false, TRANSPORT) { CuePlayer.next() }
                 CuePlayer.repeatRevision
                 val repeatLabel = when (CueConfig.repeat) {
@@ -209,6 +212,7 @@ private fun Progress(track: Track?) {
 private fun status(): String? = when {
     CuePlayer.Hold.RELOAD in CuePlayer.held -> "Reloading resources…"
     CuePlayer.Hold.AMBIENCE in CuePlayer.held && CuePlayer.playing -> "Paused for menu sounds"
+    CuePlayer.Hold.MEDIA in CuePlayer.held && CuePlayer.playing -> "Paused while other audio plays"
     else -> null
 }
 

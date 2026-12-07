@@ -79,7 +79,7 @@ object TrackSettings {
                         addProperty("on", orbit.on)
                         addProperty("seconds", orbit.seconds)
                         addProperty("reverse", orbit.reverse)
-                        addProperty("pattern", orbit.pattern.ordinal)
+                        addProperty("pattern", orbit.pattern.code)
                         addProperty("room", orbit.room)
                     })
                 }

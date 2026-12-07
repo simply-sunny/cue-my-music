@@ -5,6 +5,9 @@ package mix.cuemymusic.client.gui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,9 +96,13 @@ internal fun DevicesPanel() {
                 if (Devices.supported) {
                     item { Spacer(Modifier.height(12.dp)) }
                     item {
-                        Card {
-                            OptionRow("Device settings", null, onClick = { openDeviceSettings() }) {
-                                Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(20.dp))
+                        val source = remember { MutableInteractionSource() }
+                        val hovered by source.collectIsHoveredAsState()
+                        Box(Modifier.hoverable(source)) {
+                            Card {
+                                OptionRow("Device settings", null, onClick = { openDeviceSettings() }) {
+                                    if (hovered) Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(20.dp))
+                                }
                             }
                         }
                     }

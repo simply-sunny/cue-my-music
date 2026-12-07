@@ -45,7 +45,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
             orbit = value.on
             orbitSeconds = value.seconds
             orbitReverse = value.reverse
-            orbitPattern = value.pattern.ordinal
+            orbitPattern = value.pattern.code
             orbitRoom = value.room
         }
 

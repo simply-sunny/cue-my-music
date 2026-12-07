@@ -78,7 +78,7 @@ internal fun Dialogs() {
 private fun ResetSettingsDialog(scope: ResetScope) {
     val (name, restored) = when (scope) {
         ResetScope.MUSIC -> "music" to "Music Frequency, the track pool preset, Music Discs and Resume"
-        ResetScope.SOUND -> "sound" to "Pitch, Speed, Normalize Loudness and the Equalizer"
+        ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness and the Equalizer"
         ResetScope.REACTIONS -> "reaction" to "every setting on the Reactions tab"
     }
     Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {

@@ -137,6 +137,11 @@ object CuePlayer {
 
     val isPlaying: Boolean get() = if (current != null && !(idle && gameSong != null)) playing else gameSong != null
 
+    /** What the controls show: not playing while other audio has the music held. */
+    val sounding: Boolean get() = isPlaying && Hold.MEDIA !in held && Hold.AMBIENCE !in held
+
+    private var overrideMedia = false
+
     internal val audibleSound: TrackSound?
         get() = when {
             !isPlaying -> null
@@ -196,6 +201,14 @@ object CuePlayer {
     }
 
     fun toggle() {
+        if (Hold.MEDIA in held || (Hold.AMBIENCE in held && manual)) {
+            // Pressing play wins over whatever has the music held.
+            val resumes = (current != null && playing) || gameHeld != null
+            overrideMedia = Hold.MEDIA in held
+            explicit()
+            release(Hold.MEDIA)
+            if (resumes) return
+        }
         when {
             (current == null || (idle && gameSong != null)) && adoptGameSong() -> pause()
             current == null -> startGameMusic()
@@ -813,7 +826,9 @@ object CuePlayer {
         Devices.tick()
         Integrations.tick()
         if (Integrations.ambiencePlaying()) hold(Hold.AMBIENCE) else release(Hold.AMBIENCE)
-        if (Integrations.externalMedia()) hold(Hold.MEDIA) else release(Hold.MEDIA)
+        val media = Integrations.externalMedia()
+        if (!media) overrideMedia = false
+        if (media && !overrideMedia) hold(Hold.MEDIA) else release(Hold.MEDIA)
         rememberPools()
         val active = sound
         if (active != null && held.isEmpty()) {

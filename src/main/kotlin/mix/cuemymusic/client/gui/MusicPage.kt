@@ -95,7 +95,7 @@ internal const val TICK_MS = 250L
 private const val LIBRARY_DEFAULT = 300f
 private const val LIBRARY_MIN = 200f
 private const val LIBRARY_MAX = 480f
-private const val LIBRARY_COLLAPSED = 76f
+private const val LIBRARY_COLLAPSED = 56f
 private const val COLLAPSE_SNAP = 40f
 private const val CREATE_LABEL_WIDTH = 260f
 private const val QUEUE_DEFAULT = 340f
@@ -177,7 +177,9 @@ sealed class Collection(val key: String, val title: String) {
     override fun hashCode(): Int = key.hashCode()
 }
 
-internal enum class Shelf(val label: String) { PLAYLISTS("Playlists"), ALBUMS("Albums"), PACKS("Resource packs"), POOLS("Track pools"), ARTISTS("Artists") }
+internal enum class Shelf(val label: String, val glyph: Glyph) {
+    PLAYLISTS("Playlists", Glyphs.LIST), ALBUMS("Albums", Glyphs.DISC), PACKS("Resource packs", Glyphs.PACK), POOLS("Track pools", Glyphs.MIX), ARTISTS("Artists", Glyphs.PERSON)
+}
 
 internal sealed interface Detail {
     class Open(val collection: Collection) : Detail
@@ -252,7 +254,12 @@ object MusicPage : OneConfigPage(
         if (showing && OneConfigScreens.current() != null) OneConfigScreens.display(null) else open()
     }
 
+    // The page's search box cannot be cleared from here, so opening something sets its text aside until it changes.
+    private var typed = ""
+    private var leftSearch by mutableStateOf("")
+
     internal fun go(next: Detail) {
+        leftSearch = typed
         detail?.let { history.add(it) }
         ahead.clear()
         detail = next
@@ -260,6 +267,7 @@ object MusicPage : OneConfigPage(
 
     internal fun goBack(): Boolean {
         val previous = history.removeLastOrNull() ?: return false
+        leftSearch = ""
         detail?.let { ahead.add(it) }
         detail = previous
         return true
@@ -267,6 +275,7 @@ object MusicPage : OneConfigPage(
 
     internal fun goForward(): Boolean {
         val next = ahead.removeLastOrNull() ?: return false
+        leftSearch = typed
         detail?.let { history.add(it) }
         detail = next
         return true
@@ -326,6 +335,8 @@ object MusicPage : OneConfigPage(
         Pools.revision
         presetRevision
         val query = currentPageSearchQueryOrNull.orEmpty().trim()
+        typed = query
+        if (query != leftSearch) leftSearch = ""
         val collections = collections()
         val shown = detail ?: collections.firstOrNull { it is Collection.Album }?.let { Detail.Open(it) } ?: Detail.Settings
         Column(
@@ -364,7 +375,7 @@ object MusicPage : OneConfigPage(
                 Library(collections, shown, lib)
                 ResizeHandle()
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (query.isNotEmpty()) {
+                    if (query.isNotEmpty() && query != leftSearch) {
                         SearchResults(query)
                     } else when (shown) {
                         is Detail.Open -> CollectionView(shown.collection)
@@ -463,7 +474,7 @@ object MusicPage : OneConfigPage(
     private fun Library(collections: List<Collection>, shown: Detail, width: Float) {
         val list = rememberLazyListState()
         val theme = OneConfigTheme.current
-        Column(Modifier.width(width.dp).fillMaxHeight().padding(start = if (folded) 8.dp else 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)) {
+        Column(Modifier.width(width.dp).fillMaxHeight().padding(start = if (folded) 6.dp else 16.dp, top = 8.dp, end = if (folded) 2.dp else 8.dp, bottom = 8.dp)) {
             if (folded) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
@@ -477,7 +488,7 @@ object MusicPage : OneConfigPage(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlyphButton(Glyphs.LIBRARY, "Collapse library", false) {
                         collapsed = true
                         savePrefs()
@@ -497,7 +508,7 @@ object MusicPage : OneConfigPage(
                         if (items.isEmpty()) continue
                         val expanded = shelf in open
                         item(key = "h:" + shelf.name) {
-                            ShelfHeader(shelf.label, items.size, expanded) {
+                            ShelfHeader(shelf, items.size, expanded) {
                                 if (expanded) open.remove(shelf) else open.add(shelf)
                                 savePrefs()
                             }
@@ -521,8 +532,11 @@ object MusicPage : OneConfigPage(
     }
 
     @Composable
-    private fun ShelfHeader(label: String, count: Int, expanded: Boolean, onClick: () -> Unit) {
+    private fun ShelfHeader(shelf: Shelf, count: Int, expanded: Boolean, onClick: () -> Unit) {
         val theme = OneConfigTheme.current
+        val label = shelf.label
+        val source = remember { MutableInteractionSource() }
+        val hovered by source.collectIsHoveredAsState()
         val chevron = GlyphPainter(if (expanded) Glyphs.CHEVRON_DOWN else Glyphs.CHEVRON_RIGHT, theme.textColorSecondary)
         if (folded) {
             TooltipBox(
@@ -531,20 +545,21 @@ object MusicPage : OneConfigPage(
                 offset = DpOffset(64.dp, 44.dp),
                 delayMillis = 0,
             ) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(36.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-                    Image(chevron, label, Modifier.size(14.dp))
+                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).height(36.dp).clip(RoundedCornerShape(8.dp)).hoverable(source).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+                    if (hovered) Image(chevron, label, Modifier.size(14.dp))
+                    else Image(GlyphPainter(shelf.glyph, theme.textColorSecondary), label, Modifier.size(18.dp))
                 }
             }
             return
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp).height(36.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 4.dp).height(36.dp).clip(RoundedCornerShape(8.dp)).hoverable(source).clickable(onClick = onClick).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Image(chevron, null, Modifier.size(12.dp))
             Text(label, Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall, maxLines = 1)
-            Text(count.toString(), color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+            if (hovered) Image(chevron, null, Modifier.size(12.dp))
+            else Text(count.toString(), color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
         }
     }
 
@@ -574,7 +589,7 @@ object MusicPage : OneConfigPage(
                 }
             },
             placement = TooltipPlacement.AboveStart,
-            offset = DpOffset(64.dp, 58.dp),
+            offset = DpOffset(64.dp, 46.dp),
             delayMillis = 0,
         ) {
             LibraryRowBody(art, glyph, title, subtitle, selected, circle, menu, dim, onClick)
@@ -585,15 +600,21 @@ object MusicPage : OneConfigPage(
     private fun LibraryRowBody(art: Art, glyph: Glyph, title: String, subtitle: String?, selected: Boolean, circle: Boolean, menu: (() -> List<MenuEntry>)?, dim: Boolean, onClick: () -> Unit) {
         val theme = OneConfigTheme.current
         val compactRow = subtitle == null
+        // Folded, a cover's tile is as tall as the rail is wide, leaving the same margin on every side.
+        val height = when {
+            compactRow -> 36.dp
+            folded -> 48.dp
+            else -> 60.dp
+        }
         Row(
-            Modifier.fillMaxWidth().height(if (compactRow) 36.dp else 60.dp).graphicsLayer { alpha = if (dim) DIM_ALPHA else 1f }.clip(RoundedCornerShape(8.dp))
+            Modifier.fillMaxWidth().height(height).graphicsLayer { alpha = if (dim) DIM_ALPHA else 1f }.clip(RoundedCornerShape(8.dp))
                 .background(if (selected) theme.componentBackground else Color.Transparent)
                 .clickable(onClick = onClick).then(if (menu != null) Modifier.contextMenu(entries = menu) else Modifier)
                 .padding(horizontal = if (folded) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (folded) Arrangement.Center else Arrangement.spacedBy(12.dp),
         ) {
-            Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(if (compactRow && !folded) 24.dp else 44.dp), contentAlignment = Alignment.Center) {
                 if (compactRow && art.bitmap == null) {
                     Image(GlyphPainter(glyph, theme.textColorSecondary), null, Modifier.size(18.dp))
                 } else {
@@ -611,7 +632,7 @@ object MusicPage : OneConfigPage(
 
     internal fun collections(): List<Collection> {
         val albums = (Catalog.ALBUMS + Catalog.DISCS + Catalog.UNKNOWN_ALBUM).filter { MusicLibrary.byAlbum(it.name).isNotEmpty() }
-        return listOfNotNull(Collection.Liked.takeIf { Likes.ids.isNotEmpty() }, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.lists.map { Collection.Listed(it) } + unlistedPacks().map { Collection.Pack(it) }
+        return listOfNotNull(Collection.Liked, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.lists.map { Collection.Listed(it) } + unlistedPacks().map { Collection.Pack(it) }
     }
 
     private fun unlistedPacks(): List<PackInfo> {

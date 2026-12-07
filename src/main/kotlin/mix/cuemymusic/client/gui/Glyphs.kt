@@ -39,6 +39,7 @@ object Glyphs {
     val HEART = Glyph(listOf(GlyphShape(heart(), true, false)))
     val HEART_FILLED = Glyph(listOf(GlyphShape(heart(), true, true)))
     val PLUS = Glyph(listOf(line(12f, 5f, 12f, 19f), line(5f, 12f, 19f, 12f)))
+    val ADD_TO_QUEUE = Glyph(listOf(line(4f, 7f, 20f, 7f), line(4f, 12f, 14f, 12f), line(4f, 17f, 11f, 17f), line(18f, 14f, 18f, 21f), line(14.5f, 17.5f, 21.5f, 17.5f)))
     val CLOSE = Glyph(listOf(line(6f, 6f, 18f, 18f), line(18f, 6f, 6f, 18f)))
     val SHUFFLE = Glyph(
         listOf(
@@ -141,6 +142,9 @@ object Glyphs {
         ),
     )
     val PENCIL = Glyph(listOf(line(4f, 20f, 5f, 15.5f, 15.5f, 5f, 19f, 8.5f, 8.5f, 19f, 4f, 20f), line(13f, 7.5f, 16.5f, 11f)))
+    val DISC = Glyph(listOf(GlyphShape(ring(12f, 12f, 8.5f, 8.5f), true, false), GlyphShape(ring(12f, 12f, 2.5f, 2.5f, 12), true, false)))
+    val PACK = Glyph(listOf(GlyphShape(floatArrayOf(12f, 3.5f, 20f, 8f, 20f, 16f, 12f, 20.5f, 4f, 16f, 4f, 8f), true, false), line(4f, 8f, 12f, 12.5f, 20f, 8f), line(12f, 12.5f, 12f, 20.5f)))
+    val PERSON = Glyph(listOf(GlyphShape(ring(12f, 8f, 3.8f, 3.8f), true, false), line(5f, 20f, 6f, 16.5f, 9f, 14.5f, 15f, 14.5f, 18f, 16.5f, 19f, 20f)))
     val CHECK = Glyph(listOf(line(5f, 12.5f, 10f, 17.5f, 19f, 7f)))
     val CONNECT = Glyph(
         listOf(

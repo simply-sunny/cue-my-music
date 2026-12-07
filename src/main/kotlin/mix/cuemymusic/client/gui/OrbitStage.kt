@@ -1,5 +1,14 @@
+@file:OptIn(ExperimentalOneConfigUiApi::class)
+
 package mix.cuemymusic.client.gui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -59,10 +68,11 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private const val STAGE_HEIGHT = 240
-private const val STAGE_WIDTH = 296
+private const val STAGE_HEIGHT = 260
+private const val STAGE_WIDTH = 320
 private const val SIDE_BY_SIDE = 680
 private const val SLIDER = 160
+private const val TILE_HEIGHT = 40
 private const val RADIUS = 0.4f
 private const val DOT_COUNT = 700
 private const val PATH_STEPS = 120
@@ -156,13 +166,14 @@ private class Camera(yaw: Float, pitch: Float, private val centre: Offset, priva
  * The 8D picture: your head inside a sphere of dots, with the sound's path round it. Left and right are the head's
  * own, so turning the view only changes where you look from.
  */
-@OptIn(ExperimentalOneConfigUiApi::class)
 @Composable
 internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, done: () -> Unit, track: Track? = null) {
     var frame by remember { mutableLongStateOf(0L) }
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(PITCH) }
     var editing by remember { mutableStateOf(false) }
+    // The sound's time and the rings' time, kept while the song is paused.
+    val clock = remember { DoubleArray(2) }
     val skin = remember(McPlayerFaces.revision) { skin() }
     val dim = OneConfigTheme.current.textColorSecondary
     val accent = OneConfigTheme.accent
@@ -202,8 +213,11 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                 val song = CuePlayer.nowPlaying
                 val follows = if (track == null) song != null && TrackSettings.of(song)?.orbit == null else song == track
                 val now = frame / 1e9
-                val seconds = if (follows) CuePlayer.streamSeconds else now
-                scene(value, value.angle(seconds), yaw, pitch, now, skin, dim, accent)
+                if (!follows || CuePlayer.sounding || clock[1] == 0.0) {
+                    clock[0] = if (follows) CuePlayer.streamSeconds else now
+                    clock[1] = now
+                }
+                scene(value, value.angle(clock[0]), yaw, pitch, clock[1], skin, dim, accent)
             }
             // In dp from the middle of the stage. The head faces +z, so its left is +x.
             val ears = Camera(yaw, pitch, Offset.Zero, STAGE_HEIGHT * RADIUS)
@@ -214,49 +228,53 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
         }
     }
 
+    fun reset() {
+        yaw = 0f
+        pitch = PITCH
+        change(OrbitSettings(value.on, CueConfig.ORBIT_SECONDS, false))
+        done()
+    }
+
     @Composable
-    fun Patterns(divider: Boolean) {
-        if (divider) Divider()
-        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-            Choice(OrbitPattern.entries.map { it.label }, value.pattern.ordinal) {
-                change(value.copy(pattern = OrbitPattern.of(it)))
-                done()
+    fun Paths(modifier: Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Path", Modifier.weight(1f), color = dim, style = OneConfigTheme.typography.small)
+                TextButton("Reset", ::reset)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (pattern in OrbitPattern.entries) {
+                    Tile(pattern, pattern == value.pattern, Modifier.weight(1f)) {
+                        change(value.copy(pattern = pattern))
+                        done()
+                    }
+                }
             }
         }
     }
 
     @Composable
-    fun Rest() {
-        OptionRow("Lap Time", null, divider = true) {
-            SliderField(value.seconds, { change(value.copy(seconds = it)) }, FASTEST..SLOWEST, 1f, digits = 0, unit = "s", width = SLIDER, onDone = done)
-        }
-        OptionRow("Direction", null, divider = true) {
-            Choice(listOf("Clockwise", "Counterclockwise"), if (value.reverse) 1 else 0) {
-                change(value.copy(reverse = it == 1))
-                done()
-            }
-        }
-        OptionRow("Reverb", null, divider = true) {
-            SliderField(value.room * 100, { change(value.copy(room = it / 100)) }, 0f..100f, 5f, digits = 0, unit = "%", width = SLIDER, onDone = done)
-        }
-        OptionRow("Defaults", null, divider = true) {
-            TextButton("Reset", {
-                yaw = 0f
-                pitch = PITCH
-                change(OrbitSettings(value.on, CueConfig.ORBIT_SECONDS, false))
-                done()
-            })
-        }
+    fun LapTime(width: Int?) = SliderField(value.seconds, { change(value.copy(seconds = it)) }, FASTEST..SLOWEST, 1f, digits = 0, unit = "s", width = width, onDone = done)
+
+    @Composable
+    fun Direction() = Choice(listOf("Clockwise", "Counter"), if (value.reverse) 1 else 0) {
+        change(value.copy(reverse = it == 1))
+        done()
     }
+
+    @Composable
+    fun Reverb(width: Int?) = SliderField(value.room * 100, { change(value.copy(room = it / 100)) }, 0f..100f, 5f, digits = 0, unit = "%", width = width, onDone = done)
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= SIDE_BY_SIDE.dp) {
-            // Beside the picture the settings cost no height, so they stay out.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Every setting beside the picture, so neither side is left blank.
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Stage(Modifier.width(STAGE_WIDTH.dp))
-                Column(Modifier.weight(1f)) {
-                    Patterns(divider = false)
-                    Rest()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Paths(Modifier.fillMaxWidth())
+                    Labelled("Lap Time") { LapTime(null) }
+                    Labelled("Reverb") { Reverb(null) }
+                    Labelled("Direction") { Direction() }
                 }
             }
         } else {
@@ -272,15 +290,56 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                     )
                 }
                 if (editing) {
-                    Patterns(divider = true)
-                    Rest()
+                    Divider()
+                    Paths(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+                    OptionRow("Lap Time", null, divider = true) { LapTime(SLIDER) }
+                    OptionRow("Direction", null, divider = true) { Direction() }
+                    OptionRow("Reverb", null, divider = true) { Reverb(SLIDER) }
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalOneConfigUiApi::class)
+@Composable
+private fun Labelled(label: String, control: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small)
+        // One height, so sliders and buttons are spaced alike.
+        Box(Modifier.height(36.dp), contentAlignment = Alignment.CenterStart) { control() }
+    }
+}
+
+/** One path to pick, shown as its own shape from above. */
+@Composable
+private fun Tile(pattern: OrbitPattern, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val theme = OneConfigTheme.current
+    val accent = OneConfigTheme.accent
+    val corners = RoundedCornerShape(10.dp)
+    val ink = if (selected) theme.textColor else theme.textColorSecondary
+    Row(
+        modifier.height(TILE_HEIGHT.dp).clip(corners)
+            .background(if (selected) accent.copy(alpha = 0.18f) else theme.componentBackground)
+            .border(1.dp, if (selected) accent else theme.borderColor, corners)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val reach = size.minDimension * 0.46f
+            val path = Path()
+            for (i in 0..PATH_STEPS) {
+                val a = i * 2 * PI / PATH_STEPS
+                val x = center.x + pattern.x(a).toFloat() * reach
+                val y = center.y - pattern.z(a).toFloat() * reach
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, ink, style = Stroke(2 * density, cap = StrokeCap.Round))
+        }
+        Text(pattern.label, color = ink, style = theme.typography.caption, maxLines = 1)
+    }
+}
+
 @Composable
 private fun Choice(labels: List<String>, selected: Int, pick: (Int) -> Unit) {
     TabRow(labels.mapIndexed { i, label -> TabItem("$i", PageText.literal(label)) }, "$selected", { pick(it.toInt()) }, fill = false)

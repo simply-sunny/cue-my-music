@@ -22,6 +22,7 @@ import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
 import mix.cuemymusic.client.player.Integrations
 import mix.cuemymusic.client.player.Loudness
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import mix.cuemymusic.client.player.CuePlayer
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,7 +109,6 @@ import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.internal.ui.screens.ModConfig
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.abs
-import kotlin.math.ln
 import kotlin.math.roundToInt
 
 internal const val GUTTER = 25
@@ -604,18 +605,18 @@ private fun DeviceSettings() {
                     }
                 }
             }
-            item { revision; Heading("Device Profiles") }
-            val profiles = DeviceProfiles.profiles.toSortedMap()
-            if (profiles.isEmpty()) item { Text("No device profiles", color = OneConfigTheme.current.textColorSecondary) }
-            profiles.forEach { (name, profile) ->
-                item(key = name) {
+            item { revision; Heading("Saved profiles") }
+            item {
+                revision
+                Card {
                     revision
-                    Card {
-                        OptionRow(name, "Remembers its equalizer and volume.") {
+                    val names = DeviceProfiles.profiles.keys.sorted()
+                    if (names.isEmpty()) OptionRow("None yet", "A device gets a profile once it has played with Device Profiles on.") {}
+                    names.forEachIndexed { i, name ->
+                        OptionRow(name, null, divider = i > 0) {
                             TextButton("Forget", { DeviceProfiles.forget(name) })
                         }
                     }
-                    Spacer(Modifier.height(SECTION_GAP.dp))
                 }
             }
             if (mac) {
@@ -671,14 +672,14 @@ internal fun EqGraph(gains: FloatArray, onChange: (FloatArray) -> Unit, onFinish
     val finish by rememberUpdatedState(onFinish)
     var dragging by remember { mutableIntStateOf(-1) }
     val bands = EqPresets.BANDS
-    fun xOf(band: Int, width: Float): Float {
-        val lo = ln(EqPresets.FREQUENCIES.first().toDouble() / 1.6)
-        val hi = ln(EqPresets.FREQUENCIES.last().toDouble() * 1.4)
-        return ((ln(EqPresets.FREQUENCIES[band].toDouble()) - lo) / (hi - lo) * width).toFloat()
-    }
-    fun yOf(db: Float, height: Float): Float = height / 2 - db / EqPresets.MAX_DB * (height / 2 - 10f)
+    // Evenly spaced, each point over the middle of its label's column.
+    fun xOf(band: Int, width: Float): Float = (band + 0.5f) / bands * width
+    val density = LocalDensity.current
+    val inset = with(density) { 8.dp.toPx() }
+    val dot = with(density) { 5.dp.toPx() }
+    fun yOf(db: Float, height: Float): Float = height / 2 - db / EqPresets.MAX_DB * (height / 2 - inset)
     fun dbOf(y: Float, height: Float): Float {
-        val db = (height / 2 - y) / (height / 2 - 10f) * EqPresets.MAX_DB
+        val db = (height / 2 - y) / (height / 2 - inset) * EqPresets.MAX_DB
         return ((db / EQ_SNAP).roundToInt() * EQ_SNAP).coerceIn(-EqPresets.MAX_DB, EqPresets.MAX_DB)
     }
     fun nearest(x: Float, width: Float): Int = (0 until bands).minBy { abs(xOf(it, width) - x) }
@@ -743,20 +744,36 @@ internal fun EqGraph(gains: FloatArray, onChange: (FloatArray) -> Unit, onFinish
                 drawPath(fill, accent.copy(alpha = 0.15f))
                 drawPath(path, accent, style = Stroke(width = 2.5f))
                 for ((i, p) in points.withIndex()) {
-                    drawCircle(if (i == dragging) theme.textColor else accent, if (i == dragging) 9f else 7f, p)
-                    drawCircle(theme.componentBackground, 3f, p)
+                    drawCircle(if (i == dragging) theme.textColor else accent, if (i == dragging) dot * 1.3f else dot, p)
+                    drawCircle(theme.componentBackground, dot * 0.4f, p)
                 }
             }
         }
-        Row(Modifier.padding(start = 36.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(start = 36.dp)) {
             for (b in 0 until bands) {
-                Column(Modifier.weight(1f)) {
-                    Text(EqPresets.LABELS[b] + " Hz", color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
-                    Text("%+.1f dB".format(gains[b]), color = theme.textColor, style = OneConfigTheme.typography.caption.copy(fontFeatureSettings = "tnum"))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text((EqPresets.LABELS[b] + " Hz").replace("k Hz", " kHz"), color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+                    Gain(gains[b])
                 }
             }
         }
         Text("Drag a point to adjust. Double-click to reset it.", Modifier.padding(start = 36.dp), color = theme.textColorSecondary, style = OneConfigTheme.typography.caption)
+    }
+}
+
+/** The digits and unit are what gets centred; the sign hangs to their left so it doesn't push them off the dot. */
+@Composable
+private fun Gain(db: Float) {
+    val tenths = (db * 10).roundToInt()
+    val style = OneConfigTheme.typography.caption.copy(fontFeatureSettings = "tnum")
+    val color = OneConfigTheme.current.textColor
+    Row {
+        Text(
+            if (tenths > 0) "+" else if (tenths < 0) "\u2212" else "",
+            Modifier.width(0.dp).wrapContentWidth(Alignment.End, unbounded = true),
+            color = color, style = style,
+        )
+        Text("%.1f dB".format(abs(tenths) / 10f), color = color, style = style)
     }
 }
 
@@ -886,12 +903,13 @@ internal fun SliderField(
     digits: Int,
     format: ((Float) -> String)? = null,
     unit: String? = null,
-    width: Int = CONTROL_WIDTH,
+    width: Int? = CONTROL_WIDTH,
     onDone: (() -> Unit)? = null,
 ) {
     val shown = value.coerceIn(range.start, range.endInclusive)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
-        Slider(shown, onChange, Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
+        // No width means the slider takes whatever the number leaves.
+        Slider(shown, onChange, if (width == null) Modifier.weight(1f) else Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
         NumberField(
             shown, onChange, range = range, step = step, roundToDecimals = false, fractionDigits = digits, format = format, unit = unit,
             onEditEnd = onDone, fontSize = 13.sp,

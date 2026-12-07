@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -95,6 +97,8 @@ import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.sin
 
+private const val SEARCH_LIMIT = 8
+private const val SEARCH_SONGS = 3
 private const val FIND_LIMIT = 30
 
 internal class Selection {
@@ -207,7 +211,7 @@ internal fun CollectionView(collection: Collection) {
         }
         if (tracks.isEmpty() && pool == null) {
             if (!collection.editable) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyState("No songs", icon = "info") }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyState(if (collection == Collection.Liked) "Songs you like show up here" else "No songs", icon = "info") }
             }
         } else {
             ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
@@ -306,30 +310,33 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             if (pool != null) Text(pool.event.toString(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
             Text(collection.byline(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
         }
-    }
-    Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
-        PlayButton(mine && CuePlayer.isPlaying, 44.dp) {
-            if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, tracks)
-        }
-        MoreButton(collectionMenu(collection), size = ControlSize.Regular)
-        Spacer(Modifier.weight(1f))
-        if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
-            Pools.revision
-            TooltipBox("Picks up where this pool left off when you come back to it.") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Resume", color = theme.textColorSecondary)
-                    Switch(Pools.resumes(pool), { Pools.setResume(pool, it) }, label = "Resume", stateLabel = false)
+        // Centred on the cover, which puts them level with the title. Each sits over a column of the song rows.
+        Row(Modifier.padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
+                Pools.revision
+                TooltipBox("Picks up where this pool left off when you come back to it.") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Resume", color = theme.textColorSecondary)
+                        Switch(Pools.resumes(pool), { Pools.setResume(pool, it) }, label = "Resume", stateLabel = false)
+                    }
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
+            Slot(ACTION_COLUMN) {
+                PlayButton(mine && CuePlayer.sounding, 44.dp) {
+                    if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, tracks)
+                }
+            }
+            Slot(TIME_COLUMN) { MoreButton(collectionMenu(collection), size = ControlSize.Regular) }
+            Slot(ACTION_COLUMN) {
+                GlyphButton(if (MusicPage.compact) Glyphs.LIST else Glyphs.COMPACT, if (MusicPage.compact) "List view" else "Compact view", false) {
+                    MusicPage.compact = !MusicPage.compact
+                    MusicPage.savePrefs()
+                }
+            }
         }
-        GlyphButton(if (MusicPage.compact) Glyphs.LIST else Glyphs.COMPACT, if (MusicPage.compact) "List view" else "Compact view", false) {
-            MusicPage.compact = !MusicPage.compact
-            MusicPage.savePrefs()
-        }
-        Spacer(Modifier.width(12.dp))
     }
+    Spacer(Modifier.height(16.dp))
 }
 
 @Composable
@@ -350,7 +357,7 @@ private fun Notice(glyph: Glyph, text: String, action: @Composable () -> Unit) {
 private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?) {
     val theme = OneConfigTheme.current
     val current = CuePlayer.nowPlaying == track
-    val playing = current && CuePlayer.isPlaying
+    val playing = current && CuePlayer.sounding
     val picked = collection != null && index in selection.picked
     val compact = MusicPage.compact
     val height: Dp = if (compact) 36.dp else 56.dp
@@ -398,10 +405,21 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
             Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val liked = Likes.ids.contains(track.id)
-        GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
-        Timestamp(track.seconds, Modifier.width(44.dp), TextAlign.End)
-        MoreButton(trackMenu(track, collection, index), size = ControlSize.Regular)
+        Slot(ACTION_COLUMN) {
+            GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
+        }
+        Timestamp(track.seconds, Modifier.width(TIME_COLUMN), TextAlign.End)
+        Slot(ACTION_COLUMN) { MoreButton(trackMenu(track, collection, index), size = ControlSize.Regular) }
     }
+}
+
+private val ACTION_COLUMN = 32.dp
+private val TIME_COLUMN = 44.dp
+
+// A fixed column. What is wider than it, like the play button, hangs over evenly on both sides.
+@Composable
+private fun Slot(width: Dp, content: @Composable () -> Unit) {
+    Box(Modifier.width(width).wrapContentWidth(unbounded = true), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
@@ -557,48 +575,115 @@ internal fun Timestamp(seconds: Double, modifier: Modifier = Modifier, align: Te
 internal fun SearchResults(query: String) {
     MusicLibrary.revision
     Pools.revision
-    val theme = OneConfigTheme.current
     val words = MusicPage.fold(query).split(' ').filter { it.isNotEmpty() }
     fun hit(text: String) = MusicPage.fold(text).let { t -> words.all { it in t } }
+    fun named(track: Track) = hit("${track.title} ${track.id.replace('_', ' ')}")
     val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album} ${it.id.replace('_', ' ')}") }
-    val artists = MusicPage.artists().filter(::hit)
+    val small = MusicPage.artists().filter(::hit).take(SEARCH_LIMIT).map { Collection.Artist(it) } +
+        Pools.all.filter { hit(it.title + " " + it.context) }.take(SEARCH_LIMIT).map { Collection.Pool(it) }
     val albums = MusicPage.collections().filter {
         (it is Collection.Album || it is Collection.Pack || it is Collection.Listed || it is Collection.Playlist) &&
-            (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || hit(it.tracks().joinToString(" ") { t -> t.id.replace('_', ' ') }))))
+            (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || it.tracks().any(::named))))
+    }.take(SEARCH_LIMIT).map { c ->
+        val all = c.tracks()
+        // Songs the query names come first in line for the few shown, which stay in album order.
+        Found(c, all, all.indices.sortedBy { !named(all[it]) }.take(SEARCH_SONGS).sorted())
     }
-    val pools = Pools.all.filter { hit(it.title + " " + it.context) }.map { Collection.Pool(it) }
+    val shown = albums.flatMapTo(HashSet()) { found -> found.picks.map { found.tracks[it] } }
+    val covered = albums.flatMapTo(HashSet()) { it.tracks }
+    val others = tracks.filter { it !in shown && (it !in covered || named(it)) }
     val list = rememberLazyListState()
-    if (tracks.isEmpty() && artists.isEmpty() && albums.isEmpty() && pools.isEmpty()) {
+    if (small.isEmpty() && albums.isEmpty() && others.isEmpty()) {
         EmptyState("Nothing matches \"$query\"", icon = "search")
         return
     }
     ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp)) {
-            val groups = listOf("Artists" to artists.map { Collection.Artist(it) }, "Albums and playlists" to albums, "Track pools" to pools)
-            for ((label, items) in groups) {
-                if (items.isEmpty()) continue
-                item(key = "h:$label") { Text(label, Modifier.padding(top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
-                for (c in items.take(8)) {
-                    item(key = "c:${c.key}") {
-                        Row(
-                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.Open(c)) }.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Cover(c.art(), 40.dp, c.glyph())
-                            Column(Modifier.weight(1f)) {
-                                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${c.kind()} · ${c.byline()}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
-                            }
-                        }
-                    }
+            for (c in small) item(key = "c:${c.key}") { SmallResult(c) }
+            for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
+            if (others.isNotEmpty()) {
+                if (albums.isNotEmpty() || small.isNotEmpty()) {
+                    item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
                 }
-            }
-            if (tracks.isNotEmpty()) {
-                item(key = "h:songs") { Text("Songs", Modifier.padding(top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
-                for ((index, track) in tracks.withIndex()) item(key = "s:${track.id}") { TrackRow(index, track, null, tracks, null) }
+                for ((index, track) in others.withIndex()) item(key = "s:${track.id}") { SearchSong(index, track, null, others) }
             }
         }
+    }
+}
+
+private class Found(val collection: Collection, val tracks: List<Track>, val picks: List<Int>)
+
+@Composable
+private fun SmallResult(collection: Collection) {
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.Open(collection)) }.padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Cover(collection.art(), 28.dp, collection.glyph())
+        Text(collection.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(collection.kind(), color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small)
+    }
+}
+
+@Composable
+private fun AlbumResult(found: Found) {
+    val theme = OneConfigTheme.current
+    val collection = found.collection
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.width(96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Cover(collection.art(), 96.dp, collection.glyph(), Modifier.clickable { MusicPage.go(Detail.Open(collection)) })
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
+                PlayButton(mine && CuePlayer.sounding, 32.dp) {
+                    if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, found.tracks)
+                }
+                // The button's own padding would leave its icon short of the cover's edge.
+                Box(Modifier.offset(x = 8.dp)) { GlyphButton(Glyphs.ADD_TO_QUEUE, "Add to queue", false) { CuePlayer.enqueueAll(found.tracks, collection.key) } }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.Open(collection)) }.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(collection.title, style = OneConfigTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${collection.kind()} · ${collection.byline()}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            for (index in found.picks) SearchSong(index, found.tracks[index], collection, found.tracks)
+            if (found.tracks.size > found.picks.size) {
+                Text(
+                    "Show all ${found.tracks.size}",
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable { MusicPage.go(Detail.Open(collection)) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = theme.textColorSecondary,
+                    style = OneConfigTheme.typography.small,
+                )
+            }
+        }
+    }
+}
+
+/** A song in the search results, numbered under its album or with its artist on its own. */
+@Composable
+private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks: List<Track>) {
+    val theme = OneConfigTheme.current
+    val current = CuePlayer.nowPlaying == track
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))
+            .clickable { CuePlayer.play(collection?.key ?: CuePlayer.SEARCH, tracks, index) }
+            .contextMenu(entries = { trackMenu(track, collection, index) })
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (collection != null) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterStart) { TrackIndex(index, current, false, current && CuePlayer.sounding) }
+        }
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(track.title, Modifier.weight(1f, fill = false), color = if (current) OneConfigTheme.accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (collection == null) Text(track.artist, color = theme.textColorSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val liked = Likes.ids.contains(track.id)
+        GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
+        Timestamp(track.seconds, Modifier.width(44.dp), TextAlign.End)
+        MoreButton(trackMenu(track, collection, index), size = ControlSize.Regular)
     }
 }
 

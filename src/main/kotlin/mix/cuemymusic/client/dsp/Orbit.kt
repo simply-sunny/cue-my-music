@@ -7,21 +7,20 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The path the song takes. [x] is right of the listener and [z] in front, both -1 to 1. */
-enum class OrbitPattern(val label: String) {
-    CIRCLE("Circle") {
+/**
+ * The path the song takes. [x] is right of the listener and [z] in front, both -1 to 1. [code] is what gets saved,
+ * so it never changes; 2 was Front Arc.
+ */
+enum class OrbitPattern(val label: String, val code: Int) {
+    CIRCLE("Circle", 0) {
         override fun x(angle: Double) = sin(angle)
         override fun z(angle: Double) = cos(angle)
     },
-    EIGHT("Figure 8") {
+    EIGHT("Figure 8", 1) {
         override fun x(angle: Double) = sin(angle)
         override fun z(angle: Double) = sin(2 * angle)
     },
-    FRONT("Front Arc") {
-        override fun x(angle: Double) = sin(PI / 2 * sin(angle))
-        override fun z(angle: Double) = cos(PI / 2 * sin(angle))
-    },
-    EARS("Ear to Ear") {
+    EARS("Ear to Ear", 3) {
         override fun x(angle: Double) = sin(angle)
         override fun z(angle: Double) = 0.0
     },
@@ -31,7 +30,7 @@ enum class OrbitPattern(val label: String) {
     abstract fun z(angle: Double): Double
 
     companion object {
-        fun of(index: Int): OrbitPattern = entries.getOrElse(index) { CIRCLE }
+        fun of(code: Int): OrbitPattern = entries.find { it.code == code } ?: CIRCLE
     }
 }
 

@@ -55,7 +55,7 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
             title = track.title,
             artist = track.artist,
             artUrl = null,
-            playing = CuePlayer.isPlaying,
+            playing = CuePlayer.sounding,
             positionMs = (CuePlayer.position * MILLIS).toLong(),
             lengthMs = if (seconds.isNaN()) 0L else (seconds * MILLIS).toLong(),
             canPrevious = true,
