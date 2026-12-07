@@ -11,7 +11,7 @@ The current version is a rewrite for Minecraft 26.3 on OneConfig. Its install st
 Needs JDK 25.
 
 ```bash
-./gradlew clean buildAll   # jar: build/libs/
+./gradlew :26.3:build   # jar: versions/26.3/build/libs/
 ```
 
 [Report issues](https://github.com/simply-sunny/cue-my-music/issues). MIT, see [LICENSE](LICENSE). Copyright © 2026 simply-sunny. Not affiliated with or endorsed by Mojang or Microsoft.
