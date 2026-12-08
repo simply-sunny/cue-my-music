@@ -196,10 +196,7 @@ object MusicLibrary {
             }
             val nextPacks = LinkedHashMap<String, PackInfo>()
             val manifests = manifests(sources)
-            val order = HashMap<String, Int>()
-            for ((_, manifest) in manifests.values) {
-                for (album in manifest.albums) album.tracks.forEach { order.putIfAbsent(it, order.size) }
-            }
+            val order = albumOrder(manifests)
             val rest = sources.keys.filter { it !in next }.sortedWith(
                 compareBy<Identifier>({ sources.getValue(it).sourcePackId() != VANILLA }, { sources.getValue(it).sourcePackId() }, { order[it.toString()] ?: Int.MAX_VALUE }, { it.toString() }),
             )
@@ -226,13 +223,7 @@ object MusicLibrary {
             sounds = found
             all = next.values.toList()
             packs = nextPacks.values.toList()
-            lists = manifests.values.flatMap { (packId, manifest) ->
-                fun build(groups: List<PackManifest.Group>, album: Boolean) = groups.mapNotNull { group ->
-                    if (group.tracks.none { id -> parseId(id)?.let(next::get)?.packId == packId }) return@mapNotNull null
-                    PackList(packId, "$packId/${group.key}", group.name, group.author, cover(group.cover) ?: Art.NONE, group.tracks, album)
-                }
-                build(manifest.playlists, false) + build(manifest.albums, true)
-            }
+            lists = buildLists(manifests, next)
             loaded = appliedOnce || next.isNotEmpty()
             for ((track, resource, packId) in toMeasure) measure(track, resource, packId, gen)
             Pools.rebuild(sources)
@@ -245,18 +236,6 @@ object MusicLibrary {
             refreshing = false
         }
     }
-
-    private fun manifests(sources: Map<Identifier, Resource>): Map<String, Pair<String, PackManifest>> =
-        sources.keys.map { it.namespace }.distinct().mapNotNull { namespace ->
-            val resource = mc.resourceManager.getResource(namespacedId(namespace, "cmm.json")).orElse(null) ?: return@mapNotNull null
-            val packId = resource.sourcePackId()
-            if (packId == VANILLA) return@mapNotNull null
-            runCatching { resource.openAsReader().use(PackManifest::parse) }
-                .onFailure { LOGGER.warn("Couldn't read {}:cmm.json", namespace, it) }
-                .getOrNull()?.let { namespace to (packId to it) }
-        }.toMap()
-
-    private fun cover(id: String?): Art? = id?.let(::parseId)?.let { Art.texture(it, pixelated = false) }
 
     private fun pack(source: PackResources): PackInfo {
         val id = source.packId()
@@ -346,26 +325,30 @@ object MusicLibrary {
                 }
             }
             val nextPacks = LinkedHashMap<String, PackInfo>()
+            val manifests = manifests(sources)
+            val order = albumOrder(manifests)
             val rest = sources.keys.filter { it !in next }.sortedWith(
-                compareBy<Identifier>({ !isVanilla189(sources.getValue(it)) }, { sources.getValue(it).sourceName }, { it.toString() }),
+                compareBy<Identifier>({ !isVanilla189(sources.getValue(it)) }, { sources.getValue(it).sourceName }, { order[it.toString()] ?: Int.MAX_VALUE }, { it.toString() }),
             )
             val toMeasure = ArrayList<Triple<Track, Resource, String>>()
             for (id in rest) {
                 val resource = sources.getValue(id)
                 val vanilla = isVanilla189(resource)
                 val packId = if (vanilla) VANILLA else resource.sourceName
-                val title = Catalog.titleFromPath(id.path)
-                val seconds = measured[PackTrack(packId, id)] ?: Double.NaN
+                val song = if (vanilla) null else manifests[id.namespace]?.takeIf { it.first == packId }?.second?.tracks?.get(id.toString())
+                val title = song?.title ?: Catalog.titleFromPath(id.path)
+                val seconds = measured[PackTrack(packId, id)] ?: song?.seconds ?: Double.NaN
                 val track = if (vanilla) {
                     Track(id, title, Catalog.UNKNOWN_ARTIST, Catalog.UNKNOWN_ALBUM.name, Art.block(Catalog.UNKNOWN_ALBUM.texture), null, seconds)
                 } else {
                     val pack = nextPacks.getOrPut(packId) {
                         pack189(packId, selectedPacks[packId], serverPack?.takeIf { it.name == packId })
                     }
-                    Track(id, title, pack.author ?: Catalog.UNKNOWN_ARTIST, pack.name, pack.art, pack.id, seconds)
+                    val artist = song?.artist ?: pack.author ?: Catalog.UNKNOWN_ARTIST
+                    Track(id, title, artist, song?.album ?: pack.name, cover(song?.cover) ?: pack.art, pack.id, seconds, song?.primaryArtist ?: artist)
                 }
                 next[id] = track
-                if (track.seconds.isNaN()) toMeasure.add(Triple(track, resource, packId))
+                if (measured[PackTrack(packId, id)] == null) toMeasure.add(Triple(track, resource, packId))
             }
             packCache.keys.retainAll(nextPacks.keys)
             measured.keys.retainAll { key ->
@@ -376,6 +359,7 @@ object MusicLibrary {
             sounds = found
             all = next.values.toList()
             packs = nextPacks.values.toList()
+            lists = buildLists(manifests, next)
             loaded = appliedOnce || next.isNotEmpty()
             for ((track, resource, packId) in toMeasure) {
                 measure(track, resource, packId, gen)
@@ -412,6 +396,45 @@ object MusicLibrary {
         return info
     }*/
     //?}
+
+    private fun manifests(sources: Map<Identifier, Resource>): Map<String, Pair<String, PackManifest>> =
+        sources.keys.map { it.namespace }.distinct().mapNotNull { namespace ->
+            //? if > 1.8.9 {
+            val resource = mc.resourceManager.getResource(namespacedId(namespace, "cmm.json")).orElse(null) ?: return@mapNotNull null
+            val packId = resource.sourcePackId()
+            if (packId == VANILLA) return@mapNotNull null
+            runCatching { resource.openAsReader().use(PackManifest::parse) }
+            //?} else {
+            /*val resource = runCatching { mc.resourceManager.getResource(namespacedId(namespace, "cmm.json")) }.getOrNull() ?: return@mapNotNull null
+            if (isVanilla189(resource)) {
+                runCatching { resource.asStream().close() }
+                return@mapNotNull null
+            }
+            val packId = resource.sourceName
+            runCatching { resource.asStream().reader().use(PackManifest::parse) }*/
+            //?}
+                .onFailure { LOGGER.warn("Couldn't read {}:cmm.json", namespace, it) }
+                .getOrNull()?.let { namespace to (packId to it) }
+        }.toMap()
+
+    private fun albumOrder(manifests: Map<String, Pair<String, PackManifest>>): Map<String, Int> {
+        val order = HashMap<String, Int>()
+        for ((_, manifest) in manifests.values) {
+            for (album in manifest.albums) album.tracks.forEach { order.putIfAbsent(it, order.size) }
+        }
+        return order
+    }
+
+    private fun buildLists(manifests: Map<String, Pair<String, PackManifest>>, next: Map<Identifier, Track>): List<PackList> =
+        manifests.values.flatMap { (packId, manifest) ->
+            fun build(groups: List<PackManifest.Group>, album: Boolean) = groups.mapNotNull { group ->
+                if (group.tracks.none { id -> parseId(id)?.let(next::get)?.packId == packId }) return@mapNotNull null
+                PackList(packId, "$packId/${group.key}", group.name, group.author, cover(group.cover) ?: Art.NONE, group.tracks, album)
+            }
+            build(manifest.playlists, false) + build(manifest.albums, true)
+        }
+
+    private fun cover(id: String?): Art? = id?.let(::parseId)?.let { Art.texture(it, pixelated = false) }
 
     private fun bytesEqual(a: ByteArray?, b: ByteArray?): Boolean = when {
         a === b -> true

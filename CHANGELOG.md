@@ -8,27 +8,28 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 - A resource pack can describe its music in `assets/<namespace>/cmm.json`: song titles, artists, albums, covers and its own read-only playlists.
 - **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
-- **Reactions** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you, with its own amount (not on 1.8.9). **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm settings muffle-submerged`, `submerged-amount`, `muffle-on-hit` and `warp-in-portals` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
+- **Reactions** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you, with its own amount (not on 1.8.9). **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm muffle-submerged`, `submerged-amount`, `muffle-on-hit`, `warp-in-portals`, `ears-ringing` and `survival-only` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
 - **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
-- `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm settings pause-on-disconnect` sets whether it pauses when the device disconnects.
+- `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm pause-on-disconnect` sets whether it pauses when the device disconnects.
 - **8D Audio** in Settings → Sound and per song: the music moves around your head, with a picture of where it is. Pick a pattern (Circle, Figure 8, Front Arc, Ear to Ear), speed, direction and how much reverb. Stereo songs only.
 - **Away Means** (tabbed out, the game menu, or either) and **Muffle Style** (Pillow, Next Room, Underwater, Thick Wall) in Reactions.
 - Drag the edge of the library or the queue to resize it. Dragged narrow, the library folds to icons and the queue closes.
 - On 1.8.9, output devices: the Connect panel, `/cmm device`, pause on disconnect and device profiles.
+- On 1.8.9, a resource pack's `cmm.json` playlists, albums, artists and covers.
 - On 1.8.9, the music keeps playing on the single-player game menu, as on newer versions.
 - **Muffle** in When Away now sounds like a pillow over the speakers: the highs stop near 380 Hz and the bass stays. Muffle Amount defaults to 100%.
 - **Pause** in When Away: the music fades out, pauses, and picks up when you come back.
-- **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm settings frequency fixed <seconds>` and `random <min> <max>` set it.
+- **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm frequency fixed <seconds>` and `random <min> <max>` set it.
 - `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
 - **Disliked Songs** in Playlists.
 - Previous steps back through the songs that played, game songs included.
 - **Muffle Amount** in Settings, and a faster fade when you switch windows, with the muffle and the volume changing together. Muffle now works with Pause on lost focus.
 - **Normalize Loudness** in Settings: songs play at one level.
 - **Resume Music** and **Set Resume per Track Pool** in Settings.
-- `/cmm` opens Music in OneConfig. Use its playback commands to play, queue, pause, seek, or skip songs, and `/cmm settings` to open or edit playback settings.
+- `/cmm` opens Music in OneConfig. Use its playback commands to play, queue, pause, seek, or skip songs, `/cmm settings` to open the settings, and `/cmm pitch`, `speed` or `equalizer` to change them.
 - **Track Pool Preset** in Settings: every pool plays the music of an older version (26.2 back to Alpha) or C418 only. Pools and the queue change as soon as you choose, and a pool that plays another's music or none says so.
 - **Dislike**, in the player bar and on any song's menu. A disliked song is skipped in your lists and in the game's music. The first dislike explains this. **Edited Songs → View** lists songs you changed.
-- **Resume Music** is on by default. Turn on **Set Resume per Track Pool** to choose which pools resume.
+- **Resume Music** is off by default. Turn on **Set Resume per Track Pool** too to choose which pools resume.
 - **Music Frequency** in Settings. The option in Minecraft's Music & Sounds and in PolyPlus now says Cue My Music manages it and opens it.
 - **When Away** in Settings: Play, Pause, Muffle or Mute while you're away.
 - **Media Controls** in Settings (with EvergreenHUD): control the game's player, the music app outside, or both.
@@ -52,7 +53,7 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Removed
 
-- Auto Mix and music discs. Auto Mix is kept on the `feature/automix` branch.
+- Auto Mix. It is kept on the `feature/automix` branch.
 - Low Volume Alert and Shuffle (Repeat stays).
 
 ### Fixed
