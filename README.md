@@ -82,7 +82,7 @@ They work on any server. Keys (Open Player, Play / Pause, Next, Previous, Repeat
 | Won't start, mentions `oneconfigv1`, `polycompose` or `fabric-language-kotlin` | Install OneConfig and Fabric Language Kotlin for your Minecraft version. |
 | A pitch or speed change is slow to apply | Wait for the bar under the slider. Queued audio plays out first. |
 | Music Frequency in Minecraft's options says **CMM** | On purpose. It opens this mod's setting. |
-| Songs from a pack have no artist | The pack needs a `cmm.json`. [cmm-spotify](https://github.com/simply-sunny/cmm-spotify) writes one. |
+| Songs from a pack have no artist | The pack needs an `assets/<namespace>/cmm.json`. |
 | Music sounds hollow with spatial audio | Turn off **Directional Audio** in Music & Sounds. |
 
 [Report issues](https://github.com/simply-sunny/cue-my-music/issues) with `logs/latest.log`. Limits: mods that replace the music stream may bypass it.
