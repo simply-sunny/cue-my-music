@@ -39,13 +39,17 @@ class TrackSound(val track: Track, val startSeconds: Double, event: Identifier =
 
     override fun getVolume(): Float = super.getVolume() * Focus.gain
 
-    //? if >= 26.3 {
+    //? if >= 26.4 {
+    /*override fun resolveAndSelectSound(manager: SoundManager): Boolean {*/
+    //?} else if >= 26.3 {
     override fun getOrResolve(manager: SoundManager): WeighedSoundEvents {
     //?} else {
     /*override fun resolve(manager: SoundManager): WeighedSoundEvents {*/
     //?}
         val entry = MusicLibrary.sound(track.location)
-        //? if >= 1.21.11 {
+        //? if >= 26.4 {
+        /*val events = WeighedSoundEvents(null)*/
+        //?} else if >= 1.21.11 {
         val events = WeighedSoundEvents(identifier, null)
         //?} else {
         /*val events = WeighedSoundEvents(location, null)*/
@@ -63,7 +67,11 @@ class TrackSound(val track: Track, val startSeconds: Double, event: Identifier =
             false,
             entry?.attenuationDistance ?: 16,
         )
+        //? if >= 26.4 {
+        /*return true*/
+        //?} else {
         return events
+        //?}
     }
 
     companion object {

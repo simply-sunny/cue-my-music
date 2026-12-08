@@ -18,7 +18,13 @@ import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.damagesource.DamageTypes
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
+//? if >= 26.4 {
+/*import net.minecraft.resources.ResourceKey
+import net.minecraft.world.level.block.sounds.BlockSoundSet
+import net.minecraft.world.level.block.sounds.BlockSoundSets as SoundType*/
+//?} else {
 import net.minecraft.world.level.block.SoundType
+//?}
 //?} else {
 /*import net.minecraft.block.material.Material
 import net.minecraft.client.gui.screen.menu.GameMenuScreen
@@ -122,7 +128,11 @@ object Focus {
     )
     private val WOOD_SOUNDS = setOf(SoundType.WOOD, SoundType.BAMBOO_WOOD, SoundType.CHERRY_WOOD, SoundType.NETHER_WOOD)
 
+    //? if >= 26.4 {
+    /*private fun material(sound: ResourceKey<BlockSoundSet>?): Profile = when (sound) {*/
+    //?} else {
     private fun material(sound: SoundType): Profile = when (sound) {
+    //?}
         in LOOSE_SOUNDS -> LOOSE
         in WOOD_SOUNDS -> WOODEN
         else -> DENSE
@@ -145,7 +155,11 @@ object Focus {
         val state = world.getBlockState(BlockPos.containing(player.eyePosition))
         // Entity has no powder snow check for the eyes alone.
         if (state.`is`(Blocks.POWDER_SNOW)) return POWDER_SNOW
+        //? if >= 26.4 {
+        /*return if (player.isInWall) material(state.getSounds().orElse(null)) else null*/
+        //?} else {
         return if (player.isInWall) material(state.soundType) else null
+        //?}
     }
 
     private fun struckHard(): Boolean {

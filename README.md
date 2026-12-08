@@ -2,7 +2,7 @@
 
 <h1 align="center">Cue My Music</h1>
 
-<p align="center">A music player for Minecraft's own soundtrack.<br>Fabric &nbsp;|&nbsp; Minecraft 1.8.9 and 1.21.1 to 26.3 &nbsp;|&nbsp; client-side</p>
+<p align="center">A music player for Minecraft's own soundtrack.<br>Fabric &nbsp;|&nbsp; Minecraft 1.8.9 and 1.21.1 to 26.4 &nbsp;|&nbsp; client-side</p>
 
 ---
 
@@ -14,7 +14,7 @@ Browse the game's songs by playlist, track pool or artist, play one, queue what'
 | --- | --- | --- |
 | 1.8.9 (Ornithe) | 25 | no Fabric API |
 | 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | 21 | [Fabric API](https://modrinth.com/mod/fabric-api) |
-| 26.1, 26.2, 26.3 | 25 | [Fabric API](https://modrinth.com/mod/fabric-api) |
+| 26.1, 26.2, 26.3, 26.4 | 25 | [Fabric API](https://modrinth.com/mod/fabric-api) |
 
 Every version needs [Fabric Loader](https://fabricmc.net/use/), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) and [OneConfig](https://modrinth.com/mod/oneconfig). The current version, 2.0.0, isn't released yet, so build it with JDK 25:
 

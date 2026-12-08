@@ -1025,7 +1025,7 @@ object CuePlayer {
     private fun resolveExternalTrack(event: Identifier): Track? {
         //? if > 1.8.9 {
         val weighed = mc.soundManager.getSoundEvent(event) ?: return null
-        val loc = weighed.getSound(random).location
+        val loc = weighed.getSound(random)?.location ?: return null
         return MusicLibrary.get(loc)
         //?} else {
         /*val pool = (mc.soundManager as Accessor_SoundManager).registry.get(event) ?: return null
