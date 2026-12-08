@@ -13,7 +13,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
     id("org.jetbrains.compose") version "1.11.1"
     id("dev.deftu.gradle.bloom") version "0.2.0"
-    id("me.modmuss50.mod-publish-plugin") version "2.2.0"
     id("dev.detekt") version "2.0.0-alpha.6"
     id("net.ltgt.errorprone") version "5.1.1"
 }
@@ -47,9 +46,6 @@ val requiredJava: JavaVersion = when {
     else -> JavaVersion.VERSION_25
 }
 
-val compatibleVersions: List<String> = sc.properties.rawOrNull("mod", "mc_releases")
-    ?.asList().orEmpty().map { it.toString() }
-
 repositories {
     fun strictMaven(url: String, alias: String, vararg groups: String) = exclusiveContent {
         forRepository { maven(url) { name = alias } }
@@ -73,7 +69,6 @@ repositories {
     strictMaven("https://maven.deftu.dev/releases", "Deftu", "dev.deftu")
     strictMaven("https://maven.terraformersmc.com/", "TerraformersMC", "com.terraformersmc")
     strictMaven("https://maven.fabricmc.net/", "FabricMC", "net.fabricmc")
-    strictMaven("https://www.cursemaven.com", "CurseForge", "curse.maven")
     strictMaven("https://api.modrinth.com/maven", "Modrinth", "maven.modrinth")
 }
 
@@ -220,80 +215,3 @@ tasks {
         into(rootProject.layout.buildDirectory.file("libs/$modversion"))
     }
 }
-
-val modrinthId = listOf("oneconfig.publish.modrinth", "publish.modrinth")
-    .firstNotNullOfOrNull { findProperty(it) }?.toString()?.takeIf { it.isNotBlank() }
-val modrinthToken = listOf("oneconfig.publish.modrinth.token", "publish.modrinth.token", "modrinth.token")
-    .firstNotNullOfOrNull { findProperty(it) }?.toString()?.takeIf { it.isNotBlank() }
-val curseforgeId = listOf("oneconfig.publish.curseforge", "publish.curseforge")
-    .firstNotNullOfOrNull { findProperty(it) }?.toString()?.takeIf { it.isNotBlank() }
-val curseforgeToken = listOf("oneconfig.publish.curseforge.token", "publish.curseforge.token", "curseforge.token")
-    .firstNotNullOfOrNull { findProperty(it) }?.toString()?.takeIf { it.isNotBlank() }
-
-val changelogs = rootProject.file("CHANGELOG.md").takeIf { it.exists() }?.readText() ?: "No changelog provided."
-
-val validateChangelog = tasks.register("validateChangelog") {
-    description = "Validates that the changelog is written for the current version."
-    doLast {
-        if (!changelogs.contains(modversion)) {
-            throw GradleException("Changelog for version $modversion not found.")
-        }
-    }
-}
-
-tasks.publishMods.configure {
-    dependsOn(validateChangelog)
-}
-tasks.matching { it.name == "publishModrinth" || it.name == "publishCurseforge" }.configureEach {
-    dependsOn(validateChangelog)
-}
-
-publishMods {
-    file = loomx.modJar.flatMap { it.archiveFile }
-
-    displayName = modversion
-    version = "v$modversion"
-    changelog = changelogs
-    type = STABLE
-
-    modLoaders.add(if (isOrnithe) "ornithe" else "fabric")
-
-    dryRun = modrinthId == null || modrinthToken == null || (curseforgeId != null && curseforgeToken == null)
-
-    if (modrinthId != null) {
-        modrinth {
-            projectId = modrinthId
-            accessToken = modrinthToken.orEmpty()
-
-            minecraftVersions.addAll(compatibleVersions.ifEmpty { listOf(mcversion) })
-
-            requires("oneconfig")
-            requires(if (isOrnithe) "osl" else "fabric-api")
-            requires("fabric-language-kotlin")
-            findProperty("publish.modrinth.compose-bundle")
-                ?.toString()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { requires(it) }
-        }
-    }
-
-    if (curseforgeId != null && !isOrnithe) {
-        curseforge {
-            projectId = curseforgeId
-            accessToken = curseforgeToken.orEmpty()
-
-            minecraftVersions.addAll(compatibleVersions.ifEmpty { listOf(mcversion) })
-            client = true
-
-            requires("oneconfig")
-            requires("fabric-api")
-            requires("fabric-language-kotlin")
-            findProperty("publish.curseforge.compose-bundle.slug")
-                ?.toString()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { requires(it) }
-        }
-    }
-}
-
-if (curseforgeId != null && isOrnithe) tasks.register("publishCurseforge")
