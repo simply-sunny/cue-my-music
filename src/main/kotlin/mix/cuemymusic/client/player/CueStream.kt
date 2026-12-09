@@ -6,27 +6,35 @@ import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.dsp.Biquad
 import mix.cuemymusic.client.dsp.Equalizer
 import mix.cuemymusic.client.dsp.PitchTempoProcessor
-import mix.cuemymusic.client.dsp.Upmix
+import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.MusicLibrary
+import mix.cuemymusic.client.library.SongStore
 //? if > 1.8.9 {
 import net.minecraft.client.sounds.AudioStream
 import net.minecraft.client.sounds.FloatSampleSource
+import net.minecraft.client.sounds.JOrbisAudioStream
 //?} else {
 /*import net.minecraft.resource.Identifier
 import paulscode.sound.ICodec
 import paulscode.sound.SoundBuffer
 import paulscode.sound.codecs.CodecJOrbis
-import java.io.IOException
 import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandler
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap*/
 //?}
-import org.slf4j.LoggerFactory
-//? if > 1.8.9 {
+import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import java.io.FileInputStream
 import java.io.IOException
-//?}
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import org.slf4j.LoggerFactory
 import javax.sound.sampled.AudioFormat
+import kotlin.math.roundToLong
 
 //? if > 1.8.9 {
 class CueStream private constructor(source: AudioStream, private val sound: TrackSound) : FloatSampleSource {
@@ -45,7 +53,8 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     private val muffle = Biquad(channels, rate.toDouble())
     private val orbit = Orbit(channels, rate.toDouble())
     private val out = FloatArray(CHUNK_FRAMES * channels)
-    private var source = Reader(source, input.channels)
+    private var main = Feed(Reader(source, input.channels), input.channels, channels, rate, 1.0, 0)
+    private var song: Track = sound.track
     private var sourceDone = false
     private var flushed = false
 
@@ -56,10 +65,24 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     private var level = 1f
     private var levelSet = false
 
+    @Volatile
+    private var plan: Plan? = null
+    private var planAskedAt = 0L
+    private val asking = AtomicBoolean()
+    private var skipBlend: Track? = null
+    private var blend: Blend? = null
+
     init {
+        TrackSettings.loop(sound.track)?.let { loop ->
+            val start = (loop.start * rate).toLong()
+            val end = (loop.end * rate).toLong()
+            val fade = (LOOP_FADE_SECONDS * rate).toInt()
+            // Seeking past the end leaves the loop; a loop too long to hold in memory plays through.
+            if (end > start + 2 * fade && sound.startSeconds < loop.end && (end - start + fade) * input.channels <= MAX_LOOP_SAMPLES) main.reader.loop(start, end, fade)
+        }
         val skip = (sound.startSeconds * rate).toLong()
         try {
-            if (skip > 0 && this.source.skip(skip) < skip) sourceDone = true
+            if (skip > 0 && main.reader.skip(skip) < skip) sourceDone = true
         } catch (e: IOException) {
             LOGGER.warn("Couldn't seek {} to {}s", sound.track.location, sound.startSeconds, e)
         }
@@ -73,9 +96,8 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     /*fun readChunk(consumer: FloatConsumer): Boolean {*/
     //?}
         while (true) {
-            val playing = sound.track
-            processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(playing).toDouble()), TrackSettings.speed(playing).toDouble())
-            eq.setGains(TrackSettings.eq(playing))
+            processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(song).toDouble()), TrackSettings.speed(song).toDouble())
+            eq.setGains(TrackSettings.eq(song))
             if (processor.available > 0) {
                 emit(consumer, out, processor.take(out, 0, CHUNK_FRAMES))
                 return true
@@ -106,11 +128,13 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     /*fun close() {*/
     //?}
         closed = true
-        source.close()
+        main.close()
+        blend?.close()
+        blend = null
     }
 
     private fun emit(consumer: FloatConsumer, samples: FloatArray, frames: Int) {
-        val target = Loudness.gain(sound.track)
+        val target = Loudness.gain(song)
         if (!levelSet) {
             level = target
             levelSet = true
@@ -130,15 +154,109 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     }
 
     private fun pull(): FloatArray? {
-        val chunk = source.read(CHUNK_FRAMES) ?: return null
-        return if (channels == input.channels) chunk else Upmix.stereo(chunk)
+        val b = blend
+        if (b != null) return pullBlend(b)
+        val until = framesUntilBlend()
+        if (until <= 0 && begin()) return pull()
+        return main.read(if (until in 1 until CHUNK_FRAMES) until.toInt() else CHUNK_FRAMES)
+    }
+
+    private fun pullBlend(b: Blend): FloatArray? {
+        val want = minOf(CHUNK_FRAMES.toLong(), b.outgoingFrames).toInt()
+        val outgoing = if (want > 0) main.read(want) else null
+        val mixed = b.mix(outgoing, CHUNK_FRAMES)
+        if (mixed == null || b.done) {
+            end(b)
+            return mixed
+        }
+        return mixed
+    }
+
+    private fun framesUntilBlend(): Long {
+        if (song.seconds.isNaN()) return Long.MAX_VALUE
+        val total = (song.seconds * rate).toLong()
+        if (total - main.position < (ASK_AHEAD_SECONDS * rate).toLong()) ask()
+        val p = plan ?: return Long.MAX_VALUE
+        if (p.to == song || p.to == skipBlend) return Long.MAX_VALUE
+        return (p.outStart * rate).roundToLong() - main.position
+    }
+
+    private fun ask() {
+        val now = System.nanoTime()
+        if (now - planAskedAt < ASK_EVERY_NS || !asking.compareAndSet(false, true)) return
+        planAskedAt = now
+        val playing = song
+        mc.execute {
+            plan = CuePlayer.mixPlan(playing)
+            asking.set(false)
+        }
+    }
+
+    private fun begin(): Boolean {
+        val p = plan ?: return false
+        if (p.to == song || p.to == skipBlend) return false
+        val opened = try {
+            open(p.to)
+        } catch (e: IOException) {
+            LOGGER.warn("Couldn't open {} to blend into", p.to.location, e)
+            null
+        }
+        if (opened == null || opened.format.sampleRate != rate || maxOf(opened.format.channels, 2) != channels) {
+            opened?.reader?.close()
+            skipBlend = p.to
+            return false
+        }
+        val reader = opened.reader
+        val skip = (p.inStart * rate).toLong()
+        try {
+            if (skip > 0) reader.skip(skip)
+        } catch (e: IOException) {
+            LOGGER.warn("Couldn't seek {} to {}s", p.to.location, p.inStart, e)
+        }
+        val overlapFrames = (p.length * rate).roundToLong() + (p.tail * rate).roundToLong()
+        val feed = Feed(reader, opened.format.channels, channels, rate, p.ratio, (Transitions.GLIDE * rate).roundToLong())
+        feed.hold(overlapFrames)
+        val relative = Loudness.gain(p.to) / Loudness.gain(song).coerceAtLeast(MIN_GAIN)
+        blend = Blend(p, channels, rate, feed, relative)
+        handOverWhenHeard(song, p)
+        return true
+    }
+
+    private fun handOverWhenHeard(from: Track, p: Plan) {
+        val frames = emittedFrames + processor.available
+        val heardAt = if (startNanos == 0L) System.nanoTime() else startNanos + (frames / rate * NANOS).toLong()
+        val delay = maxOf(0L, heardAt - System.nanoTime())
+        CompletableFuture.runAsync({
+            mc.execute {
+                if (!closed && CuePlayer.current == from) CuePlayer.blendedInto(p.to, p.inStart, p.ratio, p.length + p.tail)
+            }
+        }, CompletableFuture.delayedExecutor(delay, TimeUnit.NANOSECONDS))
+    }
+
+    private fun end(b: Blend) {
+        val p = plan
+        main.close()
+        main = b.incoming
+        blend = null
+        if (p != null) {
+            song = p.to
+            sound.track = p.to
+            level = Loudness.gain(p.to)
+        }
+        plan = null
+        skipBlend = null
     }
 
     companion object {
         private val LOGGER = LoggerFactory.getLogger("cuemymusic")
+        private const val ASK_AHEAD_SECONDS = 90
+        private const val ASK_EVERY_NS = 500_000_000L
         private const val NANOS = 1e9
         private const val SAMPLE_BITS = 16
         private const val LEVEL_EASE = 0.08f
+        private const val LOOP_FADE_SECONDS = 0.03
+        private const val MAX_LOOP_SAMPLES = 44_100L * 2 * 360
+        private const val MIN_GAIN = 0.05f
 
         //? if > 1.8.9 {
         @JvmStatic
@@ -161,6 +279,45 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
             return CueStream(codec, f, sound)
         }*/
         //?}
+
+        /** The next song, ready to read, with the format it decodes to. */
+        private class Opened(val reader: Reader, val format: AudioFormat)
+
+        //? if > 1.8.9 {
+        private fun open(track: Track): Opened {
+            val downloaded = SongStore.file(track.location)
+            val input = if (downloaded != null) FileInputStream(downloaded) else mc.resourceManager.open(MusicLibrary.file(track.location))
+            val stream = try {
+                JOrbisAudioStream(input)
+            } catch (e: IOException) {
+                input.close()
+                throw e
+            }
+            return Opened(Reader(stream, stream.format.channels), stream.format)
+        }
+        //?} else {
+        /*private fun open(track: Track): Opened? {
+            val downloaded = SongStore.file(track.location)
+            val codec = CodecJOrbis()
+            val ready = if (downloaded != null) {
+                codec.initialize(downloaded.toURI().toURL())
+            } else {
+                val input = runCatching { mc.resourceManager.getResource(MusicLibrary.file(track.location)) }.getOrNull()?.asStream() ?: return null
+                codec.initialize(URL(null, "cuemymusic://blend", object : URLStreamHandler() {
+                    override fun openConnection(u: URL): URLConnection = object : URLConnection(u) {
+                        override fun connect() {}
+                        override fun getInputStream() = input
+                    }
+                }))
+            }
+            val format = codec.audioFormat
+            if (!ready || format == null || format.sampleSizeInBits != SAMPLE_BITS) {
+                codec.cleanup()
+                return null
+            }
+            return Opened(Reader(codec, format.channels), format)
+        }*/
+        //?}
     }
 }
 
@@ -181,7 +338,8 @@ class CueCodec : ICodec {
         cue = null
         // Paulscode initializes a streaming codec again when it starts to play.
         sound = take(url.toExternalForm()) ?: sound
-        if (!jorbis.initialize(url)) return false
+        val file = sound?.let { SongStore.file(it.track.location) }
+        if (!jorbis.initialize(if (file != null) file.toURI().toURL() else url)) return false
         cue = sound?.let { CueStream.wrapCodec(jorbis, it) }
         return true
     }

@@ -90,7 +90,7 @@ object Pools {
 
     fun visibleMembers(pool: Pool): List<Member> {
         val all = members(effective(pool))
-        if (!Presets.active) return all
+        if (!Presets.active) return all.filterNot { SongStore.has(it.location) }
         return all.filter(::visibleUnderPreset)
     }
 
@@ -223,6 +223,8 @@ object Pools {
             //?}
             next.add(Pool(DISCS_POOL, "Music Discs", "Other", members))
         }
+        val extra = SongStore.members(next.mapTo(HashSet()) { it.event }, DISCS_POOL)
+        next.replaceAll { pool -> extra[pool.event]?.let { Pool(pool.event, pool.title, pool.context, pool.baseline + it) } ?: pool }
         all = next.sortedWith(compareBy<Pool>({ CONTEXTS.indexOf(it.context).let { i -> if (i < 0) CONTEXTS.size else i } }, { it.title }))
         byEvent = next.associateBy { it.event }
         revision++

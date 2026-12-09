@@ -11,7 +11,11 @@
     "Mixin_ConfigRegistry_HideCard",
     "Mixin_LobbyAmbience_Ambience",
     "Mixin_MediaBackend_AddCue",
-    "Mixin_UiSounds_Ambience"
+    "Mixin_UiSounds_Ambience",
+    //? if = 1.8.9
+    "Mixin_SoundFix_Stream",
+    //? if = 1.8.9
+    "Mixin_SoundFix_Buffers"
   ],
   "mixins": []
 }

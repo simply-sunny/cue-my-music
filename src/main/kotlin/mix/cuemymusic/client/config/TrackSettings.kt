@@ -2,6 +2,7 @@ package mix.cuemymusic.client.config
 
 import mix.cuemymusic.client.dsp.OrbitPattern
 import mix.cuemymusic.client.dsp.OrbitSettings
+import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Settling
 import mix.cuemymusic.client.player.Settling.Effect
 import androidx.compose.runtime.getValue
@@ -13,8 +14,17 @@ import java.util.concurrent.ConcurrentHashMap
 import mix.cuemymusic.client.library.Track
 
 object TrackSettings {
-    class Override(var pitch: Float? = null, var speed: Float? = null, var eq: FloatArray? = null, var orbit: OrbitSettings? = null) {
-        val empty: Boolean get() = pitch == null && speed == null && eq == null && orbit == null
+    /** A stretch of the song, in seconds, that repeats instead of playing on. */
+    data class Loop(val start: Double, val end: Double)
+
+    class Override(
+        var pitch: Float? = null,
+        var speed: Float? = null,
+        var eq: FloatArray? = null,
+        var orbit: OrbitSettings? = null,
+        var loop: Loop? = null,
+    ) {
+        val empty: Boolean get() = pitch == null && speed == null && eq == null && orbit == null && loop == null
     }
 
     private val FILE = Store.file("tracks.json")
@@ -35,7 +45,14 @@ object TrackSettings {
 
     fun orbit(track: Track?): OrbitSettings = of(track)?.orbit ?: CueConfig.orbitSettings
 
+    fun loop(track: Track?): Loop? = of(track)?.loop
+
     fun setOrbit(track: Track, value: OrbitSettings?) = edit(track, Effect.ORBIT) { it.orbit = value }
+
+    fun setLoop(track: Track, value: Loop?) {
+        edit(track, null) { it.loop = value }
+        CuePlayer.loopChanged(track)
+    }
 
     fun setPitch(track: Track, value: Float?) = edit(track, Effect.PITCH) { it.pitch = value }
 
@@ -50,6 +67,7 @@ object TrackSettings {
             o.speed?.let { "%.2f×".format(it) },
             o.eq?.let { EqPresets.name(it) ?: "Custom EQ" },
             o.orbit?.let { if (it.on) "8D" else "8D off" },
+            o.loop?.let { "Loop ${clock(it.start)}\u2013${clock(it.end)}" },
         ).joinToString(" · ")
     }
 
@@ -58,12 +76,14 @@ object TrackSettings {
         changed()
     }
 
-    private fun edit(track: Track, effect: Effect, block: (Override) -> Unit) {
+    private fun clock(seconds: Double): String = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
+
+    private fun edit(track: Track, effect: Effect?, block: (Override) -> Unit) {
         val o = overrides.getOrPut(track.id, ::Override)
         block(o)
         if (o.empty) overrides.remove(track.id)
         changed()
-        Settling.mark(effect, track)
+        if (effect != null) Settling.mark(effect, track)
     }
 
     private fun changed() {
@@ -74,6 +94,7 @@ object TrackSettings {
                 o.pitch?.let { addProperty("pitch", it) }
                 o.speed?.let { addProperty("speed", it) }
                 o.eq?.let { gains -> add("eq", JsonArray().apply { gains.forEach { add(it) } }) }
+                o.loop?.let { add("loop", JsonObject().apply { addProperty("start", it.start); addProperty("end", it.end) }) }
                 o.orbit?.let { orbit ->
                     add("orbit", JsonObject().apply {
                         addProperty("on", orbit.on)
@@ -106,6 +127,7 @@ object TrackSettings {
                         it.get("room")?.asFloat ?: OrbitSettings.DEFAULT_ROOM,
                     )
                 },
+                o.getAsJsonObject("loop")?.let { Loop(it.get("start").asDouble, it.get("end").asDouble) },
             )
         }
         revision++

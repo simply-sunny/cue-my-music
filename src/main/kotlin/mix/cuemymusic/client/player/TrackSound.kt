@@ -24,8 +24,12 @@ import net.minecraft.resources.Identifier
 //?}
 
 //? if > 1.8.9 {
-class TrackSound(val track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
+class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
     AbstractSoundInstance(event, SoundSource.MUSIC, SoundInstance.createUnseededRandom()) {
+
+    @Volatile
+    var track: Track = track
+        internal set
 
     @Volatile
     internal var bufferedUntilNanos = 0L
@@ -79,8 +83,12 @@ class TrackSound(val track: Track, val startSeconds: Double, event: Identifier =
     }
 }
 //?} else {
-/*class TrackSound(val track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
+/*class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
     AbstractSoundInstance(event) {
+
+    @Volatile
+    var track: Track = track
+        internal set
 
     @Volatile
     internal var bufferedUntilNanos = 0L

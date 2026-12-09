@@ -20,11 +20,7 @@ class PresetsTest {
     @Test
     fun includes263WildernessBound() {
         assertEquals("26.3 Wilderness Bound", Presets.label("26.3"))
-        //? if >= 26.3 {
         assertTrue("26.3" in Presets.choices)
-        //?} else {
-        /*assertTrue("26.3" !in Presets.choices)*/
-        //?}
     }
 
     @Test
@@ -36,7 +32,8 @@ class PresetsTest {
             CueConfig.poolPreset = preset
             return discs.count { Presets.allows(it) }
         }
-        assertEquals(22, allowedCount(Presets.CURRENT))
+        assertEquals(23, allowedCount(Presets.CURRENT))
+        assertEquals(23, allowedCount("26.4"))
         assertEquals(22, allowedCount("26.3"))
         assertEquals(22, allowedCount("26.2"))
         assertEquals(21, allowedCount("1.21.6"))

@@ -94,6 +94,7 @@ dependencies {
     modImplementation("org.polyfrost.oneconfig:$mcversion-$loader:$oneconfigversion")
     modImplementation("org.polyfrost:polycompose-$mcversion-$loader:$polycomposeversion")
     modCompileOnly("maven.modrinth:evergreenhud:${sc.properties.get<String>("deps.evergreenhud")}")
+    if (isOrnithe) modCompileOnly("maven.modrinth:soundfix:1.1.0+mc1.8.9")
 
     testImplementation("org.junit.jupiter:junit-jupiter:${sc.properties.get<String>("deps.junit")}")
     testImplementation("net.fabricmc:fabric-loader-junit:$loaderversion")

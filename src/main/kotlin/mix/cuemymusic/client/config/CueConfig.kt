@@ -162,6 +162,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var normalize = false
 
     @Include
+    var automix = false
+
+    @Include
     var mediaSource = MEDIA_AUTO
 
     @Include
@@ -218,6 +221,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     fun resetMusic() {
         poolPreset = ""
         musicDiscs = false
+        automix = false
         customFrequency = false
         customRandom = true
         delaySeconds = 60f

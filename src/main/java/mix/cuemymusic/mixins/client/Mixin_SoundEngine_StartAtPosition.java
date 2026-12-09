@@ -1,15 +1,21 @@
 package mix.cuemymusic.mixins.client;
 
 //? if > 1.8.9 {
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.concurrent.CompletableFuture;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import mix.cuemymusic.client.library.SongStore;
 import mix.cuemymusic.client.player.CueStream;
 import mix.cuemymusic.client.player.TrackSound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.AudioStream;
+import net.minecraft.client.sounds.JOrbisAudioStream;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundEngine;
 //? if >= 1.21.11 {
@@ -33,8 +39,17 @@ abstract class Mixin_SoundEngine_StartAtPosition {
     private CompletableFuture<AudioStream> cuemymusic$wrapTrack(SoundBufferLibrary library, ResourceLocation sound, boolean looping,
             Operation<CompletableFuture<AudioStream>> original, @Local(argsOnly = true) SoundInstance instance) {*/
             //?}
-        CompletableFuture<AudioStream> stream = original.call(library, sound, looping);
-        if (!(instance instanceof TrackSound track)) return stream;
+        if (!(instance instanceof TrackSound track)) return original.call(library, sound, looping);
+        File downloaded = SongStore.INSTANCE.file(track.getTrack().getLocation());
+        CompletableFuture<AudioStream> stream = downloaded == null
+                ? original.call(library, sound, looping)
+                : CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return new JOrbisAudioStream(new FileInputStream(downloaded));
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
         return stream.thenApplyAsync(s -> CueStream.wrap(s, track));
     }
 }
@@ -46,10 +61,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import mix.cuemymusic.client.library.MusicLibrary;
 import mix.cuemymusic.client.player.CueCodec;
+import mix.cuemymusic.client.player.TrackPools;
 import mix.cuemymusic.client.player.TrackSound;
-import net.minecraft.client.sound.Sound;
-import net.minecraft.client.sound.SoundCategory;
-import net.minecraft.client.sound.SoundContainer;
 import net.minecraft.client.sound.SoundPool;
 import net.minecraft.client.sound.instance.SoundInstance;
 import net.minecraft.client.sound.system.SoundEngine;
@@ -80,24 +93,7 @@ abstract class Mixin_SoundEngine_StartAtPosition {
     private SoundPool cuemymusic$resolveTrackPool(SoundManager manager, Identifier id,
             Operation<SoundPool> original, @Local(argsOnly = true) SoundInstance instance) {
         if (!(instance instanceof TrackSound trackSound)) return original.call(manager, id);
-        Identifier fileId = MusicLibrary.INSTANCE.file(trackSound.getTrack().getLocation());
-        Sound entry = MusicLibrary.INSTANCE.sound(trackSound.getTrack().getLocation());
-        double vol = entry != null ? entry.getVolume() : 1.0;
-        double pitch = entry != null ? entry.getPitch() : 1.0;
-        SoundPool pool = new SoundPool(trackSound.getLocation(), 1.0, 1.0, SoundCategory.MUSIC);
-        Sound synthesized = new Sound(fileId, pitch, vol, true);
-        pool.add(new SoundContainer<>() {
-            @Override
-            public int getWeight() {
-                return 1;
-            }
-
-            @Override
-            public Sound get() {
-                return synthesized;
-            }
-        });
-        return pool;
+        return TrackPools.INSTANCE.synthesize(trackSound);
     }
 
     @WrapOperation(

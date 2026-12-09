@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.library.Presets
+import mix.cuemymusic.client.library.SongStore
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.player.Settling
 import mix.cuemymusic.client.player.Settling.Effect
@@ -260,9 +261,17 @@ private fun MusicSettings() {
                         }
                     }
                 }
-                OptionRow("Track Pool Preset", "Filters pools to an earlier soundtrack using songs in this version.", divider = true) {
+                OptionRow("Track Pool Preset", "Plays the music of another Minecraft version. Songs this version doesn't have are downloaded.", divider = true) {
                     revision
                     PresetPicker { revision++ }
+                }
+                if (SongStore.phase != SongStore.Phase.IDLE && !SongStore.popup) {
+                    OptionRow("Song Download", songStatus(), divider = true) {
+                        val done = SongStore.phase == SongStore.Phase.DONE
+                        TextButton(if (done) "Dismiss" else "Show", {
+                            if (done) SongStore.dismiss() else SongStore.popup = true
+                        })
+                    }
                 }
                 OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
                     revision
@@ -370,6 +379,13 @@ private fun SoundSettings() {
                         changed()
                     })
                 }
+                OptionRow("Automix", "Blends each song into the next from your queue and lists.", divider = true) {
+                    revision
+                    Switch(CueConfig.automix, {
+                        CueConfig.automix = it
+                        changed()
+                    }, label = "Automix")
+                }
                 OptionRow("Equalizer", null, divider = true) {
                     revision
                     SettlingBar(Effect.EQ)
@@ -395,6 +411,10 @@ private fun SoundSettings() {
                 TrackSettings.revision
                 val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
                 OptionRow("Edited Songs", if (edited == 1) "1 song has its own settings." else "$edited songs have their own settings.", divider = true) {
+                    TextButton("View", { MusicPage.go(Detail.EditedSongs) })
+                }
+                val looped = MusicLibrary.all.count { TrackSettings.loop(it) != null }
+                OptionRow("Song Loops", (if (looped == 1) "1 song loops part of itself." else "$looped songs loop part of themselves.") + " Open a song's menu, choose Song settings, and turn on Loop.", divider = true) {
                     TextButton("View", { MusicPage.go(Detail.EditedSongs) })
                 }
             }
@@ -792,7 +812,7 @@ internal fun TrackSoundView(track: Track) {
                     Column(Modifier.weight(1f)) {
                         Text("Song Settings", style = OneConfigTheme.typography.titleLarge)
                         Text("${track.title} · ${track.artist}", color = theme.textColorSecondary)
-                        Text("Overrides global pitch, speed, equalizer and 8D for this song.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+                        Text("Overrides global pitch, speed, equalizer and 8D for this song, and can loop part of it.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
                     }
                     TextButton("Use global settings", { TrackSettings.resetAll(track) }, enabled = TrackSettings.hasOverrides(track))
                 }
@@ -846,12 +866,45 @@ internal fun TrackSoundView(track: Track) {
                         }
                         if (orbit.on) OrbitStage(orbit, { TrackSettings.setOrbit(track, it) }, {}, track)
                     }
+                    LoopRows(track, o?.loop)
                 }
             }
             item { Spacer(Modifier.height(SECTION_GAP.dp)) }
         }
     }
 }
+
+@Composable
+private fun LoopRows(track: Track, loop: TrackSettings.Loop?) {
+    val length = track.seconds.takeIf { !it.isNaN() && it > 0 } ?: 0.0
+    OptionRow("Loop", if (loop == null) "Off" else "Custom: ${loopClock(loop.start)}\u2013${loopClock(loop.end)}", divider = true) {
+        Switch(loop != null, { on ->
+            TrackSettings.setLoop(track, if (on && length > 0) TrackSettings.Loop(0.0, length) else null)
+        })
+    }
+    if (loop != null) {
+        val max = length.toFloat()
+        val position = if (CuePlayer.nowPlaying == track) CuePlayer.position else null
+        OptionRow("Start", null, divider = true) {
+            if (position != null) TextButton("Use current position", { TrackSettings.setLoop(track, loop.copy(start = position.coerceAtMost(loop.end - LOOP_MIN))) })
+            NumberField(
+                loop.start.toFloat(), { TrackSettings.setLoop(track, loop.copy(start = it.toDouble().coerceIn(0.0, loop.end - LOOP_MIN))) },
+                range = 0f..max, step = 0.1f, roundToDecimals = false, fractionDigits = 1, unit = "s", fontSize = 13.sp,
+            )
+        }
+        OptionRow("End", null, divider = true) {
+            if (position != null) TextButton("Use current position", { TrackSettings.setLoop(track, loop.copy(end = position.coerceAtLeast(loop.start + LOOP_MIN))) })
+            NumberField(
+                loop.end.toFloat(), { TrackSettings.setLoop(track, loop.copy(end = it.toDouble().coerceIn(loop.start + LOOP_MIN, length))) },
+                range = 0f..max, step = 0.1f, roundToDecimals = false, fractionDigits = 1, unit = "s", fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+private const val LOOP_MIN = 1.0
+
+private fun loopClock(seconds: Double): String = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
 
 @Composable
 internal fun Heading(text: String, first: Boolean = false) {
@@ -960,6 +1013,7 @@ private fun PresetPicker(onChange: () -> Unit) {
     PresetMenu(selected, Presets.choices, {
         CueConfig.poolPreset = it
         CueConfig.save()
+        SongStore.offer(it)
         presetRevision++
         CuePlayer.refreshGame()
         onChange()

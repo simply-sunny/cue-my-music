@@ -186,6 +186,7 @@ internal sealed interface Detail {
     data object Settings : Detail
     class TrackSound(val track: Track) : Detail
     data object EditedSongs : Detail
+    class Mix(val context: String, val from: Track, val to: Track) : Detail
 }
 
 internal enum class ResetScope { MUSIC, SOUND, REACTIONS }
@@ -298,6 +299,7 @@ object MusicPage : OneConfigPage(
                 is Collection.Artist -> if (MusicLibrary.all.any { it.primaryArtist == c.name }) entry else null
             }
             is Detail.TrackSound -> MusicLibrary.get(entry.track.location)?.let { Detail.TrackSound(it) }
+            is Detail.Mix -> if (MusicLibrary.get(entry.from.location) != null && MusicLibrary.get(entry.to.location) != null) entry else null
             Detail.Settings, Detail.EditedSongs -> entry
         }
         val keptHistory = history.mapNotNull(::reconcile)
@@ -381,6 +383,7 @@ object MusicPage : OneConfigPage(
                         is Detail.Open -> CollectionView(shown.collection)
                         Detail.Settings -> SettingsView()
                         is Detail.TrackSound -> TrackSoundView(shown.track)
+                        is Detail.Mix -> TransitionEditor(shown.context, shown.from, shown.to)
                         Detail.EditedSongs -> EditedSongsView()
                     }
                 }

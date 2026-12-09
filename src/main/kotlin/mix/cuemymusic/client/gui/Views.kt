@@ -279,10 +279,16 @@ private fun LazyListScope.trackItem(
     track: Track,
     reorder: ReorderState?,
 ) {
-    item(key = "${track.id}#$index") {
-        val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, "${track.id}#$index", index) else Modifier
+    // Keyed by which copy of the song this is, not by position, or a drag loses its row the moment it moves.
+    val key = "${track.id}#${if (reorder != null) tracks.take(index).count { it.id == track.id } else index}"
+    item(key = key) {
+        val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, key, index) else Modifier
         Box(rowModifier) {
-            TrackRow(index, track, collection, tracks, reorder)
+            Column {
+                val before = tracks.getOrNull(index - 1)
+                if (before != null) MixChip(collection.key, before, track)
+                TrackRow(index, track, collection, tracks, reorder, key)
+            }
         }
     }
 }
@@ -354,7 +360,7 @@ private fun Notice(glyph: Glyph, text: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?) {
+private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?, key: String = "") {
     val theme = OneConfigTheme.current
     val current = CuePlayer.nowPlaying == track
     val playing = current && CuePlayer.sounding
@@ -381,7 +387,7 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
         Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
             if (reorder != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(GlyphPainter(Glyphs.GRIP, theme.textColorSecondary), "Drag to reorder", Modifier.size(14.dp).reorderHandle(reorder, "${track.id}#$index"))
+                    Image(GlyphPainter(Glyphs.GRIP, theme.textColorSecondary), "Drag to reorder", Modifier.size(14.dp).reorderHandle(reorder, key))
                     TrackIndex(index, current, picked, playing)
                 }
             } else {
@@ -496,7 +502,7 @@ internal fun addToEntries(tracks: List<Track>): List<MenuEntry> {
     )
 }
 
-private fun trackMenu(track: Track, collection: Collection?, index: Int): List<MenuEntry> {
+internal fun trackMenu(track: Track, collection: Collection?, index: Int): List<MenuEntry> {
     val entries = mutableListOf<MenuEntry>(
         MenuAction("Play next", { CuePlayer.playNext(listOf(track), collection?.key) }),
         MenuAction("Add to queue", { CuePlayer.enqueue(track, collection?.key) }),
@@ -666,7 +672,7 @@ private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks
     val theme = OneConfigTheme.current
     val current = CuePlayer.nowPlaying == track
     Row(
-        Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().height(if (collection == null) 48.dp else 36.dp).clip(RoundedCornerShape(8.dp))
             .clickable { CuePlayer.play(collection?.key ?: CuePlayer.SEARCH, tracks, index) }
             .contextMenu(entries = { trackMenu(track, collection, index) })
             .padding(horizontal = 8.dp),
@@ -676,9 +682,15 @@ private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks
         if (collection != null) {
             Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterStart) { TrackIndex(index, current, false, current && CuePlayer.sounding) }
         }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(track.title, Modifier.weight(1f, fill = false), color = if (current) OneConfigTheme.accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (collection == null) Text(track.artist, color = theme.textColorSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (collection == null) Cover(track.art, 32.dp, Glyphs.NOTE)
+        val titleColor = if (current) OneConfigTheme.accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor
+        if (collection != null) {
+            Text(track.title, Modifier.weight(1f), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Column(Modifier.weight(1f)) {
+                Text(track.title, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${track.artist} · ${track.album}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         val liked = Likes.ids.contains(track.id)
         GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }

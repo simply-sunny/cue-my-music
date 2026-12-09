@@ -12,6 +12,7 @@ import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_ONE
 import mix.cuemymusic.client.config.Store
 import mix.cuemymusic.client.config.TrackSettings
+import mix.cuemymusic.client.library.Analysis
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
@@ -50,6 +51,7 @@ object CuePlayer {
     const val SEARCH = "search"
     const val GAME_PLAN = 10
     const val GAME = "game"
+    const val PREVIEW = "preview"
 
     enum class Hold { RELOAD, AMBIENCE, MEDIA }
 
@@ -63,8 +65,24 @@ object CuePlayer {
 
     private class Remembered(val track: Track, val event: Identifier, val at: Double)
 
+    private class Preview(val context: String, val from: Track, val to: Track, val transition: Transition)
+
+    /** What was playing when a mix preview took over, so it can carry on afterwards. */
+    private class Resume(val key: String?, val list: List<Track>, val index: Int, val at: Double, val playing: Boolean)
+
+    /** How far a song has played once the song before it matched its tempo: held for the overlap, then eased back. */
+    private class Glide(val ratio: Double, val hold: Double, val over: Double) {
+        fun advance(u: Double): Double {
+            if (u <= hold) return u * ratio
+            val w = (u - hold).coerceAtMost(over)
+            val eased = ratio * w + (1.0 - ratio) * w * w / (2 * over)
+            return hold * ratio + eased + (u - hold - w)
+        }
+    }
+
     private const val NANOS = 1_000_000_000.0
     private const val RESTART_SECONDS = 3.0
+    private const val PREVIEW_TAIL = 4.0
     private const val HISTORY = 50
     private const val END_MARGIN = 1.0
     private const val START_TIMEOUT_NS = 3_000_000_000L
@@ -113,6 +131,9 @@ object CuePlayer {
     private var externalHeard = false
     private var externalPending: Remembered? = null
     private var externalPendingSource: SoundSource? = null
+    private var preview: Preview? = null
+    private var resume: Resume? = null
+    private var glide: Glide? = null
     private var planEvent: Identifier? = null
     private val plan = ArrayList<Track>()
     private var bound: Identifier? = null
@@ -168,12 +189,27 @@ object CuePlayer {
             val track = nowPlaying ?: return 0.0
             val raw = when {
                 current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
-                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
+                sound != null && heard -> offset + glided((System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current))
                 sound != null -> offset
                 else -> pausedAt
             }
-            return if (track.seconds.isNaN()) raw else raw.coerceIn(0.0, track.seconds)
+            val looped = loopedAt(raw, track, if (current == null || (idle && gameSong != null)) 0.0 else offset)
+            return if (track.seconds.isNaN()) looped else looped.coerceIn(0.0, track.seconds)
         }
+
+    private fun glided(u: Double): Double = glide?.advance(u) ?: u
+
+    /** Where in the song the stream is once it has run into the track's loop and started round again. */
+    private fun loopedAt(raw: Double, track: Track, from: Double): Double {
+        val loop = TrackSettings.loop(track) ?: return raw
+        if (from >= loop.end || raw <= loop.end) return raw
+        return loop.start + (raw - loop.start) % (loop.end - loop.start)
+    }
+
+    /** A song's loop was edited: the playing stream is replaced so the change is heard now. */
+    fun loopChanged(track: Track) {
+        if (current == track && playing && sound != null) start(track, position)
+    }
 
     val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || Hold.MEDIA in held
 
@@ -191,6 +227,7 @@ object CuePlayer {
             key.startsWith(POOL_PREFIX) -> parseId(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
             else -> null
         }
+        if (key != PREVIEW) preview = null
         explicit()
         start(tracks[at], from)
     }
@@ -249,8 +286,14 @@ object CuePlayer {
         advance(false)
     }
 
+    /** Drops the queue and the rest of the playing list, so the game's own music is what comes next. */
     fun clearQueue() {
         queue.clear()
+        val playing = list.getOrNull(index)
+        if (listKey != GAME && playing != null) {
+            list = listOf(playing)
+            index = 0
+        }
     }
 
     fun playQueued(item: QueueItem) {
@@ -374,6 +417,7 @@ object CuePlayer {
     }
 
     fun stop() {
+        glide = null
         bound = null
         stopSound()
         current = null
@@ -383,6 +427,83 @@ object CuePlayer {
         list = emptyList()
         index = -1
         overrideAmbience = false
+    }
+
+    /** The song that plays after `current`, as the list and the queue will hand over to it. */
+    fun upNext(): Track? {
+        if (listKey == PREVIEW) return preview?.takeIf { current == it.from }?.to
+        if (CueConfig.repeat == REPEAT_ONE) return null
+        queue.firstOrNull()?.let { return it.track }
+        if (list.isEmpty() || listKey == GAME) return null
+        return when {
+            index + 1 < list.size -> list[index + 1]
+            CueConfig.repeat == REPEAT_ALL -> list.firstOrNull()
+            else -> null
+        }
+    }
+
+    fun mixes(from: Track): Boolean {
+        preview?.let { if (listKey == PREVIEW) return it.from == from }
+        return Transitions.enabled && current == from && listKey != GAME
+    }
+
+    fun transitionContext(to: Track): String {
+        val head = queue.firstOrNull()
+        if (head != null && head.track == to) return head.source ?: Transitions.CONTEXT_QUEUE
+        return listKey ?: Transitions.CONTEXT_QUEUE
+    }
+
+    /** What the stream should blend next, or null for a plain handover. Called from the stream's thread via the client. */
+    fun mixPlan(from: Track): Plan? {
+        if (!mixes(from)) return null
+        val to = upNext() ?: return null
+        if (to == from) return null
+        Analysis.request(from)
+        Analysis.request(to)
+        preview?.let { if (listKey == PREVIEW && it.from == from && it.to == to) return Transitions.plan(it.context, from, to, it.transition) }
+        return Transitions.plan(transitionContext(to), from, to)
+    }
+
+    /** Plays the mix on its own: the queue and playing list stay as they were, and are picked up again when it ends. */
+    fun preview(context: String, from: Track, to: Track, transition: Transition, at: Double) {
+        if (listKey != PREVIEW) resume = current?.let { Resume(listKey, list, index, position, playing) }
+        preview = Preview(context, from, to, transition)
+        play(PREVIEW, listOf(from, to), 0, at)
+    }
+
+    fun updatePreview(transition: Transition) {
+        preview = preview?.let { Preview(it.context, it.from, it.to, transition) }
+    }
+
+    fun stopPreview() {
+        val back = resume
+        resume = null
+        if (listKey == PREVIEW) {
+            stop()
+            preview = null
+            if (back != null && back.index in back.list.indices) {
+                play(back.key ?: Transitions.CONTEXT_QUEUE, back.list, back.index, back.at)
+                if (!back.playing) pause()
+            }
+        }
+        preview = null
+    }
+
+    val previewing: Boolean get() = preview != null && listKey == PREVIEW
+
+    /** Called when a blend starts being heard: the incoming song is now the one playing. */
+    fun blendedInto(track: Track, at: Double, ratio: Double, overlap: Double) {
+        if (sound == null) return
+        if (listKey != PREVIEW) {
+            if (queue.firstOrNull()?.track == track) queue.removeAt(0)
+            else if (list.getOrNull(index + 1) == track) index++
+            else if (track != current) index = list.indexOf(track)
+        }
+        current = track
+        offset = at
+        startedAt = System.nanoTime()
+        heard = true
+        glide = if (ratio == 1.0) null else Glide(ratio, overlap, Transitions.GLIDE)
     }
 
     fun nudgeVolume(by: Float) {
@@ -782,6 +903,7 @@ object CuePlayer {
     }
 
     private fun start(track: Track, from: Double) {
+        glide = null
         stopSound()
         stopExternal()
         idle = false
@@ -843,10 +965,19 @@ object CuePlayer {
                 if (heard && track != null && !track.seconds.isNaN() && at < track.seconds - END_MARGIN) start(track, at) else advance(true)
             }
         }
+        endPreview()
         followContext()
         if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
         if (current == null || idle) followGame()
         if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
+    }
+
+    /** A mix preview ends a few seconds after the next song has taken over. */
+    private fun endPreview() {
+        val p = preview ?: return
+        if (listKey != PREVIEW || current != p.to || !heard) return
+        val plan = Transitions.plan(p.context, p.from, p.to, p.transition)
+        if (position > plan.inStart + (plan.length + plan.tail) * plan.ratio + PREVIEW_TAIL) stopPreview()
     }
 
     private fun silenceGame() {
