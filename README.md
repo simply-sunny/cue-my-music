@@ -5,7 +5,7 @@
 <p align="center">Fine-grained control over all things Music.</p>
 
 <p align="center">
-<a href="https://github.com/simply-sunny/cue-my-music/releases"><img src="https://img.shields.io/github/v/release/simply-sunny/cue-my-music?label=release&color=2ea44f" alt="Latest release"></a>
+<img src="https://img.shields.io/badge/release-coming%20soon-lightgrey" alt="Release: coming soon">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
 </p>
 
