@@ -2,7 +2,7 @@
 
 <h1 align="center">Cue My Music</h1>
 
-<p align="center">A music player for Minecraft's own soundtrack.<br>Fabric &nbsp;|&nbsp; Minecraft 1.8.9 and 1.21.1 to 26.4 &nbsp;|&nbsp; client-side</p>
+<p align="center">Fine-grained control over all things Music.</p>
 
 ---
 
