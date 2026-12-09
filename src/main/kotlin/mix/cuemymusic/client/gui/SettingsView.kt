@@ -261,7 +261,7 @@ private fun MusicSettings() {
                         }
                     }
                 }
-                OptionRow("Track Pool Preset", "Plays the music of another Minecraft version. Songs this version doesn't have are downloaded.", divider = true) {
+                OptionRow("Music Era", "Plays the music of another Minecraft version. Songs this version doesn't have are downloaded.", divider = true) {
                     revision
                     PresetPicker { revision++ }
                 }
@@ -507,13 +507,13 @@ private fun ReactionSettings() {
                         }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
                     }
                 }
-                OptionRow("Ears Ringing", "Rings and muffles the music after a nearby explosion.", divider = true) {
+                OptionRow("Explosion Ringing", "Rings and muffles the music after a nearby explosion.", divider = true) {
                     revision
                     Switch(CueConfig.ringOnExplosion, {
                         CueConfig.ringOnExplosion = it
                         CueConfig.save()
                         revision++
-                    }, label = "Ears Ringing")
+                    }, label = "Explosion Ringing")
                 }
                 //? if > 1.8.9 {
                 OptionRow("Muffle on Heavy Hit", "Muffles the music briefly when a falling anvil or block hits you.", divider = true) {

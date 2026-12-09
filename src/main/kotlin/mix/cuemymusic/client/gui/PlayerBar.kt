@@ -157,7 +157,7 @@ internal fun NowPlaying() {
                 MusicPage.savePrefs()
             }
             if (Devices.supported) {
-                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Connect to a device", MusicPage.devicesOpen) {
+                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Audio output", MusicPage.devicesOpen) {
                     MusicPage.devicesOpen = !MusicPage.devicesOpen
                     if (MusicPage.devicesOpen) MusicPage.queueOpen = false
                     MusicPage.savePrefs()
