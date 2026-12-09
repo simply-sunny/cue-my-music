@@ -13,7 +13,7 @@
 
 ## Install
 
-| Minecraft | Java | Also needs |
+| Minecraft | Java | Dependencies |
 | --- | --- | --- |
 | 1.8.9 (Ornithe) | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
 | 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | 21 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
