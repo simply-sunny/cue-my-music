@@ -13,17 +13,26 @@ import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.DeviceProfile
 import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.player.Devices
+import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
+import mix.cuemymusic.client.config.UNFOCUSED_MUTE
+import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
+import mix.cuemymusic.client.config.UNFOCUSED_PLAY
 import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.gui.time
 import mix.cuemymusic.client.library.MusicLibrary
+import mix.cuemymusic.client.library.Presets
+import mix.cuemymusic.client.library.SongStore
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Loudness
 import mix.cuemymusic.client.player.Scheduling
+import mix.cuemymusic.client.player.Settling
+import mix.cuemymusic.client.player.Settling.Effect
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 //? if >= 26.1 {
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
@@ -109,6 +118,14 @@ internal object CueCommands {
                     .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CuePlayer.settleClock(); CueConfig.speed = it })
                     .then(booleanSetting("equalizer") { CueConfig.eqEnabled = it })
                     .then(booleanSetting("automix") { CueConfig.automix = it })
+                    .then(booleanSetting("8d-audio") { CueConfig.orbit = it; Settling.mark(Effect.ORBIT) })
+                    .then(booleanSetting("normalize-loudness") { CueConfig.normalize = it; Loudness.warm() })
+                    .then(booleanSetting("music-discs") { CueConfig.musicDiscs = it; MusicLibrary.refresh() })
+                    .then(booleanSetting("resume-music") { CueConfig.resumeMusic = it; CuePlayer.clearRememberedPools() })
+                    .then(booleanSetting("pause-while-media") { CueConfig.pauseWhileMedia = it })
+                    .then(musicEra())
+                    .then(away())
+                    .then(percentSetting("muffle-amount") { CueConfig.muffleAmount = it })
                     .then(frequency())
                     .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
                     .then(booleanSetting("muffle-submerged") { CueConfig.muffleSubmerged = it })
@@ -117,6 +134,9 @@ internal object CueCommands {
                     //?}
                     .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
+                    //? if > 1.8.9 {
+                    .then(percentSetting("hit-amount") { CueConfig.hitAmount = it })
+                    //?}
                     .then(literal("submerged-amount").then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->
                         val percent = IntegerArgumentType.getInteger(ctx, VALUE)
                         CueConfig.submergedAmount = percent
@@ -126,6 +146,7 @@ internal object CueCommands {
                         if (Devices.supported) {
                             then(device())
                             then(booleanSetting("pause-on-disconnect") { CueConfig.pauseOnDeviceLoss = it })
+                            then(booleanSetting("device-profiles") { CueConfig.deviceProfiles = it })
                         }
                     },
             )
@@ -250,6 +271,37 @@ internal object CueCommands {
                 saved(ctx, "frequency", "Default")
             })*/
             //?}
+        }
+
+    private fun percentSetting(name: String, set: (Int) -> Unit) =
+        literal(name).then(argument(VALUE, IntegerArgumentType.integer(0, FULL_VOLUME)).executes { ctx ->
+            val percent = IntegerArgumentType.getInteger(ctx, VALUE)
+            set(percent)
+            saved(ctx, name, "$percent%")
+        })
+
+    private fun musicEra(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("music-era").then(argument(VALUE, StringArgumentType.word()).suggests { _, builder ->
+            (listOf("current") + Presets.choices.filter { it != Presets.CURRENT }).filter { it.startsWith(builder.remaining) }.forEach(builder::suggest)
+            builder.buildFuture()
+        }.executes { ctx ->
+            val input = StringArgumentType.getString(ctx, VALUE)
+            val era = if (input == "current") Presets.CURRENT else Presets.choices.firstOrNull { it == input }
+                ?: return@executes error(ctx.source, "invalid-era", input)
+            CueConfig.poolPreset = era
+            SongStore.offer(era)
+            CuePlayer.refreshGame()
+            saved(ctx, "music-era", Presets.label(era))
+        })
+
+    private fun away(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("away").apply {
+            for ((name, mode) in listOf("play" to UNFOCUSED_PLAY, "muffle" to UNFOCUSED_MUFFLE, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE)) {
+                then(literal(name).executes { ctx ->
+                    CueConfig.unfocused = mode
+                    saved(ctx, "away", name)
+                })
+            }
         }
 
     private fun floatSetting(name: String, min: Float, max: Float, shown: (Float) -> Any = { it }, set: (Float) -> Unit) =
