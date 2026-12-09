@@ -199,6 +199,18 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     @Keybind(title = "Repeat", category = "Keybinds", subcategory = "Player")
     var repeatKey: OneConfigKeybind = bind { CuePlayer.cycleRepeat() }
 
+    @Keybind(title = "Seek Forward", category = "Keybinds", subcategory = "Player")
+    var seekForwardKey: OneConfigKeybind = bind { CuePlayer.seek(CuePlayer.position + SEEK_STEP) }
+
+    @Keybind(title = "Seek Back", category = "Keybinds", subcategory = "Player")
+    var seekBackKey: OneConfigKeybind = bind { CuePlayer.seek(CuePlayer.position - SEEK_STEP) }
+
+    @Keybind(title = "Like Song", category = "Keybinds", subcategory = "Player")
+    var likeKey: OneConfigKeybind = bind { CuePlayer.nowPlaying?.let(Likes::toggle) }
+
+    @Keybind(title = "Back in Player", category = "Keybinds", subcategory = "Player")
+    var backKey: OneConfigKeybind = bind { if (MusicPage.isShowing) MusicPage.goBack() }
+
     @Keybind(title = "Music Volume Up", category = "Keybinds", subcategory = "Volume")
     var volumeUpKey: OneConfigKeybind = bind { CuePlayer.nudgeVolume(VOLUME_STEP) }
 
@@ -261,6 +273,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     }
 
     private const val VOLUME_STEP = 0.1f
+    private const val SEEK_STEP = 5.0
 
     private fun bind(action: () -> Unit): OneConfigKeybind = KeybindHelper.builder().action(Runnable(action)).register()
 }

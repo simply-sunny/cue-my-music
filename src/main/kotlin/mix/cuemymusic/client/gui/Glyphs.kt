@@ -155,6 +155,7 @@ object Glyphs {
             GlyphShape(ring(15.5f, 8.5f, 0.9f, 0.9f, 8), true, true),
         ),
     )
+    val CHEVRON_LEFT = Glyph(listOf(line(14.5f, 6f, 8.5f, 12f, 14.5f, 18f)))
     val CHEVRON_RIGHT = Glyph(listOf(line(9.5f, 6f, 15.5f, 12f, 9.5f, 18f)))
     val CHEVRON_DOWN = Glyph(listOf(line(6f, 9.5f, 12f, 15.5f, 18f, 9.5f)))
     val LIST = Glyph(listOf(line(9f, 7f, 19f, 7f), line(9f, 12f, 19f, 12f), line(9f, 17f, 19f, 17f), line(5f, 7f, 6f, 7f), line(5f, 12f, 6f, 12f), line(5f, 17f, 6f, 17f)))

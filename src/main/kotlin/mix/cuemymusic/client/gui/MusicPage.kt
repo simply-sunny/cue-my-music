@@ -357,6 +357,12 @@ object MusicPage : OneConfigPage(
             },
         ) {
             if (!CueConfig.welcomed) WelcomeBanner()
+            if ((shown is Detail.TrackSound || shown is Detail.Mix) && history.isNotEmpty()) {
+                Row(Modifier.padding(start = 20.dp, bottom = 4.dp).clip(RoundedCornerShape(8.dp)).clickable { goBack() }.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
+                    Text("Back")
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
