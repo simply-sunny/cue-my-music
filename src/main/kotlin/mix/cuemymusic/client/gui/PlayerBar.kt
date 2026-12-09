@@ -45,7 +45,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,7 +130,9 @@ internal fun NowPlaying() {
                 IdleStatus()
             }
         }
-        Column(Modifier.width(420.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
+        // The transport takes the middle in proportion to the window, up to 420 dp, instead of a fixed width that clips on a small one.
+        Box(Modifier.weight(1.6f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Balances the repeat button, so play sits over the middle of the seek bar.
                 Spacer(Modifier.size(TRANSPORT))
@@ -144,6 +148,7 @@ internal fun NowPlaying() {
                 GlyphButton(if (CueConfig.repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, CueConfig.repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
             }
             Progress(track)
+        }
         }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
@@ -166,11 +171,11 @@ internal fun NowPlaying() {
 @Composable
 private fun IdleStatus() {
     MusicPage.clock.intValue
-    Text(status() ?: Scheduling.waitingSeconds?.let { "Next song in ${time(it.toDouble())}" } ?: "Nothing playing", color = OneConfigTheme.current.textColorSecondary)
+    Text(status() ?: Scheduling.waitingSeconds?.let { "Next song in ${time(it.toDouble())}" } ?: "Waiting for Minecraft music", color = OneConfigTheme.current.textColorSecondary)
 }
 
 @Composable
-private fun Volume() {
+private fun RowScope.Volume() {
     MusicPage.clock.intValue
     var dragging by remember { mutableStateOf<Float?>(null) }
     val muted = CuePlayer.muted
@@ -185,7 +190,7 @@ private fun Volume() {
             dragging = null
             mc.options.save()
         },
-        modifier = Modifier.width(120.dp),
+        modifier = Modifier.weight(1f, fill = false).widthIn(min = 40.dp, max = 120.dp),
         size = ControlSize.Compact,
         contentDescription = "Music volume",
         sound = null,
