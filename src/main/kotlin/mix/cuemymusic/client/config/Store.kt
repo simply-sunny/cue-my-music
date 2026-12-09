@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import kotlin.math.abs
 
 object Store {
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
@@ -45,7 +46,7 @@ object Store {
     private fun sane(e: JsonElement): Boolean = when {
         e.isJsonObject -> e.asJsonObject.entrySet().all { sane(it.value) }
         e.isJsonArray -> e.asJsonArray.all(::sane)
-        e.isJsonPrimitive && e.asJsonPrimitive.isNumber -> e.asDouble.let { it.isFinite() && kotlin.math.abs(it) <= LIMIT }
+        e.isJsonPrimitive && e.asJsonPrimitive.isNumber -> e.asDouble.let { it.isFinite() && abs(it) <= LIMIT }
         else -> true
     }
 
