@@ -119,7 +119,7 @@ internal fun Dialogs() {
             "Songs stay in your library.",
             "Delete",
         ) {
-            Playlists.delete(shown.playlist)
+            Undo.act("Playlist deleted") { Playlists.delete(shown.playlist) }
             MusicPage.detail = null
         }
         Dialog.ResetPools -> ResetPoolsDialog()

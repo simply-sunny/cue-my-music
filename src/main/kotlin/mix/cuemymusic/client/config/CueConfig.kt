@@ -53,6 +53,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var repeat = REPEAT_OFF
 
     @Include
+    var welcomed = false
+
+    @Include
     var pitch = 0f
 
     @Include

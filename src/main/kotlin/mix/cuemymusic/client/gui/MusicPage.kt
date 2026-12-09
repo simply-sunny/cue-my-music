@@ -12,6 +12,7 @@ import org.polyfrost.oneconfig.api.ui.v1.components.TooltipPlacement
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import mix.cuemymusic.client.config.CueConfig
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -53,6 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -343,7 +346,9 @@ object MusicPage : OneConfigPage(
         val shown = detail ?: collections.firstOrNull { it is Collection.Album }?.let { Detail.Open(it) } ?: Detail.Settings
         Column(
             Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || !event.isAltPressed) return@onPreviewKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent Undo.undo()
+                if (!event.isAltPressed) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.DirectionLeft -> goBack()
                     Key.DirectionRight -> goForward()
@@ -351,6 +356,7 @@ object MusicPage : OneConfigPage(
                 }
             },
         ) {
+            if (!CueConfig.welcomed) WelcomeBanner()
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
@@ -392,6 +398,7 @@ object MusicPage : OneConfigPage(
                     Box(Modifier.width(queue.dp).fillMaxHeight()) { if (showDevices) DevicesPanel() else QueuePanel() }
                 }
             }
+            ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             }
             NowPlaying()
         }
@@ -675,5 +682,20 @@ object MusicPage : OneConfigPage(
             addProperty("queueWidth", queueWidth)
             add("open", JsonArray().apply { open.forEach { add(it.name) } })
         })
+    }
+}
+
+@Composable
+private fun WelcomeBanner() {
+    val theme = OneConfigTheme.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp).clip(RoundedCornerShape(8.dp)).background(theme.componentBackground).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Your Minecraft music, upgraded. Play any track below or let Minecraft play automatically.", Modifier.weight(1f))
+        GlyphButton(Glyphs.CLOSE, "Dismiss", false) {
+            CueConfig.welcomed = true
+            CueConfig.save()
+        }
     }
 }

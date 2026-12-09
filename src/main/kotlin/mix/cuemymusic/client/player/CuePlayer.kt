@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import mix.cuemymusic.api.CueMusicApi
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_ONE
@@ -296,14 +297,37 @@ object CuePlayer {
     }
 
     /** Drops the queue and the rest of the playing list, so the game's own music is what comes next. */
-    fun clearQueue() {
+    fun clearQueue(): () -> Unit {
+        val before = queue.toList()
+        val oldList = list
+        val oldIndex = index
+        val key = listKey
+        val song = current
         queue.clear()
         val playing = list.getOrNull(index)
         if (listKey != GAME && playing != null) {
             list = listOf(playing)
             index = 0
         }
+        return {
+            queue.clear()
+            queue.addAll(before)
+            if (listKey == key && current == song && oldList.getOrNull(oldIndex) == song) {
+                list = oldList
+                index = oldIndex
+            }
+        }
     }
+
+    /** Hands the music back to Minecraft: drops the queue and the list, then plays the game's own pick. */
+    fun returnToGame(): () -> Unit {
+        val back = clearQueue()
+        stop()
+        startGameMusic()
+        return back
+    }
+
+    val fromLibrary: Boolean get() = current != null && listKey != GAME
 
     fun playQueued(item: QueueItem) {
         if (!queue.remove(item)) return
@@ -412,8 +436,11 @@ object CuePlayer {
         }
     }
 
-    fun removeQueued(item: QueueItem) {
-        queue.remove(item)
+    fun removeQueued(item: QueueItem): () -> Unit {
+        val at = queue.indexOf(item)
+        if (at < 0) return {}
+        queue.removeAt(at)
+        return { if (item !in queue) queue.add(at.coerceAtMost(queue.size), item) }
     }
 
     fun moveQueued(from: Int, to: Int) {
@@ -961,6 +988,7 @@ object CuePlayer {
 
     private fun tick() {
         trackHistory()
+        CueMusicApi.tick()
         Devices.tick()
         Integrations.tick()
         if (Integrations.ambiencePlaying()) hold(Hold.AMBIENCE) else release(Hold.AMBIENCE)

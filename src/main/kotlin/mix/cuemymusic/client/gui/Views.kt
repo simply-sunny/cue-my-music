@@ -265,7 +265,7 @@ internal fun CollectionView(collection: Collection) {
 private fun removeSelected(collection: Collection, tracks: List<Track>) {
     val picked = selection.picked
     when (collection) {
-        is Collection.Playlist -> Playlists.removeAll(collection.playlist, picked)
+        is Collection.Playlist -> Undo.act("Removed ${picked.size} from playlist") { Playlists.removeAll(collection.playlist, picked) }
         is Collection.Pool -> picked.mapNotNull { tracks.getOrNull(it) }.forEach { Pools.remove(collection.pool, it.location) }
         else -> return
     }
@@ -522,7 +522,7 @@ internal fun trackMenu(track: Track, collection: Collection?, index: Int): List<
     when (collection) {
         is Collection.Playlist -> {
             entries += MenuSeparator
-            entries += MenuAction("Remove from this playlist", { Playlists.remove(collection.playlist, index) })
+            entries += MenuAction("Remove from this playlist", { Undo.act("Removed from playlist") { Playlists.remove(collection.playlist, index) } })
         }
         is Collection.Pool -> {
             entries += MenuSeparator

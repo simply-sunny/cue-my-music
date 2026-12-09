@@ -151,6 +151,7 @@ internal fun NowPlaying() {
         }
         }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            if (CuePlayer.fromLibrary) TextButton("Return to Game Music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } })
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
                 if (MusicPage.queueOpen) MusicPage.devicesOpen = false
@@ -291,7 +292,7 @@ internal fun QueuePanel() {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Queue", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
-            if (queued.isNotEmpty() || (fromList.isNotEmpty() && CuePlayer.listKey != CuePlayer.GAME)) TextButton("Clear", { CuePlayer.clearQueue() })
+            if (queued.isNotEmpty() || (fromList.isNotEmpty() && CuePlayer.listKey != CuePlayer.GAME)) TextButton("Clear", { Undo.act("Queue cleared") { CuePlayer.clearQueue() } })
             GlyphButton(Glyphs.CLOSE, "Hide queue", false) {
                 MusicPage.queueOpen = false
                 MusicPage.savePrefs()
@@ -406,7 +407,7 @@ private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?,
             .then(if (onPlay != null) Modifier.combinedClickable(onClick = {}, onDoubleClick = onPlay) else Modifier)
             .contextMenu(entries = {
                 val rest = trackMenu(track, null, 0).drop(2)
-                if (item != null) listOf<MenuEntry>(MenuAction("Remove from queue", { CuePlayer.removeQueued(item) }), MenuSeparator) + rest else rest
+                if (item != null) listOf<MenuEntry>(MenuAction("Remove from queue", { Undo.act("Removed from queue") { CuePlayer.removeQueued(item) } }), MenuSeparator) + rest else rest
             })
             .then(handle ?: Modifier)
             .padding(horizontal = 4.dp),
@@ -419,7 +420,7 @@ private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?,
             Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (item != null) {
-            GlyphButton(Glyphs.CLOSE, "Remove from queue", false) { CuePlayer.removeQueued(item) }
+            GlyphButton(Glyphs.CLOSE, "Remove from queue", false) { Undo.act("Removed from queue") { CuePlayer.removeQueued(item) } }
         }
     }
 }

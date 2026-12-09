@@ -70,10 +70,23 @@ object Playlists {
         save()
     }
 
-    fun delete(playlist: Playlist) {
+    fun delete(playlist: Playlist): () -> Unit {
+        val at = all.indexOf(playlist)
+        val file = COVERS.resolve(playlist.id + ".png")
+        val cover = runCatching { Files.readAllBytes(file) }.getOrNull()
         all.remove(playlist)
-        runCatching { Files.deleteIfExists(COVERS.resolve(playlist.id + ".png")) }
+        runCatching { Files.deleteIfExists(file) }
         save()
+        return {
+            if (playlist !in all) {
+                all.add(at.coerceIn(0, all.size), playlist)
+                if (cover != null) runCatching {
+                    Files.createDirectories(COVERS)
+                    Files.write(file, cover)
+                }
+                save()
+            }
+        }
     }
 
     fun add(playlist: Playlist, track: Track) = addAll(playlist, listOf(track))
@@ -85,9 +98,15 @@ object Playlists {
 
     fun remove(playlist: Playlist, index: Int) = removeAll(playlist, setOf(index))
 
-    fun removeAll(playlist: Playlist, indices: Set<Int>) {
+    fun removeAll(playlist: Playlist, indices: Set<Int>): () -> Unit {
+        val before = playlist.tracks.toList()
         for (i in indices.filter { it in playlist.tracks.indices }.sortedDescending()) playlist.tracks.removeAt(i)
         save()
+        return {
+            playlist.tracks.clear()
+            playlist.tracks.addAll(before)
+            save()
+        }
     }
 
     fun move(playlist: Playlist, from: Int, to: Int) {
