@@ -6,11 +6,6 @@ import mix.cuemymusic.client.dsp.OrbitSettings
 import mix.cuemymusic.client.config.AWAY_EITHER
 import mix.cuemymusic.client.config.AWAY_MENU
 import mix.cuemymusic.client.config.AWAY_TABBED
-import mix.cuemymusic.client.config.STYLE_NEXT_ROOM
-import mix.cuemymusic.client.config.STYLE_PILLOW
-import mix.cuemymusic.client.config.STYLE_UNDERWATER
-import mix.cuemymusic.client.config.STYLE_WALL
-import mix.cuemymusic.client.player.Focus
 import mix.cuemymusic.client.config.MEDIA_AUTO
 import mix.cuemymusic.client.config.MEDIA_BOTH
 import mix.cuemymusic.client.config.MEDIA_IN_GAME
@@ -273,6 +268,14 @@ private fun MusicSettings() {
                         })
                     }
                 }
+                OptionRow("Show Albums", "Lists each game album in the library next to the track pools.", divider = true) {
+                    revision
+                    Switch(CueConfig.showAlbums, {
+                        CueConfig.showAlbums = it
+                        CueConfig.save()
+                        revision++
+                    }, label = "Show Albums")
+                }
                 OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
                     revision
                     Switch(CueConfig.musicDiscs, {
@@ -448,6 +451,15 @@ private fun ReactionSettings() {
                         changed()
                     }, Modifier.width(CONTROL_WIDTH.dp), label = { UNFOCUSED_LABELS.getValue(it) })
                 }
+                if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
+                    OptionRow("Muffle Amount", "How much quieter and duller the music gets.", divider = true) {
+                        revision
+                        SliderField(CueConfig.muffleAmount.toFloat(), {
+                            CueConfig.muffleAmount = it.roundToInt()
+                            revision++
+                        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+                    }
+                }
                 if (CueConfig.unfocused != UNFOCUSED_PLAY) {
                     OptionRow("Away Means", "With F3+P pause on, tabbing out also opens the game menu.", divider = true) {
                         revision
@@ -455,23 +467,6 @@ private fun ReactionSettings() {
                             CueConfig.awayWhen = it
                             changed()
                         }, Modifier.width(CONTROL_WIDTH.dp), label = { AWAY_LABELS.getValue(it) })
-                    }
-                }
-                if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
-                    val (volume, treble) = Focus.styleNumbers(CueConfig.muffleStyle)
-                    OptionRow("Muffle Style", "Keeps $volume% of the volume and $treble% of the treble.", divider = true) {
-                        revision
-                        Select(CueConfig.muffleStyle, STYLE_CHOICES, {
-                            CueConfig.muffleStyle = it
-                            changed()
-                        }, Modifier.width(CONTROL_WIDTH.dp), label = { STYLE_LABELS.getValue(it) })
-                    }
-                    OptionRow("Muffle Amount", "How much quieter and duller the music gets.", divider = true) {
-                        revision
-                        SliderField(CueConfig.muffleAmount.toFloat(), {
-                            CueConfig.muffleAmount = it.roundToInt()
-                            revision++
-                        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
                     }
                 }
             }
@@ -1049,7 +1044,5 @@ private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In
 
 private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
 private val AWAY_LABELS = mapOf(AWAY_EITHER to "Tabbed Out or Menu", AWAY_TABBED to "Tabbed Out", AWAY_MENU to "Game Menu")
-private val STYLE_CHOICES = listOf(STYLE_PILLOW, STYLE_NEXT_ROOM, STYLE_UNDERWATER, STYLE_WALL)
-private val STYLE_LABELS = mapOf(STYLE_PILLOW to "Pillow", STYLE_NEXT_ROOM to "Next Room", STYLE_UNDERWATER to "Underwater", STYLE_WALL to "Thick Wall")
 private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUFFLE, UNFOCUSED_MUTE)
 private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUFFLE to "Muffle", UNFOCUSED_MUTE to "Mute")

@@ -32,21 +32,24 @@ object Presets {
     val active: Boolean get() = CueConfig.poolPreset != CURRENT
 
     fun label(id: String): String = when (id) {
-        CURRENT -> {
-            //? if >= 1.21.8 {
-            SharedConstants.getCurrentVersion().name()
-            //?} elif > 1.8.9 {
-            /*SharedConstants.getCurrentVersion().name*/
-            //?} else {
-            /*"1.8.9"*/
-            //?}
-        }
+        CURRENT -> game().let { name -> versions.firstOrNull { it.id == name }?.label ?: name }
         C418 -> "C418 only"
         else -> versions.firstOrNull { it.id == id }?.label ?: label(CURRENT)
     }
 
+    private fun game(): String {
+        //? if >= 1.21.8 {
+        return SharedConstants.getCurrentVersion().name()
+        //?} elif > 1.8.9 {
+        /*return SharedConstants.getCurrentVersion().name*/
+        //?} else {
+        /*return "1.8.9"*/
+        //?}
+    }
+
     val choices: List<String> get() {
-        return listOf(CURRENT) + versions.map { it.id }.reversed() + C418
+        val game = runCatching { game() }.getOrNull()
+        return listOf(CURRENT) + versions.map { it.id }.filter { it != game }.reversed() + C418
     }
 
     private fun version(): Int? = versions.indexOfFirst { it.id == CueConfig.poolPreset }.takeIf { it >= 0 }

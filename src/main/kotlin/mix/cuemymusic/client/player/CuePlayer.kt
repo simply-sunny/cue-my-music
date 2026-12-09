@@ -321,10 +321,17 @@ object CuePlayer {
 
     /** Hands the music back to Minecraft: drops the queue and the list, then plays the game's own pick. */
     fun returnToGame(): () -> Unit {
+        val key = listKey
+        val oldList = list
+        val oldIndex = index
+        val at = position
         val back = clearQueue()
         stop()
         startGameMusic()
-        return back
+        return {
+            if (key != null && oldList.isNotEmpty()) play(key, oldList, oldIndex, at)
+            back()
+        }
     }
 
     val fromLibrary: Boolean get() = current != null && listKey != GAME

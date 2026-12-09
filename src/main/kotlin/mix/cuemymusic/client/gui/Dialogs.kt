@@ -129,13 +129,11 @@ internal fun Dialogs() {
             "Reset",
         ) { Pools.reset(shown.pool) }
         is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
-        Dialog.DislikeInfo -> ModalDialog(
-            onDismiss = ::close,
-            title = { DialogTitle("Song disliked") },
-            buttons = { TextButton("Got it", ::close, style = ControlStyle.Primary) },
-        ) {
-            Text("Disliked songs never play on their own, even from a track pool. They still play when you pick them or add them to the queue.", color = OneConfigTheme.current.textColorSecondary)
-        }
+        is Dialog.ConfirmDislike -> Confirm(
+            "Are you sure you dislike this song?",
+            "Disliked songs are banned from playing naturally! Only do this if you never want to hear this song again. \"${shown.track.title}\" will still be available to play and will be visible to queue as normal.",
+            "Dislike",
+        ) { confirmDislike(shown.track) }
     }
 }
 

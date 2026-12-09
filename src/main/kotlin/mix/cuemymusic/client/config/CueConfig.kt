@@ -25,10 +25,6 @@ const val UNFOCUSED_PAUSE = 3
 const val AWAY_EITHER = 0
 const val AWAY_TABBED = 1
 const val AWAY_MENU = 2
-const val STYLE_PILLOW = 0
-const val STYLE_NEXT_ROOM = 1
-const val STYLE_UNDERWATER = 2
-const val STYLE_WALL = 3
 const val MUFFLE_DEFAULT = 100
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
@@ -51,9 +47,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var repeat = REPEAT_OFF
-
-    @Include
-    var welcomed = false
 
     @Include
     var pitch = 0f
@@ -105,6 +98,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var musicDiscs = false
 
     @Include
+    var showAlbums = false
+
+    @Include
     var resumeMusic = false
 
     @Include
@@ -130,9 +126,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var awayWhen = AWAY_EITHER
-
-    @Include
-    var muffleStyle = STYLE_PILLOW
 
     @Include
     var muffleAmount = MUFFLE_DEFAULT
@@ -170,9 +163,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     @Include
     var mediaSource = MEDIA_AUTO
 
-    @Include
-    var dislikeExplained = false
-
     /** 1.8.9 only, which has no Device option of its own. Blank follows the system. */
     @Include
     var outputDevice = ""
@@ -199,18 +189,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     @Keybind(title = "Repeat", category = "Keybinds", subcategory = "Player")
     var repeatKey: OneConfigKeybind = bind { CuePlayer.cycleRepeat() }
 
-    @Keybind(title = "Seek Forward", category = "Keybinds", subcategory = "Player")
-    var seekForwardKey: OneConfigKeybind = bind { CuePlayer.seek(CuePlayer.position + SEEK_STEP) }
-
-    @Keybind(title = "Seek Back", category = "Keybinds", subcategory = "Player")
-    var seekBackKey: OneConfigKeybind = bind { CuePlayer.seek(CuePlayer.position - SEEK_STEP) }
-
-    @Keybind(title = "Like Song", category = "Keybinds", subcategory = "Player")
-    var likeKey: OneConfigKeybind = bind { CuePlayer.nowPlaying?.let(Likes::toggle) }
-
-    @Keybind(title = "Back in Player", category = "Keybinds", subcategory = "Player")
-    var backKey: OneConfigKeybind = bind { if (MusicPage.isShowing) MusicPage.goBack() }
-
     @Keybind(title = "Music Volume Up", category = "Keybinds", subcategory = "Volume")
     var volumeUpKey: OneConfigKeybind = bind { CuePlayer.nudgeVolume(VOLUME_STEP) }
 
@@ -236,6 +214,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     fun resetMusic() {
         poolPreset = ""
         musicDiscs = false
+        showAlbums = false
         automix = false
         customFrequency = false
         customRandom = true
@@ -261,7 +240,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         unfocused = UNFOCUSED_PLAY
         muffleAmount = MUFFLE_DEFAULT
         awayWhen = AWAY_EITHER
-        muffleStyle = STYLE_PILLOW
         extrasSurvivalOnly = true
         muffleSubmerged = false
         submergedAmount = 100

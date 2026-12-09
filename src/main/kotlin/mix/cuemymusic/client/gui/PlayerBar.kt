@@ -2,6 +2,9 @@
 
 package mix.cuemymusic.client.gui
 
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.Orientation
 import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
 import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
@@ -136,9 +139,9 @@ internal fun NowPlaying() {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Balances the repeat button, so play sits over the middle of the seek bar.
                 Spacer(Modifier.size(TRANSPORT))
-                GlyphButton(Glyphs.PREVIOUS, "Previous", false, TRANSPORT) { CuePlayer.previous() }
+                SkipButton(Glyphs.PREVIOUS, "Previous", -1.0) { CuePlayer.previous() }
                 PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
-                GlyphButton(Glyphs.NEXT, "Next", false, TRANSPORT) { CuePlayer.next() }
+                SkipButton(Glyphs.NEXT, "Next", 1.0) { CuePlayer.next() }
                 CuePlayer.repeatRevision
                 val repeatLabel = when (CueConfig.repeat) {
                     REPEAT_OFF -> "Repeat off"
@@ -236,13 +239,15 @@ private fun status(): String? = when {
 }
 
 internal fun dislike(track: Track) {
-    val now = Dislikes.toggle(track)
-    if (now) CuePlayer.refreshGame()
-    if (now && !CueConfig.dislikeExplained) {
-        CueConfig.dislikeExplained = true
-        CueConfig.save()
-        MusicPage.dialog = Dialog.DislikeInfo
+    if (!Dislikes.has(track)) {
+        MusicPage.dialog = Dialog.ConfirmDislike(track)
+        return
     }
+    Dislikes.toggle(track)
+}
+
+internal fun confirmDislike(track: Track) {
+    if (Dislikes.toggle(track)) CuePlayer.refreshGame()
 }
 
 /** A thin row between two songs that shows how they hand over and opens the mix editor. */
@@ -517,3 +522,28 @@ private const val LOOP_TICK = 3
 private const val LOOP_TICK_HEIGHT = 12
 private val SEEK_TRACK = 4.dp
 private val SEEK_THUMB = 12.dp
+
+/** Click skips; holding it winds through the song instead. */
+@Composable
+private fun SkipButton(glyph: Glyph, label: String, direction: Double, onClick: () -> Unit) {
+    var held by remember { mutableStateOf(false) }
+    Box(
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                held = false
+                if (withTimeoutOrNull(HOLD_MILLIS) { waitForUpOrCancellation(PointerEventPass.Initial); true } == true) return@awaitEachGesture
+                held = true
+                do {
+                    CuePlayer.seek(CuePlayer.position + direction * WIND_SECONDS)
+                } while (withTimeoutOrNull(WIND_MILLIS) { waitForUpOrCancellation(PointerEventPass.Initial); true } != true)
+            }
+        },
+    ) {
+        GlyphButton(glyph, label, false, TRANSPORT) { if (!held) onClick() }
+    }
+}
+
+private const val HOLD_MILLIS = 400L
+private const val WIND_MILLIS = 150L
+private const val WIND_SECONDS = 3.0

@@ -3,9 +3,6 @@ package mix.cuemymusic.client.player
 import mix.cuemymusic.client.config.AWAY_MENU
 import mix.cuemymusic.client.config.AWAY_TABBED
 import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.STYLE_NEXT_ROOM
-import mix.cuemymusic.client.config.STYLE_UNDERWATER
-import mix.cuemymusic.client.config.STYLE_WALL
 import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
 import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
@@ -92,21 +89,8 @@ object Focus {
     // Portal: the highs smear and sweep, quickly, so the sound seems to bend.
     private val WARPED = Profile(1f, 0.1f, 900.0, 0.6f, 1.7f)
 
-    // Under a pillow: mass, not absorption. The highs stop near 380 Hz and the bass passes, so the music sounds far away rather than quiet.
-    private val PILLOW = Profile(0.75f, 0.03f, 380.0)
-    private val NEXT_ROOM = Profile(0.55f, 0.12f, 900.0)
-    private val WALL = Profile(0.35f, 0.02f, 260.0)
-
-    private fun awayProfile(style: Int): Profile = when (style) {
-        STYLE_NEXT_ROOM -> NEXT_ROOM
-        STYLE_UNDERWATER -> WATER
-        STYLE_WALL -> WALL
-        else -> PILLOW
-    }
-
-    /** The share of the volume and of the treble that a style lets through at full strength, in percent. */
-    internal fun styleNumbers(style: Int): Pair<Int, Int> =
-        awayProfile(style).let { (it.gain * PERCENT).roundToInt() to (it.high * PERCENT).roundToInt() }
+    // A thick wall: the highs stop near 130 Hz and little volume gets through, so the music sounds like it is in another room.
+    private val WALL = Profile(0.18f, 0.008f, 130.0)
 
     /** Tabbed out, on the game menu, or either, as the player chose. */
     @OptIn(ExperimentalOneConfigUiApi::class)
@@ -252,7 +236,7 @@ object Focus {
                 gain = 1f
                 highGain = 1f
                 cutoffHz = 0.0
-                muffleWith(awayProfile(CueConfig.muffleStyle), eased * amount)
+                muffleWith(WALL, eased * amount)
             }
             else -> {
                 gain = 1f

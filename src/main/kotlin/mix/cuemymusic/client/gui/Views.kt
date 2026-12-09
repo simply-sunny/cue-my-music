@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -367,9 +368,11 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
     val picked = collection != null && index in selection.picked
     val compact = MusicPage.compact
     val height: Dp = if (compact) 36.dp else 56.dp
+    val accent = OneConfigTheme.accent
     Row(
         Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))
-            .background(if (picked) theme.componentBackground else Color.Transparent)
+            .background(if (picked) accent.copy(alpha = 0.6f) else Color.Transparent)
+            .drawBehind { if (picked) drawRect(accent, size = Size(6.dp.toPx(), size.height)) }
             .clickable {
                 if (collection != null && (shiftDown() || controlDown())) {
                     selection.click(index, tracks.size)
@@ -397,7 +400,7 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
         if (!compact) Cover(track.art, 40.dp, Glyphs.NOTE)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(track.title, Modifier.weight(1f, fill = false), color = if (current) OneConfigTheme.accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, Modifier.weight(1f, fill = false), color = if (picked) Color.White else if (current) accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (Dislikes.has(track)) Image(GlyphPainter(Glyphs.DISLIKE, theme.textColorSecondary), "Disliked", Modifier.size(12.dp))
                 if (TrackSettings.hasOverrides(track)) Image(GlyphPainter(Glyphs.SLIDERS, theme.textColorSecondary), "Custom Song Settings", Modifier.size(12.dp))
             }
@@ -411,6 +414,9 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
             Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val liked = Likes.ids.contains(track.id)
+        Slot(ACTION_COLUMN) {
+            GlyphButton(Glyphs.PENCIL, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
+        }
         Slot(ACTION_COLUMN) {
             GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
         }
@@ -450,7 +456,7 @@ private fun TrackIndex(index: Int, current: Boolean, picked: Boolean, playing: B
     val theme = OneConfigTheme.current
     Text(
         "${index + 1}",
-        color = if (current || picked) OneConfigTheme.accent else theme.textColorSecondary,
+        color = if (picked) theme.textColor else if (current) OneConfigTheme.accent else theme.textColorSecondary,
         style = OneConfigTheme.typography.small.copy(fontFeatureSettings = "tnum"),
     )
 }

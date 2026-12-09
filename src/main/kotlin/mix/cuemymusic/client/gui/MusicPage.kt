@@ -2,6 +2,9 @@
 
 package mix.cuemymusic.client.gui
 
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import mix.cuemymusic.client.library.Presets
 import com.google.gson.JsonArray
@@ -201,7 +204,7 @@ internal sealed interface Dialog {
     data object ResetPools : Dialog
     class ResetPool(val pool: Pools.Pool) : Dialog
     class ResetSettings(val scope: ResetScope) : Dialog
-    data object DislikeInfo : Dialog
+    class ConfirmDislike(val track: Track) : Dialog
 }
 
 object MusicPage : OneConfigPage(
@@ -293,7 +296,8 @@ object MusicPage : OneConfigPage(
     internal fun reconcileLibrary() {
         fun reconcile(entry: Detail): Detail? = when (entry) {
             is Detail.Open -> when (val c = entry.collection) {
-                Collection.Liked, Collection.Disliked -> entry
+                Collection.Liked -> if (Likes.ids.isNotEmpty()) entry else null
+                Collection.Disliked -> if (Dislikes.ids.isNotEmpty()) entry else null
                 is Collection.Playlist -> if (c.playlist in Playlists.all) entry else null
                 is Collection.Album -> if (MusicLibrary.byAlbum(c.album.name).isNotEmpty()) entry else null
                 is Collection.Pack -> MusicLibrary.packs.firstOrNull { it.id == c.pack.id }?.let { Detail.Open(Collection.Pack(it)) }
@@ -343,9 +347,11 @@ object MusicPage : OneConfigPage(
         typed = query
         if (query != leftSearch) leftSearch = ""
         val collections = collections()
-        val shown = detail ?: collections.firstOrNull { it is Collection.Album }?.let { Detail.Open(it) } ?: Detail.Settings
+        val shown = detail ?: collections.firstOrNull { it is Collection.Album || it is Collection.Playlist }?.let { Detail.Open(it) } ?: Detail.Settings
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
         Column(
-            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (event.key == Key.Z && (event.isCtrlPressed || event.isMetaPressed)) return@onPreviewKeyEvent Undo.undo()
                 if (!event.isAltPressed) return@onPreviewKeyEvent false
@@ -356,11 +362,10 @@ object MusicPage : OneConfigPage(
                 }
             },
         ) {
-            if (!CueConfig.welcomed) WelcomeBanner()
-            if ((shown is Detail.TrackSound || shown is Detail.Mix) && history.isNotEmpty()) {
-                Row(Modifier.padding(start = 20.dp, bottom = 4.dp).clip(RoundedCornerShape(8.dp)).clickable { goBack() }.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if ((shown is Detail.TrackSound || shown is Detail.Mix || shown == Detail.Settings) && (history.isNotEmpty() || ahead.isNotEmpty())) {
+                Row(Modifier.padding(start = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
-                    Text("Back")
+                    GlyphButton(Glyphs.CHEVRON_RIGHT, "Forward", false) { goForward() }
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -647,8 +652,8 @@ object MusicPage : OneConfigPage(
     }
 
     internal fun collections(): List<Collection> {
-        val albums = (Catalog.ALBUMS + Catalog.DISCS + Catalog.UNKNOWN_ALBUM).filter { MusicLibrary.byAlbum(it.name).isNotEmpty() }
-        return listOfNotNull(Collection.Liked, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.lists.map { Collection.Listed(it) } + unlistedPacks().map { Collection.Pack(it) }
+        val albums = if (CueConfig.showAlbums) (Catalog.ALBUMS + Catalog.DISCS + Catalog.UNKNOWN_ALBUM).filter { MusicLibrary.byAlbum(it.name).isNotEmpty() } else emptyList()
+        return listOfNotNull(Collection.Liked.takeIf { Likes.ids.isNotEmpty() }, Collection.Disliked.takeIf { Dislikes.ids.isNotEmpty() }) + Playlists.all.map { Collection.Playlist(it) } + albums.map { Collection.Album(it) } + MusicLibrary.lists.filter { CueConfig.showAlbums || !it.album }.map { Collection.Listed(it) } + unlistedPacks().map { Collection.Pack(it) }
     }
 
     private fun unlistedPacks(): List<PackInfo> {
@@ -688,20 +693,5 @@ object MusicPage : OneConfigPage(
             addProperty("queueWidth", queueWidth)
             add("open", JsonArray().apply { open.forEach { add(it.name) } })
         })
-    }
-}
-
-@Composable
-private fun WelcomeBanner() {
-    val theme = OneConfigTheme.current
-    Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp).clip(RoundedCornerShape(8.dp)).background(theme.componentBackground).padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Your Minecraft music, upgraded. Play any track below or let Minecraft play automatically.", Modifier.weight(1f))
-        GlyphButton(Glyphs.CLOSE, "Dismiss", false) {
-            CueConfig.welcomed = true
-            CueConfig.save()
-        }
     }
 }
