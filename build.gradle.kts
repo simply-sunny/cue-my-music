@@ -52,7 +52,8 @@ repositories {
         filter { groups.forEach(::includeGroup) }
     }
 
-    mavenLocal()
+    // CI builds from the remote repositories alone, so nothing depends on a file only one machine has.
+    if (System.getenv("CI") == null) mavenLocal()
     mavenCentral()
     google()
     maven("https://maven.ornithemc.net/releases") { name = "OrnitheMC" }

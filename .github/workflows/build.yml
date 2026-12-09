@@ -1,0 +1,25 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build every version, with detekt and tests
+        run: ./gradlew build --max-workers=2 -Dorg.gradle.jvmargs="-Xmx6g"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cuemymusic-jars
+          path: versions/*/build/libs/cuemymusic-*[0-9].jar
