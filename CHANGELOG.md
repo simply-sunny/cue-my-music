@@ -7,9 +7,11 @@ All notable changes to Cue My Music are documented here. This project follows [S
 ### Added
 
 - Minecraft 26.4.
+- **Track Pool Preset** can be any Minecraft version on any Minecraft version. Picking one that plays songs your game doesn't have offers to download them from Mojang into this instance's `config/cuemymusic/songs` folder, with a progress bar you can close while it carries on. The songs join your library and pools.
+- **Loop** per song: repeat part of a song by typing its start and end, or by dragging the two handles on the seek bar.
 - A resource pack can describe its music in `assets/<namespace>/cmm.json`: song titles, artists, albums, covers and its own read-only playlists.
 - **Connect** panel beside the queue (the device button next to the volume): pick the output device, with battery for Bluetooth devices, pause when one disconnects and resume when it reconnects. Each device keeps its own equalizer and music volume.
-- **Reactions** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you, with its own amount (not on 1.8.9). **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm muffle-submerged`, `submerged-amount`, `muffle-on-hit`, `warp-in-portals`, `ears-ringing` and `survival-only` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
+- **Reactions** in Settings, with **Muffle When Submerged**: muffles the music while your head is in water, lava, powder snow or a block you suffocate in, each with its own sound, and its own Submerged Muffle Amount. **Only in Survival** (on by default) skips Creative and Spectator. **Muffle on Heavy Hit** muffles it for a moment after a falling anvil or block hits you, with its own amount. **Ears Ringing** rings and muffles the music after an explosion close to you, by distance. The muffle stays instant after switching output device. Muffling follows the player's head, so it works in third person with the camera outside the water. `/cmm muffle-submerged`, `submerged-amount`, `muffle-on-hit`, `warp-in-portals`, `ears-ringing` and `survival-only` set them. **Warp in Portals** bends the music down in pitch, makes it stutter with radio static, and fades it out while the Nether portal swirls, then brings it back.
 - **Output Device** in Minecraft's Sound Settings and PolyPlus's sound page is managed by Cue My Music and opens the Connect panel.
 - `/cmm device` shows, lists and switches the output device (`/cmm device use <name>`, `system`, `forget`). `/cmm pause-on-disconnect` sets whether it pauses when the device disconnects.
 - **8D Audio** in Settings → Sound and per song: the music moves around your head, with a picture of where it is. Pick a pattern (Circle, Figure 8, Front Arc, Ear to Ear), speed, direction and how much reverb. Stereo songs only.
@@ -21,6 +23,8 @@ All notable changes to Cue My Music are documented here. This project follows [S
 - **Muffle** in When Away now sounds like a pillow over the speakers: the highs stop near 380 Hz and the bass stays. Muffle Amount defaults to 100%.
 - **Pause** in When Away: the music fades out, pauses, and picks up when you come back.
 - **Custom** Music Frequency: a fixed wait, or a random one between two times, with sliders. `/cmm frequency fixed <seconds>` and `random <min> <max>` set it.
+- **Automix**: each song blends into the next from your queue and lists. A mix editor, opened from the **Mix** row between two songs, shows both songs' waveforms on one timeline with the overlap boxed. Its presets are Auto, Fade, Rise, Blend, Echo and Cut, and its lanes are Volume, EQ, Filter, Effects, Looping and Beatmatching, with the length in bars. Each song is analysed once for tempo, beats and key.
+- `/cmm automix <true|false>` turns Automix on or off.
 - `/cmm volume <0-100>`, `+10` or `-10` sets or changes the music volume.
 - **Disliked Songs** in Playlists.
 - Previous steps back through the songs that played, game songs included.
@@ -54,11 +58,11 @@ All notable changes to Cue My Music are documented here. This project follows [S
 
 ### Removed
 
-- Auto Mix. It is kept on the `feature/automix` branch.
 - Low Volume Alert and Shuffle (Repeat stays).
 
 ### Fixed
 
+- On 26.4, the player no longer shows nothing and restarts songs on top of each other.
 - SkyBlock resource-pack songs yield to Cue My Music even when the server plays them outside the Music category.
 
 - Open searches update when a server resource pack loads or unloads.

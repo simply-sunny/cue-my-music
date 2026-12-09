@@ -3,6 +3,10 @@
 package mix.cuemymusic.client.gui
 
 import androidx.compose.foundation.gestures.Orientation
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuSeparator
+import org.polyfrost.oneconfig.api.ui.v1.components.contextMenu
 import org.polyfrost.oneconfig.api.ui.v1.components.ReorderState
 import org.polyfrost.oneconfig.api.ui.v1.components.UiSound
 import org.polyfrost.oneconfig.api.ui.v1.components.playUiSound
@@ -26,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,12 +69,15 @@ import mix.cuemymusic.client.config.Dislikes
 import mix.cuemymusic.client.config.Likes
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
+import mix.cuemymusic.client.config.TrackSettings
+import mix.cuemymusic.client.library.Analysis
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.setMusicVolume
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Devices
 import mix.cuemymusic.client.player.Scheduling
+import mix.cuemymusic.client.player.Transitions
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
 import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
@@ -204,6 +213,8 @@ private fun Progress(track: Track?) {
                         dragging = false
                     },
                     modifier = Modifier.weight(1f),
+                    loop = track?.let { TrackSettings.loop(it) },
+                    onLoop = { track?.let { t -> TrackSettings.setLoop(t, it) } },
                 )
                 Box(Modifier.width(TIME_WIDTH.dp), contentAlignment = Alignment.CenterStart) { Timestamp(length) }
     }
@@ -223,6 +234,29 @@ internal fun dislike(track: Track) {
         CueConfig.dislikeExplained = true
         CueConfig.save()
         MusicPage.dialog = Dialog.DislikeInfo
+    }
+}
+
+/** A thin row between two songs that shows how they hand over and opens the mix editor. */
+@Composable
+internal fun MixChip(context: String, from: Track, to: Track) {
+    if (!Transitions.enabled || from == to) return
+    Transitions.revision
+    Analysis.revision
+    val theme = OneConfigTheme.current
+    val t = Transitions.resolve(context, from, to)
+    val open = {
+        MusicPage.queueOpen = true
+        MusicPage.go(Detail.Mix(context, from, to))
+    }
+    Row(
+        Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = open).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Image(GlyphPainter(Glyphs.MIX, theme.textColorSecondary), null, Modifier.size(12.dp))
+        Text("Mix · ${t.preset.label} · ${if (t.bars == 1) "1 bar" else "${t.bars} bars"}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+        TextButton("Edit", open, size = ControlSize.Compact)
     }
 }
 
@@ -250,7 +284,7 @@ internal fun QueuePanel() {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Queue", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
-            if (queued.isNotEmpty()) TextButton("Clear", { CuePlayer.clearQueue() })
+            if (queued.isNotEmpty() || (fromList.isNotEmpty() && CuePlayer.listKey != CuePlayer.GAME)) TextButton("Clear", { CuePlayer.clearQueue() })
             GlyphButton(Glyphs.CLOSE, "Hide queue", false) {
                 MusicPage.queueOpen = false
                 MusicPage.savePrefs()
@@ -265,13 +299,19 @@ internal fun QueuePanel() {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }
                     item(key = "now") { QueueRow(now, true, null, null, null) }
+                    upcoming.firstOrNull()?.let { next -> item(key = "mix:now") { MixChip(CuePlayer.transitionContext(next.track), now, next.track) } }
                 }
                 if (queued.isNotEmpty()) {
                     item(key = "q:h") { Label("Next in queue") }
                     for ((i, item) in queued.withIndex()) {
                         item(key = "q:${item.queued!!.key}") {
+                            val following = queued.getOrNull(i + 1)?.track ?: fromList.firstOrNull()?.track
+                            // The mix row lives inside the item, or the gap between rows is dead space for a drag.
                             Box(Modifier.reorderItem(reorder, item.queued.key, i, false)) {
-                                QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
+                                Column {
+                                    QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
+                                    if (following != null) MixChip(CuePlayer.transitionContext(following), item.track, following)
+                                }
                             }
                         }
                     }
@@ -286,7 +326,10 @@ internal fun QueuePanel() {
                         val key = listKeys[i]
                         item(key = key) {
                             Box(Modifier.reorderItem(reorderList, key, i, false)) {
-                                QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
+                                Column {
+                                    QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
+                                    shownList.getOrNull(i + 1)?.let { following -> MixChip(CuePlayer.listKey ?: Transitions.CONTEXT_QUEUE, item.track, following.track) }
+                                }
                             }
                         }
                     }
@@ -354,6 +397,10 @@ private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?,
     Row(
         Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(8.dp))
             .then(if (onPlay != null) Modifier.combinedClickable(onClick = {}, onDoubleClick = onPlay) else Modifier)
+            .contextMenu(entries = {
+                val rest = trackMenu(track, null, 0).drop(2)
+                if (item != null) listOf<MenuEntry>(MenuAction("Remove from queue", { CuePlayer.removeQueued(item) }), MenuSeparator) + rest else rest
+            })
             .then(handle ?: Modifier)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -371,7 +418,7 @@ private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?,
 }
 
 @Composable
-private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier) {
+private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier, loop: TrackSettings.Loop? = null, onLoop: (TrackSettings.Loop) -> Unit = {}) {
     val theme = OneConfigTheme.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -381,12 +428,37 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
     val thumb = animateFloatAsState(if (active && (hovered || held)) 1f else 0f, label = "seekThumb")
     val shape = theme.circleShape
     var widthPx by remember { mutableIntStateOf(0) }
+    // A loop handle being dragged shows where it will land; the loop changes when it is let go.
+    var loopDrag by remember { mutableStateOf<TrackSettings.Loop?>(null) }
+    val savedLoop by rememberUpdatedState(loop)
+    val shownLoop = loopDrag ?: loop
     Box(
         modifier.height(PROGRESS).onSizeChanged { widthPx = it.width }.hoverable(source).semantics { contentDescription = "Seek" }.pointerInput(active, length) {
             if (!active) return@pointerInput
             fun at(x: Float) = (x / size.width).coerceIn(0f, 1f) * length
             awaitEachGesture {
                 val down = awaitFirstDown()
+                val saved = savedLoop
+                val grab = LOOP_GRAB.dp.toPx()
+                val handle = when {
+                    saved == null -> 0
+                    abs(down.position.x - saved.start / length * size.width) <= grab && abs(down.position.x - saved.end / length * size.width) > grab -> 1
+                    abs(down.position.x - saved.end / length * size.width) <= grab -> 2
+                    else -> 0
+                }
+                if (handle != 0 && saved != null) {
+                    down.consume()
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull() ?: break
+                        if (!change.pressed) break
+                        val t = at(change.position.x).toDouble()
+                        loopDrag = if (handle == 1) saved.copy(start = t.coerceIn(0.0, saved.end - LOOP_GAP)) else saved.copy(end = t.coerceIn(saved.start + LOOP_GAP, length.toDouble()))
+                        change.consume()
+                    }
+                    loopDrag?.let(onLoop)
+                    loopDrag = null
+                    return@awaitEachGesture
+                }
                 held = true
                 onDrag(at(down.position.x))
                 down.consume()
@@ -404,7 +476,23 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(Modifier.fillMaxWidth().height(SEEK_TRACK).clip(shape).background(theme.componentBackground))
+        if (shownLoop != null && active) {
+            val from = (shownLoop.start / length).toFloat().coerceIn(0f, 1f)
+            val to = (shownLoop.end / length).toFloat().coerceIn(0f, 1f)
+            Box(
+                Modifier.offset { IntOffset((widthPx * from).roundToInt(), 0) }.width(with(LocalDensity.current) { (widthPx * (to - from)).toDp() })
+                    .height(SEEK_TRACK).background(OneConfigTheme.accent.copy(alpha = 0.45f)),
+            )
+        }
         Box(Modifier.fillMaxWidth(fraction).height(SEEK_TRACK).clip(shape).background(if (hovered || held) theme.accentBrush else SolidColor(theme.textColor)))
+        if (shownLoop != null && active) {
+            for (at in listOf(shownLoop.start, shownLoop.end)) {
+                Box(
+                    Modifier.offset { IntOffset((widthPx * (at / length).toFloat().coerceIn(0f, 1f) - LOOP_TICK.dp.toPx() / 2).roundToInt(), 0) }
+                        .size(LOOP_TICK.dp, LOOP_TICK_HEIGHT.dp).background(OneConfigTheme.accent, RoundedCornerShape(1.dp)),
+                )
+            }
+        }
         Box(
             Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start).offset { IntOffset(((widthPx - SEEK_THUMB.toPx()) * fraction).roundToInt(), 0) }.size(SEEK_THUMB).graphicsLayer {
                 alpha = thumb.value
@@ -415,5 +503,9 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
     }
 }
 
+private const val LOOP_GRAB = 6
+private const val LOOP_GAP = 1.0
+private const val LOOP_TICK = 3
+private const val LOOP_TICK_HEIGHT = 12
 private val SEEK_TRACK = 4.dp
 private val SEEK_THUMB = 12.dp

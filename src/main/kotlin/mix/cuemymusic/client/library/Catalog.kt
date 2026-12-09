@@ -174,6 +174,7 @@ object Catalog {
         add("tears", "Tears", AMOS_RODDY, 175.0)
         add("lava_chicken", "Lava Chicken", HYPER_POTIONS, 134.0)
         add("bounce", "Bounce", FINGERSPIT, 234.0)
+        add("flurry", "Flurry", HYPER_POTIONS, 154.0)
     }
 
     fun titleFromPath(path: String): String {

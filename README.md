@@ -35,6 +35,10 @@ Put the jar in `mods`. Open **Music** in OneConfig, run `/cmm`, or bind the Open
 - **Packs:** a resource pack's songs are listed under its name in **Resource packs**, including the active server pack. A pack with `assets/<namespace>/cmm.json` supplies its own titles, artists, covers, playlists and albums.
 - **Lobby:** the OneClient lobby keeps its own loop. A song you pick plays over it.
 
+## Automix
+
+Settings → **Automix** blends each song into the next from your queue and lists. Songs are analysed once for tempo, beats and key. A **Mix** row with **Edit** between two songs opens the editor: both waveforms on one timeline, presets (Auto, Fade, Rise, Blend, Echo, Cut), and lanes for Volume, EQ, Filter, Effects, Looping, Beatmatching and length in bars. Only songs from lists and the queue are mixed, not the game's own music. `tools/automix-test-pack.py` makes a resource pack of synthesized songs to try it.
+
 ## Settings
 
 Music → **Settings**. Every slider has a number field beside it. Music, Sound and Reactions each reset on their own.
@@ -47,6 +51,7 @@ Music → **Settings**. Every slider has a number field beside it. Music, Sound 
 | Music | Resume Music / per Track Pool | Off / Off | Pick up where music left off. The second adds a switch to each pool. |
 | Sound | Pitch, Speed | 0, 1× | −12 to +12 semitones, 0.5× to 2×, each without changing the other. |
 | Sound | 8D Audio | Off | Moves stereo music around your head. Pick the pattern, speed, direction and reverb. Also per song. |
+| Per song | Loop | Off | Repeats part of a song. Type the start and end, drag the handles on the seek bar. |
 | Sound | Normalize Loudness | Off | Brings every song to one level without clipping. |
 | Sound | Equalizer | Off | 6 bands, 24 presets. |
 | Reactions | When Away | Play | Play, Pause, Muffle or Mute while you're away. |
@@ -54,7 +59,7 @@ Music → **Settings**. Every slider has a number field beside it. Music, Sound 
 | Reactions | Muffle Style | Pillow | Pillow, Next Room, Underwater or Thick Wall. |
 | Reactions | Only in Survival | On | Turns the in-world effects off in Creative and Spectator. |
 | Reactions | Muffle When Submerged, Ears Ringing, Warp in Portals | Off | The music reacts to water, explosions and portals. |
-| Reactions | Muffle on Heavy Hit | Off | Muffles after a falling anvil or block hits you. Not on 1.8.9. |
+| Reactions | Muffle on Heavy Hit | Off | Muffles after a falling anvil or block hits you. |
 | Controls | Pause While Media Plays | Off | Pauses the music while YouTube, Spotify or another app is playing audio. Sound effects keep playing. Needs EvergreenHUD. |
 | Controls | Media Controls, keys | Auto, unbound | Media Controls needs EvergreenHUD. |
 | Devices | Output device, pause on disconnect | System | Also the **Connect** panel beside the queue. Each device keeps its own equalizer and music volume. |

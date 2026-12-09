@@ -2,7 +2,10 @@
 
 package mix.cuemymusic.client.gui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +27,8 @@ import mix.cuemymusic.client.config.Playlists
 import mix.cuemymusic.client.library.Art
 import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Pools
+import mix.cuemymusic.client.library.Presets
+import mix.cuemymusic.client.library.SongStore
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.Scheduling
 import org.polyfrost.compose.render.ImageLoader
@@ -43,8 +48,68 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val DESCRIPTION_MAX = 300
 private const val NAME_MAX = 100
 
+internal fun songStatus(): String = when (SongStore.phase) {
+    SongStore.Phase.CHECKING -> "Looking up songs"
+    SongStore.Phase.READY -> "${SongStore.count} songs to download, ${megabytes(SongStore.total)}"
+    SongStore.Phase.DOWNLOADING -> "Downloading ${percent()}%"
+    SongStore.Phase.DONE -> "Songs downloaded"
+    SongStore.Phase.FAILED -> "Some songs didn't download"
+    SongStore.Phase.IDLE -> ""
+}
+
+private fun megabytes(bytes: Long) = "${(bytes + 500_000) / 1_000_000} MB"
+
+private fun percent() = if (SongStore.total <= 0) 0 else (SongStore.done * 100 / SongStore.total).toInt().coerceIn(0, 100)
+
+@Composable
+private fun SongDialog() {
+    val dismiss = { SongStore.popup = false }
+    val phase = SongStore.phase
+    val title = when (phase) {
+        SongStore.Phase.READY -> "Download missing songs?"
+        SongStore.Phase.DOWNLOADING -> "Downloading songs"
+        SongStore.Phase.DONE -> "Songs downloaded"
+        else -> "Some songs didn't download"
+    }
+    ModalDialog(
+        onDismiss = dismiss,
+        title = { DialogTitle(title) },
+        buttons = {
+            when (phase) {
+                SongStore.Phase.READY -> {
+                    TextButton("Not now", dismiss)
+                    TextButton("Download", { SongStore.start() }, style = ControlStyle.Primary)
+                }
+                SongStore.Phase.DOWNLOADING -> {
+                    TextButton("Cancel", { SongStore.cancel() })
+                    TextButton("Close", dismiss, style = ControlStyle.Primary)
+                }
+                SongStore.Phase.FAILED -> {
+                    TextButton("Close", dismiss)
+                    TextButton("Try again", { SongStore.start() }, style = ControlStyle.Primary)
+                }
+                else -> TextButton("Done", { SongStore.dismiss() }, style = ControlStyle.Primary)
+            }
+        },
+    ) {
+        val secondary = OneConfigTheme.current.textColorSecondary
+        when (phase) {
+            SongStore.Phase.READY -> Text("${Presets.label(CueConfig.poolPreset)} plays songs this version of Minecraft doesn't have. ${SongStore.count} songs (${megabytes(SongStore.total)}) will be downloaded from Mojang and kept in this instance.", color = secondary)
+            SongStore.Phase.DOWNLOADING -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${percent()}% of ${megabytes(SongStore.total)}. Closing this keeps the download going.", color = secondary)
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(OneConfigTheme.current.textColorSecondary.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(percent() / 100f).height(6.dp).background(OneConfigTheme.current.textColor))
+                }
+            }
+            SongStore.Phase.DONE -> Text("The songs are in your library and the track pools.", color = secondary)
+            else -> Text("Check the connection and try again. Songs already downloaded are kept.", color = secondary)
+        }
+    }
+}
+
 @Composable
 internal fun Dialogs() {
+    if (SongStore.popup && MusicPage.dialog == null) SongDialog()
     when (val shown = MusicPage.dialog) {
         null -> Unit
         is Dialog.Create -> CreateDialog(shown)

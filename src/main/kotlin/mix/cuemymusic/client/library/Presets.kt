@@ -19,19 +19,6 @@ object Presets {
     const val CURRENT = ""
     const val C418 = "c418"
 
-    private const val LATEST_VERSION =
-        //? if >= 26.3 {
-        "26.3"
-        //?} elif >= 26.2 {
-        /*"26.2"*/
-        //?} elif >= 1.21.6 {
-        /*"1.21.6"*/
-        //?} elif >= 1.21 {
-        /*"1.21"*/
-        //?} else {
-        /*"1.7"*/
-        //?}
-
     val versions: List<Version>
     private val added: Map<String, Int>
 
@@ -59,11 +46,16 @@ object Presets {
     }
 
     val choices: List<String> get() {
-        val ceiling = versions.indexOfFirst { it.id == LATEST_VERSION }.let { if (it < 0) versions else versions.take(it + 1) }
-        return listOf(CURRENT) + ceiling.map { it.id }.reversed() + C418
+        return listOf(CURRENT) + versions.map { it.id }.reversed() + C418
     }
 
     private fun version(): Int? = versions.indexOfFirst { it.id == CueConfig.poolPreset }.takeIf { it >= 0 }
+
+    /** Every song path the formula [preset] plays, from music_versions.json. */
+    fun wanted(preset: String): List<String> {
+        val v = versions.indexOfFirst { it.id == preset }
+        return if (v < 0) emptyList() else added.filterValues { it <= v }.keys.toList()
+    }
 
     private fun before(id: String): Boolean {
         val v = version() ?: return false
@@ -72,7 +64,7 @@ object Presets {
     }
 
     fun allows(track: Track): Boolean = when (val preset = CueConfig.poolPreset) {
-        CURRENT -> true
+        CURRENT -> !SongStore.has(track.location)
         C418 -> track.artist == "C418"
         else -> {
             val v = version()

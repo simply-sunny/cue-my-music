@@ -14,7 +14,9 @@ public final class CompatPlugin implements IMixinConfigPlugin {
             "Mixin_MediaBackend_AddCue", "evergreenhud",
             "Mixin_ConfigRegistry_HideCard", "oneconfig",
             "Mixin_UiSounds_Ambience", "oneconfig",
-            "Mixin_LobbyAmbience_Ambience", "polyplus");
+            "Mixin_LobbyAmbience_Ambience", "polyplus",
+            "Mixin_SoundFix_Stream", "soundfix",
+            "Mixin_SoundFix_Buffers", "soundfix");
 
     @Override
     public void onLoad(String mixinPackage) {

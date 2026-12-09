@@ -1,6 +1,8 @@
 package mix.cuemymusic.mixins.client;
 
 //? if > 1.8.9 {
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.audio.Channel;
 import mix.cuemymusic.client.player.CueStream;
 import net.minecraft.client.sounds.AudioStream;
@@ -24,6 +26,16 @@ abstract class Mixin_Channel_DirectChannels {
     private static final int AL_REMIX_UNMATCHED_SOFT = 0x0002;
 
     @Shadow @Final private int source;
+
+    // The game queues four buffers of a second each, so a pitch or speed change is heard four seconds late.
+    // Quarter-second buffers make that one second.
+    @ModifyExpressionValue(
+            method = "attachBufferStream",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/audio/Channel;calculateBufferSize(Ljavax/sound/sampled/AudioFormat;I)I"),
+            require = 0)
+    private int cuemymusic$shortBuffers(int bytes, @Local(argsOnly = true) AudioStream stream) {
+        return stream instanceof CueStream ? (bytes / 4) & ~7 : bytes;
+    }
 
     @Inject(method = "attachBufferStream", at = @At("TAIL"))
     private void cuemymusic$directChannels(AudioStream stream, CallbackInfo ci) {

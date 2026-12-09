@@ -163,6 +163,7 @@ object MusicLibrary {
     fun refresh() {
         if (refreshing) return
         refreshing = true
+        Analysis.clear()
         try {
             val gen = measureGeneration.incrementAndGet()
             Art.clearTextures()
@@ -194,6 +195,7 @@ object MusicLibrary {
                     next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
                 }
             }
+            addDownloaded(next, sources.keys)
             val nextPacks = LinkedHashMap<String, PackInfo>()
             val manifests = manifests(sources)
             val order = albumOrder(manifests)
@@ -281,6 +283,7 @@ object MusicLibrary {
     fun refresh() {
         if (refreshing) return
         refreshing = true
+        Analysis.clear()
         val unmeasured = HashSet<Resource>()
         try {
             val gen = measureGeneration.incrementAndGet()
@@ -324,6 +327,7 @@ object MusicLibrary {
                     next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
                 }
             }
+            addDownloaded(next, sources.keys)
             val nextPacks = LinkedHashMap<String, PackInfo>()
             val manifests = manifests(sources)
             val order = albumOrder(manifests)
@@ -396,6 +400,24 @@ object MusicLibrary {
         return info
     }*/
     //?}
+
+    /** Songs fetched by [SongStore] for versions this game lacks, described like the game's own. */
+    private fun addDownloaded(next: MutableMap<Identifier, Track>, game: Set<Identifier>) {
+        val songs = SongStore.attach { path ->
+            val canonical = Catalog.canonicalPath(path)
+            mcId(canonical) in next || mcId(Catalog.resolveTrackPath(canonical)) in next || mcId(canonical) in game
+        }
+        for (song in songs) {
+            val canonical = Catalog.canonicalPath(song.path)
+            val id = mcId(canonical)
+            val entry = Catalog.TRACKS[canonical] ?: Catalog.DISC_TRACKS[canonical]
+            next[id] = if (entry != null) {
+                Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
+            } else {
+                Track(id, Catalog.titleFromPath(canonical), Catalog.UNKNOWN_ARTIST, Catalog.UNKNOWN_ALBUM.name, Art.block(Catalog.UNKNOWN_ALBUM.texture), null, Double.NaN)
+            }
+        }
+    }
 
     private fun manifests(sources: Map<Identifier, Resource>): Map<String, Pair<String, PackManifest>> =
         sources.keys.map { it.namespace }.distinct().mapNotNull { namespace ->
