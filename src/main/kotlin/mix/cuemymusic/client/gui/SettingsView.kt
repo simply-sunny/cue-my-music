@@ -342,13 +342,14 @@ private fun SoundSettings() {
                             Settling.mark(Effect.PITCH)
                             revision++
                         }
-                    }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() })
+                    }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, onDone = { CueConfig.save() }, deferred = true)
                 }
                 OptionRow("Speed", null, divider = true) {
                     revision
                     SettlingBar(Effect.SPEED)
                     SpeedField(CueConfig.speed, {
                         if (CueConfig.speed != it) {
+                            CuePlayer.settleClock()
                             CueConfig.speed = it
                             Settling.mark(Effect.SPEED)
                             revision++
@@ -830,7 +831,7 @@ internal fun TrackSoundView(track: Track) {
                     if (pitch != null) {
                         OptionRow("Custom pitch", null, divider = true) {
                             SettlingBar(Effect.PITCH, track)
-                            SliderField(pitch, { TrackSettings.setPitch(track, it) }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT)
+                            SliderField(pitch, { TrackSettings.setPitch(track, it) }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, deferred = true)
                             TextButton("Reset", { TrackSettings.setPitch(track, 0f) })
                         }
                     }
@@ -958,11 +959,16 @@ internal fun SliderField(
     unit: String? = null,
     width: Int? = CONTROL_WIDTH,
     onDone: (() -> Unit)? = null,
+    deferred: Boolean = false,
 ) {
-    val shown = value.coerceIn(range.start, range.endInclusive)
+    // A deferred slider moves on screen while it is dragged and changes the sound once, where it is let go.
+    var draft by remember { mutableStateOf<Float?>(null) }
+    val shown = (draft ?: value).coerceIn(range.start, range.endInclusive)
+    val slide: (Float) -> Unit = if (deferred) ({ draft = it }) else onChange
+    val finish: (() -> Unit)? = if (deferred) ({ draft?.let(onChange); draft = null; onDone?.invoke() }) else onDone
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
         // No width means the slider takes whatever the number leaves.
-        Slider(shown, onChange, if (width == null) Modifier.weight(1f) else Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = onDone, sound = null)
+        Slider(shown, slide, if (width == null) Modifier.weight(1f) else Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = finish, sound = null)
         NumberField(
             shown, onChange, range = range, step = step, roundToDecimals = false, fractionDigits = digits, format = format, unit = unit,
             onEditEnd = onDone, fontSize = 13.sp,
@@ -973,14 +979,15 @@ internal fun SliderField(
 /** Speed moves in steps of one octave on the slider, so 0.5x to 1x takes as much room as 1x to 2x. */
 @Composable
 internal fun SpeedField(speed: Float, onChange: (Float) -> Unit, onDone: (() -> Unit)? = null) {
-    val shown = speed.coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)
+    var draft by remember { mutableStateOf<Float?>(null) }
+    val shown = (draft ?: speed).coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
         Slider(
             log2(shown),
-            { onChange(((2f.pow(it) / SPEED_STEP).roundToInt() * SPEED_STEP).coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)) },
+            { draft = ((2f.pow(it) / SPEED_STEP).roundToInt() * SPEED_STEP).coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) },
             Modifier.width(CONTROL_WIDTH.dp),
             range = log2(CueConfig.SPEED_MIN)..log2(CueConfig.SPEED_MAX),
-            onValueChangeFinished = onDone,
+            onValueChangeFinished = { draft?.let(onChange); draft = null; onDone?.invoke() },
             sound = null,
         )
         NumberField(

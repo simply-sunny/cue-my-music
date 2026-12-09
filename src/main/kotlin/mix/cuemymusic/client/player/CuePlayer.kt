@@ -202,6 +202,13 @@ object CuePlayer {
             return if (track.seconds.isNaN()) looped else looped.coerceIn(0.0, track.seconds)
         }
 
+    /** Called just before the speed changes: the clock carries on from where the song is now, so the bar doesn't jump. */
+    fun settleClock() {
+        if (sound == null || !heard || glide != null) return
+        offset = position
+        startedAt = System.nanoTime()
+    }
+
     private fun glided(u: Double): Double = glide?.advance(u) ?: u
 
     /** Where in the song the stream is once it has run into the track's loop and started round again. */

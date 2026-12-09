@@ -25,7 +25,8 @@ object Settling {
         val now = System.nanoTime()
         // The buffer deadline ages between refills rather than restarting at each edit.
         val until = sound.bufferedUntilNanos
-        if (until == 0L || until <= now) {
+        // A change is heard within a fraction of a second, which needs no progress bar.
+        if (until == 0L || until - now < MIN_WAIT_NANOS) {
             pending.remove(effect)
         } else {
             pending[effect] = Pending(track, sound, now, until)
@@ -38,4 +39,6 @@ object Settling {
         if (work.track != track || now >= work.until || work.sound !== CuePlayer.audibleSound) return null
         return (now - work.from).toFloat() / (work.until - work.from)
     }
+
+    private const val MIN_WAIT_NANOS = 600_000_000L
 }

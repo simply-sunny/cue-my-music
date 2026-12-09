@@ -56,7 +56,10 @@ object TrackSettings {
 
     fun setPitch(track: Track, value: Float?) = edit(track, Effect.PITCH) { it.pitch = value }
 
-    fun setSpeed(track: Track, value: Float?) = edit(track, Effect.SPEED) { it.speed = value }
+    fun setSpeed(track: Track, value: Float?) {
+        if (CuePlayer.current == track) CuePlayer.settleClock()
+        edit(track, Effect.SPEED) { it.speed = value }
+    }
 
     fun setEq(track: Track, value: FloatArray?) = edit(track, Effect.EQ) { it.eq = value?.copyOf() }
 
