@@ -9,15 +9,17 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
 </p>
 
----
+<h3 align="center">Install</h3>
 
-## Install
+<div align="center">
 
 | Minecraft | Java | Dependencies |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | 1.8.9 (Ornithe) | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
 | 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | 21 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
 | 26.1, 26.2, 26.3, 26.4 | 25 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
+
+</div>
 
 <p align="center">Works best in <a href="https://polyfrost.org/projects/oneclient">OneClient</a>.</p>
 
