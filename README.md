@@ -21,7 +21,7 @@
 
 </div>
 
-<p align="center">Works best in <a href="https://polyfrost.org/projects/oneclient">OneClient</a>.</p>
+<p align="center">What are you doing if you aren't using <a href="https://polyfrost.org/projects/oneclient">OneClient</a>?</p>
 
 <br>
 
