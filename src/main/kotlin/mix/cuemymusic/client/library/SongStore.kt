@@ -41,6 +41,10 @@ object SongStore {
     @Volatile
     private var cancelled = false
 
+    /** Each lookup or download takes the next number, so a slow answer for a formula the player has since left is dropped. */
+    @Volatile
+    private var opId = 0
+
     var phase by mutableStateOf(Phase.IDLE)
         private set
     var done by mutableLongStateOf(0)
@@ -122,6 +126,7 @@ object SongStore {
         if (phase == Phase.DOWNLOADING) return
         val lacking = missing(preset)
         if (lacking.isEmpty()) {
+            opId++
             phase = Phase.IDLE
             return
         }
@@ -129,9 +134,11 @@ object SongStore {
         done = 0
         total = 0
         cancelled = false
+        val op = ++opId
         Thread({
             try {
                 val index = downloader.fetch()
+                if (op != opId) return@Thread
                 val next = LinkedHashMap<String, Song>()
                 for ((path, asset) in index.songs) next[path] = Song(path, asset, index.events[path].orEmpty())
                 songs = next
@@ -147,7 +154,7 @@ object SongStore {
                 popup = true
             } catch (e: Exception) {
                 LOGGER.info("Couldn't look up missing songs: {}", e.toString())
-                phase = Phase.IDLE
+                if (op == opId) phase = Phase.IDLE
             }
         }, "cuemymusic-song-index").apply { isDaemon = true }.start()
     }
@@ -157,11 +164,13 @@ object SongStore {
         phase = Phase.DOWNLOADING
         done = 0
         cancelled = false
+        val op = ++opId
         Thread({
             val failed = downloader.download(wanted.map { it.asset }, { d, t ->
                 done = d
                 total = t
             }, { cancelled })
+            if (op != opId) return@Thread
             if (cancelled) {
                 phase = Phase.READY
                 return@Thread

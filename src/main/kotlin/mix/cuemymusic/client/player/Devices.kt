@@ -169,7 +169,7 @@ object Devices {
     /** The device music was on has gone. Called before the engine moves to the next one. */
     fun lost(device: String) {
         val name = display(device)
-        if (!CueConfig.pauseOnDeviceLoss || !CuePlayer.pauseForFocus()) return
+        if (!CueConfig.pauseOnDeviceLoss || !CuePlayer.holdFor(CuePlayer.Hold.DEVICE_LOST)) return
         pausedFor = name
         runCatching { Notifications.send("Cue My Music", "$name disconnected, so the music paused.") }
     }
@@ -223,7 +223,7 @@ object Devices {
         keepProfile(now)
         if (++ticks % CHECK_EVERY_TICKS != 0) return
         val name = display(now)
-        if (pausedFor != null && CuePlayer.isPlaying) pausedFor = null
+        if (pausedFor != null && CuePlayer.Hold.DEVICE_LOST !in CuePlayer.held) pausedFor = null
         val available = all()
         watch(now, available)
         tried.retainAll(available.toSet())
@@ -233,7 +233,7 @@ object Devices {
             bringTo(wanted)
         } else if (pausedFor == name) {
             pausedFor = null
-            CuePlayer.resumeAfterFocus()
+            CuePlayer.release(CuePlayer.Hold.DEVICE_LOST)
         }
     }
 

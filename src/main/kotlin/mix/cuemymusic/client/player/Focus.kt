@@ -279,13 +279,13 @@ object Focus {
 
     private var pausedByFocus = false
 
-    /** Pause mode: fade out, pause, and pick up again on return unless the player took over meanwhile. */
+    /** Pause mode: fade out, pause, and pick up again on return unless the player paused or pressed play meanwhile. */
     private fun pauseWhileAway(mode: Int, away: Boolean, eased: Float) {
         if (mode == UNFOCUSED_PAUSE && away) {
-            if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.pauseForFocus()) pausedByFocus = true
+            if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.holdFor(CuePlayer.Hold.FOCUS)) pausedByFocus = true
         } else if (pausedByFocus) {
             pausedByFocus = false
-            CuePlayer.resumeAfterFocus()
+            CuePlayer.release(CuePlayer.Hold.FOCUS)
         }
     }
 

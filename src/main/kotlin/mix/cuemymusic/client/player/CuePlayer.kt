@@ -53,7 +53,7 @@ object CuePlayer {
     const val GAME = "game"
     const val PREVIEW = "preview"
 
-    enum class Hold { RELOAD, AMBIENCE, MEDIA }
+    enum class Hold { RELOAD, AMBIENCE, MEDIA, FOCUS, DEVICE_LOST }
 
     class QueueItem(track: Track, val source: String?) {
         val key: Long = nextKey++
@@ -114,6 +114,11 @@ object CuePlayer {
     var overrideAmbience by mutableStateOf(false)
         private set
 
+    /** Counts every track start, seek and stream teardown, so a callback from a stream that is gone can tell and do nothing. */
+    @Volatile
+    var playbackGen = 0
+        private set
+
     private var gameSongSince = 0L
     private var list: List<Track> = emptyList()
     private var index = -1
@@ -159,7 +164,7 @@ object CuePlayer {
     val isPlaying: Boolean get() = if (current != null && !(idle && gameSong != null)) playing else gameSong != null
 
     /** What the controls show: not playing while other audio has the music held. */
-    val sounding: Boolean get() = isPlaying && Hold.MEDIA !in held && Hold.AMBIENCE !in held
+    val sounding: Boolean get() = isPlaying && Hold.MEDIA !in held && Hold.AMBIENCE !in held && Hold.FOCUS !in held && Hold.DEVICE_LOST !in held
 
     private var overrideMedia = false
 
@@ -238,12 +243,14 @@ object CuePlayer {
     }
 
     fun toggle() {
-        if (Hold.MEDIA in held || (Hold.AMBIENCE in held && manual)) {
+        if (Hold.MEDIA in held || Hold.FOCUS in held || Hold.DEVICE_LOST in held || (Hold.AMBIENCE in held && manual)) {
             // Pressing play wins over whatever has the music held.
             val resumes = (current != null && playing) || gameHeld != null
             overrideMedia = Hold.MEDIA in held
             explicit()
             release(Hold.MEDIA)
+            release(Hold.FOCUS)
+            release(Hold.DEVICE_LOST)
             if (resumes) return
         }
         when {
@@ -265,16 +272,11 @@ object CuePlayer {
         overrideAmbience = false
     }
 
-    /** Pauses what is playing, game songs included, when the window goes to the background. */
-    fun pauseForFocus(): Boolean {
-        if (!isPlaying) return false
-        if ((current == null || (idle && gameSong != null)) && !adoptGameSong()) return false
-        pause()
+    /** Holds what is playing, game songs included. A pause the player makes meanwhile stays a pause when the hold ends. */
+    fun holdFor(reason: Hold): Boolean {
+        if (!isPlaying || reason in held) return false
+        hold(reason)
         return true
-    }
-
-    fun resumeAfterFocus() {
-        if (current != null && !playing) toggle()
     }
 
     fun next() {
@@ -311,11 +313,16 @@ object CuePlayer {
 
     fun moveListItem(from: Int, to: Int) {
         if (from !in list.indices || to !in list.indices || from == to) return
-        val playing = list.getOrNull(index)
         val next = list.toMutableList()
         next.add(to, next.removeAt(from))
         list = next
-        if (playing != null) index = next.indexOf(playing).coerceAtLeast(0)
+        // By position, so two copies of the playing song can't swap places with it.
+        index = when {
+            index == from -> to
+            from < index && to >= index -> index - 1
+            from > index && to <= index -> index + 1
+            else -> index
+        }
     }
 
     fun playGameTrack(at: Int) {
@@ -903,6 +910,7 @@ object CuePlayer {
     }
 
     private fun start(track: Track, from: Double) {
+        playbackGen++
         glide = null
         stopSound()
         stopExternal()
@@ -925,6 +933,7 @@ object CuePlayer {
     }
 
     private fun stopSound() {
+        playbackGen++
         sound?.let { mc.soundManager.stop(it) }
         sound = null
         heard = false

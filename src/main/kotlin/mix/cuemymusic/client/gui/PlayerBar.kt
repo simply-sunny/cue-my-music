@@ -224,6 +224,8 @@ private fun status(): String? = when {
     CuePlayer.Hold.RELOAD in CuePlayer.held -> "Reloading resources…"
     CuePlayer.Hold.AMBIENCE in CuePlayer.held && CuePlayer.playing -> "Paused for menu sounds"
     CuePlayer.Hold.MEDIA in CuePlayer.held && CuePlayer.playing -> "Paused while other audio plays"
+    CuePlayer.Hold.FOCUS in CuePlayer.held && CuePlayer.playing -> "Paused while Minecraft is in the background"
+    CuePlayer.Hold.DEVICE_LOST in CuePlayer.held && CuePlayer.playing -> "Paused, output device disconnected"
     else -> null
 }
 

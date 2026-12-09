@@ -226,9 +226,10 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         val frames = emittedFrames + processor.available
         val heardAt = if (startNanos == 0L) System.nanoTime() else startNanos + (frames / rate * NANOS).toLong()
         val delay = maxOf(0L, heardAt - System.nanoTime())
+        val gen = CuePlayer.playbackGen
         CompletableFuture.runAsync({
             mc.execute {
-                if (!closed && CuePlayer.current == from) CuePlayer.blendedInto(p.to, p.inStart, p.ratio, p.length + p.tail)
+                if (!closed && CuePlayer.current == from && CuePlayer.playbackGen == gen) CuePlayer.blendedInto(p.to, p.inStart, p.ratio, p.length + p.tail)
             }
         }, CompletableFuture.delayedExecutor(delay, TimeUnit.NANOSECONDS))
     }
