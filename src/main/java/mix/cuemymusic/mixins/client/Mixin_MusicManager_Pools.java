@@ -16,6 +16,8 @@ import net.minecraft.util.math.MathHelper;*/
 //? if < 1.21.8 && > 1.8.9 {
 /*import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;*/
+//?} elif >= 1.21.8 && < 26.2 {
+/*import net.minecraft.util.RandomSource;*/
 //?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -41,7 +43,14 @@ abstract class Mixin_MusicManager_Pools {
 
     // The game caps the wait at the situation's own maximum, which would cut a long custom wait short.
     // The cap is raised to the custom maximum, not removed, so a stale huge wait can't stick.
-    //? if >= 1.21.8 {
+    //? if >= 1.21.8 && < 26.2 {
+    /*// Here the cap is a second roll of the frequency's own delay, every tick.
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/MusicManager$MusicFrequency;getNextSongDelay(Lnet/minecraft/sounds/Music;Lnet/minecraft/util/RandomSource;)I", ordinal = 1))
+    private int cuemymusic$customDelayCap(MusicManager.MusicFrequency frequency, Music music, RandomSource random, Operation<Integer> original) {
+        return Scheduling.cap(original.call(frequency, music, random));
+    }*/
+    //?} else {
+    //? if >= 26.2 {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/sounds/Music;maxDelay()I"))
     //?} elif > 1.8.9 {
     /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/sounds/Music;getMaxDelay()I"))*/
@@ -51,6 +60,7 @@ abstract class Mixin_MusicManager_Pools {
     private int cuemymusic$customDelayCap(Music music, Operation<Integer> original) {
         return Scheduling.cap(original.call(music));
     }
+    //?}
 
     //? if < 1.21.8 && > 1.8.9 {
     /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;nextInt(Lnet/minecraft/util/RandomSource;II)I"))

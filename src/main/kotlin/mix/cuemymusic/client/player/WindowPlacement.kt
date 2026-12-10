@@ -75,7 +75,12 @@ object WindowPlacement {
         }
         //?} else if > 1.8.9 {
         /*try {
-            val window = GLFW.glfwGetCurrentContext()
+            //? if >= 26.2 {
+            // The game may draw with Vulkan, where GLFW has no current context.
+            val window = Minecraft.getInstance().window.handle()
+            //?} else {
+            /^val window = GLFW.glfwGetCurrentContext()
+            ^///?}
             if (window == 0L) return Pair(0f, 0f)
             val x = BufferUtils.createIntBuffer(1)
             val y = BufferUtils.createIntBuffer(1)
