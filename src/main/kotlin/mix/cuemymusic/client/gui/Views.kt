@@ -215,7 +215,7 @@ internal fun CollectionView(collection: Collection) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyState(if (collection == Collection.Liked) "Songs you like show up here" else "No songs", icon = "info") }
             }
         } else {
-            ScrollContainer(list, Modifier.kinetic(list).weight(1f), scrollbar = false) {
+            ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
                     if (showHidden && hidden.isNotEmpty()) {
                         item(key = "hidden:heading") {
@@ -609,7 +609,7 @@ internal fun SearchResults(query: String) {
         EmptyState("Nothing matches \"$query\"", icon = "search")
         return
     }
-    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp)) {
             for (c in small) item(key = "c:${c.key}") { SmallResult(c) }
             for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
@@ -720,7 +720,7 @@ internal fun EditedSongsView() {
             }
             return@Column
         }
-        ScrollContainer(list, Modifier.kinetic(list).weight(1f), scrollbar = false) {
+        ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 items(tracks.size) { i ->
                     val track = tracks[i]

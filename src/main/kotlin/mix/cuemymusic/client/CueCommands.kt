@@ -305,7 +305,7 @@ internal object CueCommands {
             builder.buildFuture()
         }.executes { ctx ->
             val input = StringArgumentType.getString(ctx, VALUE)
-            val style = (PortalStyles.ALL + PortalStyles.mine()).firstOrNull { it.name.equals(input, ignoreCase = true) }
+            val style = PortalStyles.ALL.firstOrNull { it.name.equals(input, ignoreCase = true) }
             if (style == null) {
                 error(ctx.source, "invalid-portal-style")
             } else {

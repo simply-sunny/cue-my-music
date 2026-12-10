@@ -307,7 +307,7 @@ internal fun QueuePanel() {
             EmptyState("Queue is empty", icon = "info")
             return@Column
         }
-        ScrollContainer(list, Modifier.kinetic(list).weight(1f), scrollbar = false) {
+        ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }

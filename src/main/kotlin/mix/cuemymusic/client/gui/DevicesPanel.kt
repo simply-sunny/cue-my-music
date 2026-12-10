@@ -74,7 +74,7 @@ internal fun DevicesPanel() {
             Text("Connect", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
             GlyphButton(Glyphs.CLOSE, "Hide devices", false) { MusicPage.devicesOpen = false }
         }
-        ScrollContainer(list, Modifier.kinetic(list).weight(1f), scrollbar = false) {
+        ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 4.dp)) {
                 item { Spacer(Modifier.height(8.dp)) }
                 if (current != null) {

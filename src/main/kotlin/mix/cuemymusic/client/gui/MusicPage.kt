@@ -524,7 +524,7 @@ object MusicPage : OneConfigPage(
                     }
                 }
             }
-            ScrollContainer(list, Modifier.kinetic(list).weight(1f).clipToBounds(), scrollbar = false) {
+            ScrollContainer(list, Modifier.weight(1f).clipToBounds(), scrollbar = false) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(top = if (folded) 0.dp else 4.dp)) {
                     for (shelf in Shelf.entries) {
                         val items = shelfItems(shelf, collections)

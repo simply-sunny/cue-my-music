@@ -173,7 +173,7 @@ internal fun SettingsView() {
 private fun SettingsList(content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
     revision
-    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             content()
             item { Spacer(Modifier.height(SECTION_GAP.dp)) }
@@ -554,7 +554,7 @@ private fun ReactionSettings() {
                     }, label = "Warp in Portals")
                 }
                 if (CueConfig.warpInPortals) {
-                    OptionRow("Portal Style", "A starting point for the amounts below. Your own styles sit after the built-in ones.", divider = true) {
+                    OptionRow("Portal Style", "A starting point for the amounts below. Changing any of them makes it Custom.", divider = true) {
                         revision
                         Select(PortalStyles.current(), PortalStyles.names, {
                             PortalStyles.apply(it)
@@ -562,31 +562,13 @@ private fun ReactionSettings() {
                             revision++
                         }, Modifier.width(CONTROL_WIDTH.dp))
                     }
-                    OptionRow("Your Styles", "Save the amounts below as a style of your own. It updates as you change them.", divider = true) {
-                        revision
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton("Save New", {
-                                PortalStyles.add()
-                                CueConfig.save()
-                                revision++
-                            })
-                            if (PortalStyles.isMine(CueConfig.portalSelected)) {
-                                TextButton("Delete", {
-                                    PortalStyles.remove(CueConfig.portalSelected)
-                                    CueConfig.save()
-                                    revision++
-                                })
-                            }
-                        }
-                    }
                     PortalSlider("Pitch Drop", "How far the pitch sinks as the swirl fills the screen.", CueConfig.portalDrop) { CueConfig.portalDrop = it }
                     PortalSlider("Wobble", "How much the pitch wavers.", CueConfig.portalWobble) { CueConfig.portalWobble = it }
                     OptionRow("Wobble Speed", "How fast the pitch wavers.", divider = true) {
                         revision
                         SliderField(CueConfig.portalWobbleHz, {
                             CueConfig.portalWobbleHz = (it * 10).roundToInt() / 10f
-                            PortalStyles.sync()
-                            revision++
+                                            revision++
                         }, 0.2f..5f, 0.1f, digits = 1, unit = " Hz", onDone = { CueConfig.save() })
                     }
                     PortalSlider("Stutter", "How often the music cuts out as the signal breaks up.", CueConfig.portalStutter) { CueConfig.portalStutter = it }
@@ -648,7 +630,7 @@ private fun DeviceSettings() {
     val list = rememberLazyListState()
     val mac = System.getProperty("os.name").lowercase().contains("mac")
     revision
-    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             item { revision; Heading("Output", first = true) }
             item {
@@ -857,7 +839,7 @@ internal fun TrackSoundView(track: Track) {
     val theme = OneConfigTheme.current
     val list = rememberLazyListState()
     val o = TrackSettings.of(track)
-    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             item {
                 TrackSettings.revision
@@ -1111,7 +1093,6 @@ private fun PortalSlider(title: String, hint: String, value: Int, set: (Int) -> 
         revision
         SliderField(value.toFloat(), {
             set(it.roundToInt())
-            PortalStyles.sync()
             revision++
         }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
     }
