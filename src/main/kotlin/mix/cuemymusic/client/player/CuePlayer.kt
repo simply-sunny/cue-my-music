@@ -1,5 +1,7 @@
 package mix.cuemymusic.client.player
 
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -19,6 +21,7 @@ import mix.cuemymusic.client.library.Pools
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.library.isSoundActive
 import mix.cuemymusic.client.library.mcId
+import mix.cuemymusic.client.library.masterVolume
 import mix.cuemymusic.client.library.musicVolume
 import mix.cuemymusic.client.library.parseId
 import mix.cuemymusic.client.library.setMusicVolume
@@ -86,6 +89,7 @@ object CuePlayer {
     private const val PREVIEW_TAIL = 4.0
     private const val HISTORY = 50
     private const val END_MARGIN = 1.0
+    private const val VOLUME_STEP = 0.04
     private const val START_TIMEOUT_NS = 3_000_000_000L
     private const val SAVE_EVERY_TICKS = 100
     private val MENU_EVENT = mcId("music.menu")
@@ -570,6 +574,27 @@ object CuePlayer {
         mc.options.save()
     }
 
+    private var volumeTarget: Double? = null
+    private var volumeSave = false
+
+    /** Moves the music volume toward [target] in small steps each tick, so dragging the slider doesn't zipper the sound. */
+    fun glideVolume(target: Double, save: Boolean = false) {
+        volumeTarget = target.coerceIn(0.0, 1.0)
+        volumeSave = volumeSave || save
+    }
+
+    private fun stepVolume() {
+        val target = volumeTarget ?: return
+        val now = musicVolume().toDouble()
+        val next = if (abs(target - now) <= VOLUME_STEP) target else now + VOLUME_STEP * sign(target - now)
+        setMusicVolume(next)
+        if (next == target && volumeSave) {
+            volumeTarget = null
+            volumeSave = false
+            mc.options.save()
+        }
+    }
+
     val muted: Boolean get() = musicVolume() <= 0f
 
     fun beginEngineReload() {
@@ -994,6 +1019,7 @@ object CuePlayer {
     }
 
     private fun tick() {
+        stepVolume()
         trackHistory()
         CueMusicApi.tick()
         Devices.tick()
@@ -1006,6 +1032,12 @@ object CuePlayer {
         val active = sound
         if (active != null && held.isEmpty()) {
             if (isSoundActive(active)) {
+                if (!heard) {
+                    heard = true
+                    startedAt = System.nanoTime()
+                }
+            } else if (musicVolume() <= 0f || masterVolume() <= 0f) {
+                // The engine drops a silent sound; the song carries on unheard and comes back at its place when the volume does.
                 if (!heard) {
                     heard = true
                     startedAt = System.nanoTime()

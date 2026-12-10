@@ -188,11 +188,11 @@ private fun RowScope.Volume() {
         value = dragging ?: musicVolume(),
         onValueChange = {
             dragging = it
-            setMusicVolume(it.toDouble())
+            CuePlayer.glideVolume(it.toDouble())
         },
         onValueChangeFinished = {
+            dragging?.let { CuePlayer.glideVolume(it.toDouble(), save = true) }
             dragging = null
-            mc.options.save()
         },
         modifier = Modifier.weight(1f, fill = false).widthIn(min = 64.dp, max = 120.dp),
         size = ControlSize.Compact,
