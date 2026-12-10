@@ -53,7 +53,12 @@ object WindowPlacement {
     private fun measure(): Pair<Float, Float> {
         //? if >= 26.3 || = 1.8.9 {
         try {
-            val window = SDLVideo.SDL_GL_GetCurrentWindow()
+            //? if >= 26.3 {
+            // The game may draw with Vulkan, where SDL has no current GL window.
+            val window = Minecraft.getInstance().window.handle()
+            //?} else {
+            /*val window = SDLVideo.SDL_GL_GetCurrentWindow()
+            *///?}
             if (window == 0L) return Pair(0f, 0f)
             val here = SDL_Rect.calloc()
             val home = SDL_Rect.calloc()

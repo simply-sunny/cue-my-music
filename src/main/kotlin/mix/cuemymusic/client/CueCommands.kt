@@ -263,7 +263,7 @@ internal object CueCommands {
                 })))
             //? if >= 1.21.8 {
             for (frequency in MusicFrequency.entries) {
-                then(literal(frequency.serializedName).executes { ctx ->
+                then(literal(frequency.serializedName.lowercase()).executes { ctx ->
                     CueConfig.customFrequency = false
                     mc.options.musicFrequency().set(frequency)
                     mc.options.save()
