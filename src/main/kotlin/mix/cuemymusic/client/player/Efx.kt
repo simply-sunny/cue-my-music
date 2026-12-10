@@ -34,7 +34,9 @@ object Efx {
                 AL10.alSourcei(source, EXTEfx.AL_DIRECT_FILTER, EXTEfx.AL_FILTER_NULL)
                 attached.remove(source)
             }
-            if (AL10.alGetError() != AL10.AL_NO_ERROR) disable("OpenAL rejected the filter")
+            val error = AL10.alGetError()
+            if (error == AL10.AL_INVALID_NAME) attached.remove(source) // the source was just deleted; the filter is fine
+            else if (error != AL10.AL_NO_ERROR) disable("OpenAL rejected the filter")
         } catch (e: Throwable) {
             disable(e.toString())
         }
