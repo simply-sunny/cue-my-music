@@ -6,6 +6,9 @@ import mix.cuemymusic.client.library.Pools;
 import mix.cuemymusic.client.player.Integrations;
 import mix.cuemymusic.client.player.Scheduling;
 import net.minecraft.client.sounds.MusicManager;
+//? if >= 1.21.4 && < 1.21.11 {
+/*import net.minecraft.client.sounds.MusicInfo;*/
+//?}
 //? if > 1.8.9 {
 import net.minecraft.sounds.Music;
 //?} else {
@@ -27,7 +30,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MusicManager.class)
 abstract class Mixin_MusicManager_Pools {
     @Inject(method = "startPlaying", at = @At("HEAD"), cancellable = true)
+    //? if >= 1.21.4 && < 1.21.11 {
+    /*private void cuemymusic$emptyPool(MusicInfo info, CallbackInfo ci) {
+        Music music = info.music();*/
+    //?} else {
     private void cuemymusic$emptyPool(Music music, CallbackInfo ci) {
+    //?}
         //? if >= 1.21.11 {
         if (Integrations.silenceGameMusic() || Pools.INSTANCE.silent(music.sound().value().location())) ci.cancel();
         //?} elif >= 1.21.8 {
