@@ -362,12 +362,6 @@ object MusicPage : OneConfigPage(
                 }
             },
         ) {
-            if ((shown is Detail.TrackSound || shown is Detail.Mix || shown == Detail.Settings) && (history.isNotEmpty() || ahead.isNotEmpty())) {
-                Row(Modifier.padding(start = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
-                    GlyphButton(Glyphs.CHEVRON_RIGHT, "Forward", false) { goForward() }
-                }
-            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
@@ -393,7 +387,14 @@ object MusicPage : OneConfigPage(
             Row(Modifier.fillMaxSize()) {
                 Library(collections, shown, lib)
                 ResizeHandle()
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    val inner = shown is Detail.TrackSound || shown is Detail.Mix || shown == Detail.Settings
+                    if (inner && history.isNotEmpty() && !(query.isNotEmpty() && query != leftSearch)) {
+                        Row(Modifier.padding(start = 16.dp, top = 8.dp)) {
+                            GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (query.isNotEmpty() && query != leftSearch) {
                         SearchResults(query)
                     } else when (shown) {
@@ -402,6 +403,7 @@ object MusicPage : OneConfigPage(
                         is Detail.TrackSound -> TrackSoundView(shown.track)
                         is Detail.Mix -> TransitionEditor(shown.context, shown.from, shown.to)
                         Detail.EditedSongs -> EditedSongsView()
+                    }
                     }
                 }
                 if (side) {
@@ -522,7 +524,7 @@ object MusicPage : OneConfigPage(
                     }
                 }
             }
-            ScrollContainer(list, Modifier.weight(1f).clipToBounds(), scrollbar = false) {
+            ScrollContainer(list, Modifier.kinetic(list).weight(1f).clipToBounds(), scrollbar = false) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(top = if (folded) 0.dp else 4.dp)) {
                     for (shelf in Shelf.entries) {
                         val items = shelfItems(shelf, collections)

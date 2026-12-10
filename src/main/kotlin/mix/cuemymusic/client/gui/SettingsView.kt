@@ -173,7 +173,7 @@ internal fun SettingsView() {
 private fun SettingsList(content: LazyListScope.() -> Unit) {
     val list = rememberLazyListState()
     revision
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             content()
             item { Spacer(Modifier.height(SECTION_GAP.dp)) }
@@ -279,6 +279,7 @@ private fun MusicSettings() {
                     Switch(CueConfig.showAlbums, {
                         CueConfig.showAlbums = it
                         CueConfig.save()
+                        MusicLibrary.relist()
                         revision++
                     }, label = "Show Albums")
                 }
@@ -628,7 +629,7 @@ private fun DeviceSettings() {
     val list = rememberLazyListState()
     val mac = System.getProperty("os.name").lowercase().contains("mac")
     revision
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             item { revision; Heading("Output", first = true) }
             item {
@@ -837,7 +838,7 @@ internal fun TrackSoundView(track: Track) {
     val theme = OneConfigTheme.current
     val list = rememberLazyListState()
     val o = TrackSettings.of(track)
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
+    ScrollContainer(list, Modifier.kinetic(list).fillMaxSize(), scrollbar = false) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = GUTTER.dp)) {
             item {
                 TrackSettings.revision

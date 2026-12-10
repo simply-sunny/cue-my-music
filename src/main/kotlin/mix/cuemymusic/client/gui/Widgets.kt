@@ -2,6 +2,18 @@
 
 package mix.cuemymusic.client.gui
 
+import androidx.compose.runtime.withFrameNanos
+import kotlin.math.exp
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -156,3 +168,38 @@ internal fun Modifier.horizontalFade(state: ScrollState, length: Dp = 24.dp): Mo
             drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width), Offset(size.width - edge, 0f), Size(edge, size.height), blendMode = BlendMode.DstIn)
         }
     }
+
+private const val KINETIC_IMPULSE = 700f
+private const val KINETIC_FRICTION = 6f
+private const val KINETIC_REST = 8f
+
+/** Mouse wheel and trackpad scrolling that coasts to a stop instead of jumping. */
+@Composable
+internal fun Modifier.kinetic(state: LazyListState): Modifier {
+    val speed = remember { floatArrayOf(0f) }
+    var kick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(kick) {
+        var last = withFrameNanos { it }
+        while (abs(speed[0]) > KINETIC_REST) {
+            val now = withFrameNanos { it }
+            val dt = (now - last) / 1e9f
+            last = now
+            state.scrollBy(speed[0] * dt)
+            speed[0] *= exp(-KINETIC_FRICTION * dt)
+        }
+        speed[0] = 0f
+    }
+    return pointerInput(state) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Scroll) continue
+                val by = event.changes.first().scrollDelta
+                if (abs(by.y) <= abs(by.x)) continue
+                event.changes.forEach { it.consume() }
+                speed[0] += by.y * KINETIC_IMPULSE
+                kick++
+            }
+        }
+    }
+}

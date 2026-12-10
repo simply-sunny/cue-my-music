@@ -1073,6 +1073,8 @@ object CuePlayer {
     private fun crossesTitleScreen(from: Identifier, to: Identifier): Boolean =
         (from == MENU_EVENT) != (to == MENU_EVENT)
 
+    private var levelSeen: Any? = null
+
     private fun rememberPools() {
         val event = situation() ?: return
         val world = world()
@@ -1088,7 +1090,9 @@ object CuePlayer {
         val music = manager.currentMusic as? TrackSound
         val active = music != null && isSoundActive(music)
         val before = lastEvent
-        if (event == before) {
+        val travelled = levelSeen != null && mc.level != null && levelSeen !== mc.level
+        levelSeen = mc.level
+        if (event == before && !travelled) {
             if (music != null && active) lastGame = Remembered(music.track, music.eventId, position)
             return
         }
@@ -1105,10 +1109,11 @@ object CuePlayer {
         //?} else {
         /*val replaces = true*/
         //?}
-        if (music != null && active && !replaces && !crossesTitleScreen(before, event)) return
+        if (music != null && active && !replaces && !travelled && !crossesTitleScreen(before, event)) return
         val left = lastGame
         lastGame = null
         if (left != null && Pools.resumes(left.event)) saved[left.event] = left
+        if (travelled && music != null) mc.musicManager?.stopPlaying()
         if (!Pools.resumes(event)) return
         val back = saved.remove(event) ?: return
         if (MusicLibrary.get(back.track.location) == null || !Pools.playableIn(event, back.track)) return

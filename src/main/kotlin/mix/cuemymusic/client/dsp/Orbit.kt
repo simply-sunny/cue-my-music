@@ -94,8 +94,9 @@ class Orbit(private val channels: Int, private val rate: Double) {
             x = if (placed) x + (toX - x) * glide else toX
             z = if (placed) z + (toZ - z) * glide else toZ
             placed = true
-            val pan = x * REACH
-            val behind = max(0f, -z) * REACH
+            val away = hold.weight
+            val pan = x * (REACH + (1 - REACH) * away)
+            val behind = max(max(0f, -z) * REACH, away * AWAY_DULL)
             val left = samples[frame * 2]
             val right = samples[frame * 2 + 1]
             // Narrowing the song first lets it read as one source.
@@ -111,8 +112,8 @@ class Orbit(private val channels: Int, private val rate: Double) {
                 val part = delay - whole
                 val x = ring[ear][(at - whole + RING) % RING] * (1 - part) + ring[ear][(at - whole - 1 + RING) % RING] * part
                 low[ear] += behindCut * (x - low[ear])
-                val direct = (x + (low[ear] - x) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind)
-                val wet = direct * DIRECT + rooms[ear].next(mid) * room
+                val direct = (x + (low[ear] - x) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind) * (1 - AWAY_LOSS * away)
+                val wet = direct * DIRECT + rooms[ear].next(mid) * room * (1 + away)
                 samples[frame * 2 + ear] = dry[ear] + (wet - dry[ear]) * mix
             }
             at = (at + 1) % RING
@@ -130,6 +131,9 @@ class Orbit(private val channels: Int, private val rate: Double) {
         /** How far out the sound goes. */
         const val REACH = 0.7f
         const val NARROW = 0.7f
+        /** Held at the game window: fully to one side, much duller and quieter, with more room around it. */
+        const val AWAY_DULL = 1.1f
+        const val AWAY_LOSS = 0.45f
         const val FAR_LOSS = 0.85f
         const val BEHIND_LOSS = 0.2f
         const val DIRECT = 0.9f

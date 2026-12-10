@@ -82,6 +82,10 @@ object MusicLibrary {
 
     fun initialize() {}
 
+    fun relist() {
+        revision++
+    }
+
     fun beginResourceReload(): Long {
         reloadToken++
         reloadingResources = true

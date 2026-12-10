@@ -150,7 +150,7 @@ internal object CueCommands {
                     .then(percentSetting("portal-static") { CueConfig.portalStatic = it })
                     .then(percentSetting("portal-fade") { CueConfig.portalFade = it })
                     .then(percentSetting("portal-muffle") { CueConfig.portalMuffle = it })
-                    .then(booleanSetting("show-albums") { CueConfig.showAlbums = it; MusicLibrary.refresh() })
+                    .then(booleanSetting("show-albums") { CueConfig.showAlbums = it; MusicLibrary.relist() })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
                     //? if > 1.8.9 {
                     .then(percentSetting("hit-amount") { CueConfig.hitAmount = it })
