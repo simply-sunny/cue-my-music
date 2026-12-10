@@ -26,8 +26,19 @@ abstract class Mixin_SoundFix_Stream {
     @WrapOperation(
             method = "play",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/unmapped/C_95503740;m_94760620(Lnet/minecraft/unmapped/C_22168528;)Lnet/minecraft/unmapped/C_86074376;", remap = false),
-            remap = false)
+            remap = false, require = 0)
     private SoundPool cuemymusic$resolveTrackPool(SoundManager manager, Identifier id, Operation<SoundPool> original,
+            @Local(argsOnly = true) SoundInstance instance) {
+        if (!(instance instanceof TrackSound track)) return original.call(manager, id);
+        return TrackPools.INSTANCE.synthesize(track);
+    }
+
+    // The same lookup under the development names.
+    @WrapOperation(
+            method = "play",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sound/system/SoundManager;get(Lnet/minecraft/resource/Identifier;)Lnet/minecraft/client/sound/SoundPool;", remap = false),
+            remap = false, require = 0)
+    private SoundPool cuemymusic$resolveTrackPoolNamed(SoundManager manager, Identifier id, Operation<SoundPool> original,
             @Local(argsOnly = true) SoundInstance instance) {
         if (!(instance instanceof TrackSound track)) return original.call(manager, id);
         return TrackPools.INSTANCE.synthesize(track);
@@ -35,7 +46,7 @@ abstract class Mixin_SoundFix_Stream {
 
     @WrapOperation(
             method = "play",
-            at = @At(value = "INVOKE", target = "Lio/github/moehreag/soundfix/sounds/SoundBufferLibrary;getStream(Lnet/minecraft/unmapped/C_22168528;Z)Ljava/util/concurrent/CompletableFuture;", remap = false),
+            at = @At(value = "INVOKE", target = "Lio/github/moehreag/soundfix/sounds/SoundBufferLibrary;getStream", remap = false),
             remap = false)
     private CompletableFuture<AudioStream> cuemymusic$wrapTrack(SoundBufferLibrary library, Identifier sound, boolean looping,
             Operation<CompletableFuture<AudioStream>> original, @Local(argsOnly = true) SoundInstance instance) {

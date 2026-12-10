@@ -33,6 +33,18 @@ internal object SoundFixBridge {
         override fun close() = cue.close()
     }
 
+    private class Collector : FloatConsumer {
+        var data = FloatArray(CHUNK)
+        var size = 0
+
+        override fun accept(value: Float) {
+            if (size == data.size) data = data.copyOf(size * 2)
+            data[size++] = value
+        }
+    }
+
+    private const val CHUNK = 4096
+
     /** Presents a SoundFix stream as the paulscode codec the 1.8.9 reader decodes from. */
     private class Decoder(private val stream: AudioStream) : ICodec {
         private val format: AudioFormat = stream.format
@@ -45,13 +57,13 @@ internal object SoundFixBridge {
         override fun initialized() = true
 
         override fun read(): SoundBuffer? {
-            val samples = ArrayList<Float>()
-            while (!done && samples.isEmpty()) {
-                if (!(stream as FloatSampleSource).readChunk(FloatConsumer { samples.add(it) })) done = true
+            val samples = Collector()
+            while (!done && samples.size == 0) {
+                if (!(stream as FloatSampleSource).readChunk(samples)) done = true
             }
-            if (samples.isEmpty()) return null
+            if (samples.size == 0) return null
             val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (v in samples) data.putShort((v.coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort())
+            for (i in 0 until samples.size) data.putShort((samples.data[i].coerceIn(-1f, 1f) * Short.MAX_VALUE).toInt().toShort())
             return SoundBuffer(data.array(), format)
         }
 
