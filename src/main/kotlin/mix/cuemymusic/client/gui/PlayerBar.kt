@@ -185,7 +185,7 @@ private fun RowScope.Volume() {
     val muted = CuePlayer.muted
     GlyphButton(if (muted) Glyphs.SPEAKER_MUTED else Glyphs.SPEAKER, if (muted) "Unmute" else "Mute", false) { CuePlayer.toggleMute() }
     Slider(
-        value = dragging ?: musicVolume(),
+        value = dragging ?: CuePlayer.volumeTarget?.toFloat() ?: musicVolume(),
         onValueChange = {
             dragging = it
             CuePlayer.glideVolume(it.toDouble())

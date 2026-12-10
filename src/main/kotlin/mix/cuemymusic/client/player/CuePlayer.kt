@@ -564,6 +564,8 @@ object CuePlayer {
     }
 
     fun toggleMute() {
+        volumeTarget = null
+        volumeSave = false
         val current = musicVolume().toDouble()
         if (current > 0.0) {
             savedMuteVolume = current
@@ -574,7 +576,9 @@ object CuePlayer {
         mc.options.save()
     }
 
-    private var volumeTarget: Double? = null
+    /** Where the volume is heading while it glides; the slider shows this, not the half-way value. */
+    var volumeTarget: Double? = null
+        private set
     private var volumeSave = false
 
     /** Moves the music volume toward [target] in small steps each tick, so dragging the slider doesn't zipper the sound. */
