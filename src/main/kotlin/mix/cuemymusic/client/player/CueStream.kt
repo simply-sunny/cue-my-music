@@ -202,12 +202,13 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
             LOGGER.warn("Couldn't open {} to blend into", p.to.location, e)
             null
         }
-        if (opened == null || opened.format.sampleRate != rate || maxOf(opened.format.channels, 2) != channels) {
+        if (opened == null || maxOf(opened.format.channels, 2) != channels) {
             opened?.reader?.close()
             skipBlend = p.to
             return false
         }
         val reader = opened.reader
+        reader.resample(opened.format.sampleRate / rate.toDouble())
         val skip = (p.inStart * rate).toLong()
         try {
             if (skip > 0) reader.skip(skip)

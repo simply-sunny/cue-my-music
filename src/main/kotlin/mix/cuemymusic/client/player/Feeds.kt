@@ -2,6 +2,7 @@ package mix.cuemymusic.client.player
 
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.dsp.FloatFifo
+import mix.cuemymusic.client.dsp.Resampler
 import mix.cuemymusic.client.dsp.TimeStretcher
 import mix.cuemymusic.client.dsp.Upmix
 //? if > 1.8.9 {
@@ -29,6 +30,16 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
 
     var position = 0L
         private set
+
+    // Set when this song's sample rate differs from the stream's, so it can still be blended in.
+    private var resampler: Resampler? = null
+    private val raw = FloatFifo(channels)
+    private val resampled = FloatFifo(channels)
+
+    /** Reads at [ratio] source frames for each frame handed out. Call before reading. */
+    fun resample(ratio: Double) {
+        if (ratio != 1.0) resampler = Resampler(channels).also { it.rate = ratio }
+    }
 
     // A repeating stretch: the first pass is copied into [store] as it plays, then [cycle] plays forever.
     private var loopStart = -1L
@@ -112,7 +123,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         var filled = 0
         while (filled < wanted.size) {
             if (offset >= buffered.size) {
-                val block = if (done) null else decode()
+                val block = if (done) null else next()
                 if (block == null) {
                     done = true
                     break
@@ -131,6 +142,23 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         if (loopEnd >= 0) capture(chunk, position)
         position += filled / channels
         return chunk
+    }
+
+    private fun next(): FloatArray? {
+        val r = resampler ?: return decode()
+        while (resampled.frames == 0) {
+            val block = decode()
+            if (block == null) {
+                r.finish(raw, resampled)
+                break
+            }
+            raw.put(block, 0, block.size / channels)
+            r.process(raw, resampled)
+        }
+        if (resampled.frames == 0) return null
+        val out = FloatArray(resampled.frames * channels)
+        resampled.take(out, 0, resampled.frames)
+        return out
     }
 
     fun skip(frames: Long): Long {
