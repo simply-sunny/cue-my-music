@@ -5,6 +5,7 @@ import mix.cuemymusic.client.config.WINDOW_ABOVE
 import mix.cuemymusic.client.config.WINDOW_AUTO
 import mix.cuemymusic.client.config.WINDOW_LEFT
 import mix.cuemymusic.client.config.WINDOW_RIGHT
+import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
 //? if >= 26.3 {
 import org.lwjgl.sdl.SDLVideo
@@ -39,7 +40,9 @@ object WindowPlacement {
         val now = System.nanoTime()
         if (now - checkedAt > REFRESH_NANOS) {
             checkedAt = now
-            found = measure()
+            //? if > 1.8.9 {
+            Minecraft.getInstance().execute { found = measure() }
+            //?}
         }
         return found
     }

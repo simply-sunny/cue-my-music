@@ -175,6 +175,15 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var portalMuffle = 100
 
     @Include
+    var portalVolume = 100
+
+    @Include
+    var portalSaved = ""
+
+    @Include
+    var portalSelected = ""
+
+    @Include
     var muffleHit = false
 
     @Include

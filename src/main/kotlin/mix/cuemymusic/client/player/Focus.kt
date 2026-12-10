@@ -215,6 +215,7 @@ object Focus {
         // The music stutters in and out as the signal breaks up.
         val stutter = if (Math.random() < CueConfig.portalStutter / PERCENT * swirl) STUTTER_GAIN else 1f
         gain = min(gain, (1 - swirl * swirl * CueConfig.portalFade / PERCENT) * stutter)
+        gain *= 1 - swirl * (1 - CueConfig.portalVolume / PERCENT)
         return swirl
     }
 

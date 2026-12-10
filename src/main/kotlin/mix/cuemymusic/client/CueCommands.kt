@@ -150,6 +150,7 @@ internal object CueCommands {
                     .then(percentSetting("portal-static") { CueConfig.portalStatic = it })
                     .then(percentSetting("portal-fade") { CueConfig.portalFade = it })
                     .then(percentSetting("portal-muffle") { CueConfig.portalMuffle = it })
+                    .then(percentSetting("portal-volume") { CueConfig.portalVolume = it })
                     .then(booleanSetting("show-albums") { CueConfig.showAlbums = it; MusicLibrary.relist() })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
                     //? if > 1.8.9 {
@@ -300,11 +301,11 @@ internal object CueCommands {
 
     private fun portalStyle(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("portal-style").then(argument(VALUE, StringArgumentType.greedyString()).suggests { _, builder ->
-            PortalStyles.ALL.map { it.name }.filter { it.startsWith(builder.remaining, ignoreCase = true) }.forEach(builder::suggest)
+            PortalStyles.names.filter { it.startsWith(builder.remaining, ignoreCase = true) }.forEach(builder::suggest)
             builder.buildFuture()
         }.executes { ctx ->
             val input = StringArgumentType.getString(ctx, VALUE)
-            val style = PortalStyles.ALL.firstOrNull { it.name.equals(input, ignoreCase = true) }
+            val style = (PortalStyles.ALL + PortalStyles.mine()).firstOrNull { it.name.equals(input, ignoreCase = true) }
             if (style == null) {
                 error(ctx.source, "invalid-portal-style")
             } else {

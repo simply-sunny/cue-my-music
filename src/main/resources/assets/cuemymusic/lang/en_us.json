@@ -50,6 +50,7 @@
     "cuemymusic.command.setting.portal-static": "Portal Static",
     "cuemymusic.command.setting.portal-fade": "Portal Fade",
     "cuemymusic.command.setting.portal-muffle": "Portal Muffle",
+    "cuemymusic.command.setting.portal-volume": "Portal Volume",
     "cuemymusic.command.setting.show-albums": "Show Albums",
     "cuemymusic.command.invalid-portal-style": "That isn't a portal style.",
     "cuemymusic.command.setting.pause-on-disconnect": "Pause on Disconnect",

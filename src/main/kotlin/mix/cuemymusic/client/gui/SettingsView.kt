@@ -554,7 +554,7 @@ private fun ReactionSettings() {
                     }, label = "Warp in Portals")
                 }
                 if (CueConfig.warpInPortals) {
-                    OptionRow("Portal Style", "A starting point for the amounts below. Changing any of them makes it Custom.", divider = true) {
+                    OptionRow("Portal Style", "A starting point for the amounts below. Your own styles sit after the built-in ones.", divider = true) {
                         revision
                         Select(PortalStyles.current(), PortalStyles.names, {
                             PortalStyles.apply(it)
@@ -562,12 +562,30 @@ private fun ReactionSettings() {
                             revision++
                         }, Modifier.width(CONTROL_WIDTH.dp))
                     }
+                    OptionRow("Your Styles", "Save the amounts below as a style of your own. It updates as you change them.", divider = true) {
+                        revision
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton("Save New", {
+                                PortalStyles.add()
+                                CueConfig.save()
+                                revision++
+                            })
+                            if (PortalStyles.isMine(CueConfig.portalSelected)) {
+                                TextButton("Delete", {
+                                    PortalStyles.remove(CueConfig.portalSelected)
+                                    CueConfig.save()
+                                    revision++
+                                })
+                            }
+                        }
+                    }
                     PortalSlider("Pitch Drop", "How far the pitch sinks as the swirl fills the screen.", CueConfig.portalDrop) { CueConfig.portalDrop = it }
                     PortalSlider("Wobble", "How much the pitch wavers.", CueConfig.portalWobble) { CueConfig.portalWobble = it }
                     OptionRow("Wobble Speed", "How fast the pitch wavers.", divider = true) {
                         revision
                         SliderField(CueConfig.portalWobbleHz, {
                             CueConfig.portalWobbleHz = (it * 10).roundToInt() / 10f
+                            PortalStyles.sync()
                             revision++
                         }, 0.2f..5f, 0.1f, digits = 1, unit = " Hz", onDone = { CueConfig.save() })
                     }
@@ -575,6 +593,7 @@ private fun ReactionSettings() {
                     PortalSlider("Static", "How loud the radio static is.", CueConfig.portalStatic) { CueConfig.portalStatic = it }
                     PortalSlider("Fade", "How far the music fades out at the peak of the swirl.", CueConfig.portalFade) { CueConfig.portalFade = it }
                     PortalSlider("Muffle", "How much the highs smear and sweep.", CueConfig.portalMuffle) { CueConfig.portalMuffle = it }
+                    PortalSlider("Volume", "How loud the music stays through the swirl.", CueConfig.portalVolume) { CueConfig.portalVolume = it }
                 }
             }
         }
@@ -1092,6 +1111,7 @@ private fun PortalSlider(title: String, hint: String, value: Int, set: (Int) -> 
         revision
         SliderField(value.toFloat(), {
             set(it.roundToInt())
+            PortalStyles.sync()
             revision++
         }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
     }
