@@ -99,4 +99,26 @@ class OrbitTest {
         Orbit(2, rate.toDouble()).process(samples, 3 * rate, OrbitSettings(true, 8f, true))
         assertTrue(loudness(samples, 0, 1.95) > 2 * loudness(samples, 1, 1.95))
     }
+
+    @Test
+    fun aHeldWindowIsHeardFromItsSideWith8dOff() {
+        for ((x, near) in listOf(-1f to 0, 1f to 1)) {
+            val samples = noise(1)
+            Orbit(2, rate.toDouble()).process(samples, rate, OrbitSettings(false, 8f, false), hold = Hold(x, 0f, 1f))
+            val ratio = loudness(samples, near, 0.5) / loudness(samples, 1 - near, 0.5)
+            // 3 times is about 10 dB: unmistakably to one side.
+            assertTrue(ratio > 3, "held at $x: near ear only $ratio times the far one")
+        }
+    }
+
+    @Test
+    fun lettingGoOfTheWindowLeavesTheSongUntouchedAgain() {
+        val orbit = Orbit(2, rate.toDouble())
+        val off = OrbitSettings(false, 8f, false)
+        orbit.process(noise(1), rate, off, hold = Hold(-1f, 0f, 1f))
+        orbit.process(noise(1), rate, off)
+        val samples = noise(1)
+        orbit.process(samples, rate, off)
+        assertArrayEquals(noise(1), samples)
+    }
 }

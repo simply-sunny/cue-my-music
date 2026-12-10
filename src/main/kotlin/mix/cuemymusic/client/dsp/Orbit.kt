@@ -72,6 +72,7 @@ class Orbit(private val channels: Int, private val rate: Double) {
     private var mix = 0f
     private var x = 0f
     private var z = 0f
+    private var away = 0f
     private var placed = false
     private val glide = (1 / (GLIDE_SECONDS * rate)).toFloat()
 
@@ -82,19 +83,22 @@ class Orbit(private val channels: Int, private val rate: Double) {
 
     /** [start] is how far into the song the first frame is, so the screen can work out where the sound is. */
     fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0, hold: Hold = Hold.NONE) {
-        if (channels != 2 || (!settings.on && mix == 0f)) return
-        val target = if (settings.on) 1f else 0f
+        if (channels != 2 || (!settings.on && hold.weight == 0f && mix == 0f)) return
+        val target = if (settings.on) 1f else hold.weight
         val room = settings.room.coerceIn(0f, 1f) * ROOM
         for (frame in 0 until frames) {
             mix += (target - mix).coerceIn(-ease, ease)
             val angle = settings.angle(start + frame / rate)
-            val toX = settings.pattern.x(angle).toFloat().let { it + (hold.x - it) * hold.weight }
-            val toZ = settings.pattern.z(angle).toFloat().let { it + (hold.z - it) * hold.weight }
+            // With 8D off, the song starts from straight ahead.
+            val fromX = if (settings.on) settings.pattern.x(angle).toFloat() else 0f
+            val fromZ = if (settings.on) settings.pattern.z(angle).toFloat() else 1f
+            val toX = fromX + (hold.x - fromX) * hold.weight
+            val toZ = fromZ + (hold.z - fromZ) * hold.weight
             // Gliding there keeps a changed pattern from clicking.
             x = if (placed) x + (toX - x) * glide else toX
             z = if (placed) z + (toZ - z) * glide else toZ
+            away = if (placed) away + (hold.weight - away) * glide else hold.weight
             placed = true
-            val away = hold.weight
             val pan = x * (REACH + (1 - REACH) * away)
             val behind = max(max(0f, -z) * REACH, away * AWAY_DULL)
             val left = samples[frame * 2]
@@ -113,7 +117,7 @@ class Orbit(private val channels: Int, private val rate: Double) {
                 val x = ring[ear][(at - whole + RING) % RING] * (1 - part) + ring[ear][(at - whole - 1 + RING) % RING] * part
                 low[ear] += behindCut * (x - low[ear])
                 val direct = (x + (low[ear] - x) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind) * (1 - AWAY_LOSS * away)
-                val wet = direct * DIRECT + rooms[ear].next(mid) * room * (1 + away)
+                val wet = direct * DIRECT + rooms[ear].next(mid) * room * (1 - AWAY_DRY * away)
                 samples[frame * 2 + ear] = dry[ear] + (wet - dry[ear]) * mix
             }
             at = (at + 1) % RING
@@ -131,9 +135,10 @@ class Orbit(private val channels: Int, private val rate: Double) {
         /** How far out the sound goes. */
         const val REACH = 0.7f
         const val NARROW = 0.7f
-        /** Held at the game window: fully to one side, much duller and quieter, with more room around it. */
+        /** Held at the game window: fully to one side, much duller and quieter. The room, which both ears share, mostly drops out. */
         const val AWAY_DULL = 1.1f
         const val AWAY_LOSS = 0.45f
+        const val AWAY_DRY = 0.7f
         const val FAR_LOSS = 0.85f
         const val BEHIND_LOSS = 0.2f
         const val DIRECT = 0.9f
