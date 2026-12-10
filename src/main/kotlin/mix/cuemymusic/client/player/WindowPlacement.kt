@@ -7,7 +7,7 @@ import mix.cuemymusic.client.config.WINDOW_LEFT
 import mix.cuemymusic.client.config.WINDOW_RIGHT
 import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
-//? if >= 26.3 {
+//? if >= 26.3 || = 1.8.9 {
 import org.lwjgl.sdl.SDLVideo
 import org.lwjgl.sdl.SDL_Rect
 //?} else if > 1.8.9 {
@@ -42,13 +42,16 @@ object WindowPlacement {
             checkedAt = now
             //? if > 1.8.9 {
             Minecraft.getInstance().execute { found = measure() }
-            //?}
+            //?} else {
+            /*// Focus ticks on the game thread here.
+            found = measure()
+            *///?}
         }
         return found
     }
 
     private fun measure(): Pair<Float, Float> {
-        //? if >= 26.3 {
+        //? if >= 26.3 || = 1.8.9 {
         try {
             val window = SDLVideo.SDL_GL_GetCurrentWindow()
             if (window == 0L) return Pair(0f, 0f)
