@@ -13,10 +13,16 @@ import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.DeviceProfile
 import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.player.Devices
+import mix.cuemymusic.client.config.PortalStyles
 import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
 import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
+import mix.cuemymusic.client.config.WINDOW_ABOVE
+import mix.cuemymusic.client.config.WINDOW_AUTO
+import mix.cuemymusic.client.config.WINDOW_LEFT
+import mix.cuemymusic.client.config.WINDOW_OFF
+import mix.cuemymusic.client.config.WINDOW_RIGHT
 import mix.cuemymusic.client.config.REPEAT_ALL
 import mix.cuemymusic.client.config.REPEAT_OFF
 import mix.cuemymusic.client.config.REPEAT_ONE
@@ -64,6 +70,8 @@ internal object CueCommands {
     private const val MAXIMUM = "maximum"
     private const val MAX_MATCHES = 5
     private const val FULL_VOLUME = 100
+    private const val PORTAL_HZ_MIN = 0.2f
+    private const val PORTAL_HZ_MAX = 5f
     private var openPage: (() -> Unit)? = null
 
     //? if = 1.8.9 {
@@ -125,6 +133,7 @@ internal object CueCommands {
                     .then(booleanSetting("pause-while-media") { CueConfig.pauseWhileMedia = it })
                     .then(musicEra())
                     .then(away())
+                    .then(windowSpot())
                     .then(percentSetting("muffle-amount") { CueConfig.muffleAmount = it })
                     .then(frequency())
                     .then(booleanSetting("survival-only") { CueConfig.extrasSurvivalOnly = it })
@@ -133,6 +142,15 @@ internal object CueCommands {
                     .then(booleanSetting("muffle-on-hit") { CueConfig.muffleHit = it })
                     //?}
                     .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
+                    .then(portalStyle())
+                    .then(percentSetting("portal-pitch-drop") { CueConfig.portalDrop = it })
+                    .then(percentSetting("portal-wobble") { CueConfig.portalWobble = it })
+                    .then(floatSetting("portal-wobble-speed", PORTAL_HZ_MIN, PORTAL_HZ_MAX, { "%.1f Hz".format(it) }) { CueConfig.portalWobbleHz = it })
+                    .then(percentSetting("portal-stutter") { CueConfig.portalStutter = it })
+                    .then(percentSetting("portal-static") { CueConfig.portalStatic = it })
+                    .then(percentSetting("portal-fade") { CueConfig.portalFade = it })
+                    .then(percentSetting("portal-muffle") { CueConfig.portalMuffle = it })
+                    .then(booleanSetting("show-albums") { CueConfig.showAlbums = it; MusicLibrary.refresh() })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })
                     //? if > 1.8.9 {
                     .then(percentSetting("hit-amount") { CueConfig.hitAmount = it })
@@ -280,6 +298,21 @@ internal object CueCommands {
             saved(ctx, name, "$percent%")
         })
 
+    private fun portalStyle(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("portal-style").then(argument(VALUE, StringArgumentType.greedyString()).suggests { _, builder ->
+            PortalStyles.ALL.map { it.name }.filter { it.startsWith(builder.remaining, ignoreCase = true) }.forEach(builder::suggest)
+            builder.buildFuture()
+        }.executes { ctx ->
+            val input = StringArgumentType.getString(ctx, VALUE)
+            val style = PortalStyles.ALL.firstOrNull { it.name.equals(input, ignoreCase = true) }
+            if (style == null) {
+                error(ctx.source, "invalid-portal-style")
+            } else {
+                PortalStyles.apply(style.name)
+                saved(ctx, "portal-style", style.name)
+            }
+        })
+
     private fun musicEra(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("music-era").then(argument(VALUE, StringArgumentType.word()).suggests { _, builder ->
             (listOf("current") + Presets.choices.filter { it != Presets.CURRENT }).filter { it.startsWith(builder.remaining) }.forEach(builder::suggest)
@@ -300,6 +333,16 @@ internal object CueCommands {
                 then(literal(name).executes { ctx ->
                     CueConfig.unfocused = mode
                     saved(ctx, "away", name)
+                })
+            }
+        }
+
+    private fun windowSpot(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("window-spot").apply {
+            for ((name, mode) in listOf("auto" to WINDOW_AUTO, "left" to WINDOW_LEFT, "right" to WINDOW_RIGHT, "above" to WINDOW_ABOVE, "off" to WINDOW_OFF)) {
+                then(literal(name).executes { ctx ->
+                    CueConfig.windowPlacement = mode
+                    saved(ctx, "window-spot", name)
                 })
             }
         }

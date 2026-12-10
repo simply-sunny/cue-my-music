@@ -4,6 +4,7 @@ import mix.cuemymusic.client.config.AWAY_MENU
 import mix.cuemymusic.client.config.AWAY_TABBED
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
+import mix.cuemymusic.client.config.WINDOW_OFF
 import mix.cuemymusic.client.config.UNFOCUSED_MUTE
 import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
 import mix.cuemymusic.client.config.UNFOCUSED_PLAY
@@ -53,6 +54,19 @@ object Focus {
     /** Cutoff for the software low-pass used when OpenAL has no filters, 0 = off. */
     @Volatile
     var cutoffHz = 0.0
+        private set
+
+    /** Where 8D audio holds the music while away: a spot to the side or behind, and how far it has moved there, 0 to 1. */
+    @Volatile
+    var placeX = 0f
+        private set
+
+    @Volatile
+    var placeZ = 0f
+        private set
+
+    @Volatile
+    var placeWeight = 0f
         private set
 
     /** Playback rate multiplier on the source, 1 = untouched. Only the portal warp moves it. */
@@ -197,10 +211,10 @@ object Focus {
         val swirl = smooth(intensity.coerceIn(0f, 1f))
         if (swirl <= 0f) return 0f
         val seconds = System.nanoTime() / NANOS
-        pitch = (1 - WARP_DROP * swirl + WARP_WOBBLE * swirl * sin(2 * PI * WARP_HZ * seconds).toFloat()).coerceAtLeast(MIN_PITCH)
+        pitch = (1 - CueConfig.portalDrop / PERCENT * swirl + CueConfig.portalWobble / PERCENT * swirl * sin(2 * PI * CueConfig.portalWobbleHz * seconds).toFloat()).coerceAtLeast(MIN_PITCH)
         // The music stutters in and out as the signal breaks up.
-        val stutter = if (Math.random() < STUTTER * swirl) STUTTER_GAIN else 1f
-        gain = min(gain, (1 - swirl * swirl) * stutter)
+        val stutter = if (Math.random() < CueConfig.portalStutter / PERCENT * swirl) STUTTER_GAIN else 1f
+        gain = min(gain, (1 - swirl * swirl * CueConfig.portalFade / PERCENT) * stutter)
         return swirl
     }
 
@@ -221,6 +235,7 @@ object Focus {
         val dt = if (last == 0L) 0f else ((now - last) / NANOS).toFloat().coerceIn(0f, MAX_STEP)
         last = now
         val mode = CueConfig.unfocused
+        placeWeight = 0f
         val goal = if (mode != UNFOCUSED_PLAY && away()) 1f else 0f
         level = if (goal > level) min(goal, level + dt / FADE_IN) else max(goal, level - dt / FADE_OUT)
         val eased = level * level * (3 - 2 * level)
@@ -237,6 +252,13 @@ object Focus {
                 highGain = 1f
                 cutoffHz = 0.0
                 muffleWith(WALL, eased * amount)
+                if (CueConfig.windowPlacement != WINDOW_OFF) {
+                    WindowPlacement.spot().let { (x, z) ->
+                        placeX = x
+                        placeZ = z
+                    }
+                    placeWeight = eased * amount
+                }
             }
             else -> {
                 gain = 1f
@@ -247,8 +269,8 @@ object Focus {
         val allowed = extrasAllowed()
         pitch = 1f
         val swirl = if (CueConfig.warpInPortals && allowed) warp() else 0f
-        muffleWith(WARPED, swirl)
-        Static.update(swirl)
+        muffleWith(WARPED, swirl * CueConfig.portalMuffle / PERCENT)
+        Static.update(swirl * CueConfig.portalStatic / PERCENT)
         val surroundings = if (CueConfig.muffleSubmerged && allowed) surrounding() else null
         if (surroundings != null) envProfile = surroundings
         val envGoal = if (surroundings != null) 1f else 0f
@@ -274,12 +296,8 @@ object Focus {
     }
 
     private const val STUN_SECONDS = 2.5f
-    private const val STUTTER = 0.35f
     private const val STUTTER_GAIN = 0.15f
-    private const val WARP_DROP = 0.45f
-    private const val WARP_WOBBLE = 0.07f
-    private const val WARP_HZ = 1.3
-    private const val MIN_PITCH = 0.3f
+    private const val MIN_PITCH = 0.1f
     private const val PAUSE_AT = 0.97f
     private const val NANOS = 1e9
     private const val MAX_STEP = 0.1f

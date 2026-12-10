@@ -25,6 +25,11 @@ const val UNFOCUSED_PAUSE = 3
 const val AWAY_EITHER = 0
 const val AWAY_TABBED = 1
 const val AWAY_MENU = 2
+const val WINDOW_OFF = 0
+const val WINDOW_AUTO = 1
+const val WINDOW_LEFT = 2
+const val WINDOW_RIGHT = 3
+const val WINDOW_ABOVE = 4
 const val MUFFLE_DEFAULT = 100
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
@@ -128,6 +133,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var awayWhen = AWAY_EITHER
 
     @Include
+    var windowPlacement = WINDOW_AUTO
+
+    @Include
     var muffleAmount = MUFFLE_DEFAULT
 
     @Include
@@ -144,6 +152,27 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var warpInPortals = false
+
+    @Include
+    var portalDrop = 45
+
+    @Include
+    var portalWobble = 7
+
+    @Include
+    var portalWobbleHz = 1.3f
+
+    @Include
+    var portalStutter = 35
+
+    @Include
+    var portalStatic = 100
+
+    @Include
+    var portalFade = 100
+
+    @Include
+    var portalMuffle = 100
 
     @Include
     var muffleHit = false
@@ -240,6 +269,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         unfocused = UNFOCUSED_PLAY
         muffleAmount = MUFFLE_DEFAULT
         awayWhen = AWAY_EITHER
+        windowPlacement = WINDOW_AUTO
         extrasSurvivalOnly = true
         muffleSubmerged = false
         submergedAmount = 100
@@ -247,6 +277,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         muffleHit = false
         hitAmount = 100
         warpInPortals = false
+        PortalStyles.apply("Warp")
         save()
     }
 

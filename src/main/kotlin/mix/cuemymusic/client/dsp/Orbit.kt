@@ -34,6 +34,13 @@ enum class OrbitPattern(val label: String, val code: Int) {
     }
 }
 
+/** Pulls the song from its path to a fixed spot by [weight], 0 to 1: the game window as heard from where the player is. */
+class Hold(val x: Float, val z: Float, val weight: Float) {
+    companion object {
+        val NONE = Hold(0f, 0f, 0f)
+    }
+}
+
 /** [seconds] is one lap of the [pattern]; [room] is how much reverb, 0 to 1. */
 data class OrbitSettings(
     val on: Boolean,
@@ -74,15 +81,15 @@ class Orbit(private val channels: Int, private val rate: Double) {
     private val rooms = Array(2) { Room(rate, it * EAR_SPREAD) }
 
     /** [start] is how far into the song the first frame is, so the screen can work out where the sound is. */
-    fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0) {
+    fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0, hold: Hold = Hold.NONE) {
         if (channels != 2 || (!settings.on && mix == 0f)) return
         val target = if (settings.on) 1f else 0f
         val room = settings.room.coerceIn(0f, 1f) * ROOM
         for (frame in 0 until frames) {
             mix += (target - mix).coerceIn(-ease, ease)
             val angle = settings.angle(start + frame / rate)
-            val toX = settings.pattern.x(angle).toFloat()
-            val toZ = settings.pattern.z(angle).toFloat()
+            val toX = settings.pattern.x(angle).toFloat().let { it + (hold.x - it) * hold.weight }
+            val toZ = settings.pattern.z(angle).toFloat().let { it + (hold.z - it) * hold.weight }
             // Gliding there keeps a changed pattern from clicking.
             x = if (placed) x + (toX - x) * glide else toX
             z = if (placed) z + (toZ - z) * glide else toZ

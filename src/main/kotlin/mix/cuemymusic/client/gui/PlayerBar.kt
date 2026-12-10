@@ -154,7 +154,7 @@ internal fun NowPlaying() {
         }
         }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            if (CuePlayer.fromLibrary) TextButton("Return to Game Music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } })
+            if (CuePlayer.fromLibrary) GlyphButton(Glyphs.NOTE, "Return to Game Music", false) { Undo.act("Back to game music") { CuePlayer.returnToGame() } }
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
                 if (MusicPage.queueOpen) MusicPage.devicesOpen = false
@@ -194,7 +194,7 @@ private fun RowScope.Volume() {
             dragging = null
             mc.options.save()
         },
-        modifier = Modifier.weight(1f, fill = false).widthIn(min = 40.dp, max = 120.dp),
+        modifier = Modifier.weight(1f, fill = false).widthIn(min = 64.dp, max = 120.dp),
         size = ControlSize.Compact,
         contentDescription = "Music volume",
         sound = null,

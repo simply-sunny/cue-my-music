@@ -1,5 +1,6 @@
 package mix.cuemymusic.client.player
 
+import mix.cuemymusic.client.dsp.Hold
 import mix.cuemymusic.client.dsp.Orbit
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.config.TrackSettings
@@ -144,7 +145,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
             for (i in 0 until frames * channels) samples[i] *= level
         }
         eq.process(samples, 0, frames)
-        orbit.process(samples, frames, TrackSettings.orbit(sound.track), sound.startSeconds + emittedFrames / rate.toDouble())
+        orbit.process(samples, frames, TrackSettings.orbit(sound.track), sound.startSeconds + emittedFrames / rate.toDouble(), Hold(Focus.placeX, Focus.placeZ, Focus.placeWeight))
         muffle.lowPass(if (Efx.available) 0.0 else Focus.cutoffHz)
         muffle.process(samples, frames)
         for (i in 0 until frames * channels) consumer.accept(samples[i])

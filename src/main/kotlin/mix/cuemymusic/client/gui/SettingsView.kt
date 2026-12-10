@@ -6,6 +6,11 @@ import mix.cuemymusic.client.dsp.OrbitSettings
 import mix.cuemymusic.client.config.AWAY_EITHER
 import mix.cuemymusic.client.config.AWAY_MENU
 import mix.cuemymusic.client.config.AWAY_TABBED
+import mix.cuemymusic.client.config.WINDOW_ABOVE
+import mix.cuemymusic.client.config.WINDOW_AUTO
+import mix.cuemymusic.client.config.WINDOW_LEFT
+import mix.cuemymusic.client.config.WINDOW_OFF
+import mix.cuemymusic.client.config.WINDOW_RIGHT
 import mix.cuemymusic.client.config.MEDIA_AUTO
 import mix.cuemymusic.client.config.MEDIA_BOTH
 import mix.cuemymusic.client.config.MEDIA_IN_GAME
@@ -76,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.PortalStyles
 import mix.cuemymusic.client.config.EqPresets
 import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.config.FILE
@@ -460,6 +466,15 @@ private fun ReactionSettings() {
                         }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
                     }
                 }
+                if (CueConfig.unfocused == UNFOCUSED_MUFFLE && CueConfig.orbit) {
+                    OptionRow("Game Window Is", "With 8D Audio on, the muffled music comes from where the game window is. Auto reads your displays.", divider = true) {
+                        revision
+                        Select(CueConfig.windowPlacement, WINDOW_CHOICES, {
+                            CueConfig.windowPlacement = it
+                            changed()
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { WINDOW_LABELS.getValue(it) })
+                    }
+                }
                 if (CueConfig.unfocused != UNFOCUSED_PLAY) {
                     OptionRow("Away Means", "With F3+P pause on, tabbing out also opens the game menu.", divider = true) {
                         revision
@@ -536,6 +551,29 @@ private fun ReactionSettings() {
                         CueConfig.save()
                         revision++
                     }, label = "Warp in Portals")
+                }
+                if (CueConfig.warpInPortals) {
+                    OptionRow("Portal Style", "A starting point for the amounts below. Changing any of them makes it Custom.", divider = true) {
+                        revision
+                        Select(PortalStyles.current(), PortalStyles.names, {
+                            PortalStyles.apply(it)
+                            CueConfig.save()
+                            revision++
+                        }, Modifier.width(CONTROL_WIDTH.dp))
+                    }
+                    PortalSlider("Pitch Drop", "How far the pitch sinks as the swirl fills the screen.", CueConfig.portalDrop) { CueConfig.portalDrop = it }
+                    PortalSlider("Wobble", "How much the pitch wavers.", CueConfig.portalWobble) { CueConfig.portalWobble = it }
+                    OptionRow("Wobble Speed", "How fast the pitch wavers.", divider = true) {
+                        revision
+                        SliderField(CueConfig.portalWobbleHz, {
+                            CueConfig.portalWobbleHz = (it * 10).roundToInt() / 10f
+                            revision++
+                        }, 0.2f..5f, 0.1f, digits = 1, unit = " Hz", onDone = { CueConfig.save() })
+                    }
+                    PortalSlider("Stutter", "How often the music cuts out as the signal breaks up.", CueConfig.portalStutter) { CueConfig.portalStutter = it }
+                    PortalSlider("Static", "How loud the radio static is.", CueConfig.portalStatic) { CueConfig.portalStatic = it }
+                    PortalSlider("Fade", "How far the music fades out at the peak of the swirl.", CueConfig.portalFade) { CueConfig.portalFade = it }
+                    PortalSlider("Muffle", "How much the highs smear and sweep.", CueConfig.portalMuffle) { CueConfig.portalMuffle = it }
                 }
             }
         }
@@ -1046,3 +1084,17 @@ private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
 private val AWAY_LABELS = mapOf(AWAY_EITHER to "Tabbed Out or Menu", AWAY_TABBED to "Tabbed Out", AWAY_MENU to "Game Menu")
 private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUFFLE, UNFOCUSED_MUTE)
 private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUFFLE to "Muffle", UNFOCUSED_MUTE to "Mute")
+
+@Composable
+private fun PortalSlider(title: String, hint: String, value: Int, set: (Int) -> Unit) {
+    OptionRow(title, hint, divider = true) {
+        revision
+        SliderField(value.toFloat(), {
+            set(it.roundToInt())
+            revision++
+        }, 0f..100f, 5f, digits = 0, unit = "%", onDone = { CueConfig.save() })
+    }
+}
+
+private val WINDOW_CHOICES = listOf(WINDOW_AUTO, WINDOW_LEFT, WINDOW_RIGHT, WINDOW_ABOVE, WINDOW_OFF)
+private val WINDOW_LABELS = mapOf(WINDOW_AUTO to "Auto", WINDOW_LEFT to "Left", WINDOW_RIGHT to "Right", WINDOW_ABOVE to "Above", WINDOW_OFF to "Keep Orbiting")
