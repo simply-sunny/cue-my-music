@@ -1,5 +1,6 @@
 package mix.cuemymusic.client
 
+import com.google.gson.JsonParser
 import com.mojang.brigadier.StringReader
 import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.arguments.FloatArgumentType
@@ -229,7 +230,7 @@ internal object CueCommands {
             val modes = mapOf(REPEAT_OFF to "off", REPEAT_ALL to "all", REPEAT_ONE to "one")
             fun select(ctx: CommandContext<FabricClientCommandSource>, mode: Int): Int {
                 while (CueConfig.repeat != mode) CuePlayer.cycleRepeat()
-                return saved(ctx, "repeat", Component.translatable("${PREFIX}repeat.${modes.getValue(mode)}"))
+                return saved(ctx, "repeat", text("repeat.${modes.getValue(mode)}"))
             }
             executes { ctx -> select(ctx, (CueConfig.repeat + 1) % modes.size) }
             for ((mode, name) in modes) {
@@ -237,7 +238,7 @@ internal object CueCommands {
             }
         }
 
-    private fun setCustomFrequency(ctx: CommandContext<FabricClientCommandSource>, random: Boolean, label: Component): Int {
+    private fun setCustomFrequency(ctx: CommandContext<FabricClientCommandSource>, random: Boolean, label: String): Int {
         CueConfig.customFrequency = true
         CueConfig.customRandom = random
         Scheduling.apply()
@@ -249,7 +250,7 @@ internal object CueCommands {
             then(literal("fixed").then(argument(SECONDS, FloatArgumentType.floatArg(0f, CueConfig.DELAY_MAX)).executes { ctx ->
                 val seconds = FloatArgumentType.getFloat(ctx, SECONDS)
                 CueConfig.delaySeconds = seconds
-                setCustomFrequency(ctx, false, Component.translatable("${PREFIX}frequency.fixed", seconds))
+                setCustomFrequency(ctx, false, text("frequency.fixed", seconds))
             }))
             then(literal("random").then(argument(MINIMUM, FloatArgumentType.floatArg(0f, CueConfig.DELAY_MAX))
                 .then(argument(MAXIMUM, FloatArgumentType.floatArg(0f, CueConfig.DELAY_MAX)).executes { ctx ->
@@ -258,7 +259,7 @@ internal object CueCommands {
                     if (max < min) return@executes error(ctx.source, "frequency.invalid-range")
                     CueConfig.minDelaySeconds = min
                     CueConfig.maxDelaySeconds = max
-                    setCustomFrequency(ctx, true, Component.translatable("${PREFIX}frequency.random", min, max))
+                    setCustomFrequency(ctx, true, text("frequency.random", min, max))
                 })))
             //? if >= 1.21.8 {
             for (frequency in MusicFrequency.entries) {
@@ -359,7 +360,7 @@ internal object CueCommands {
     }
 
     private fun settingFeedback(source: FabricClientCommandSource, name: String, value: Any): Int =
-        feedback(source, "setting", Component.translatable("${PREFIX}setting.$name"), value)
+        feedback(source, "setting", text("setting.$name"), value)
 
     private fun songArgument(action: (FabricClientCommandSource, Track) -> Int) =
         argument(SONG, StringArgumentType.greedyString()).suggests { _, builder ->
@@ -399,13 +400,21 @@ internal object CueCommands {
         return feedback(source, "playing", song.title, song.artist)
     }
 
+    private val strings: Map<String, String> by lazy {
+        CueCommands::class.java.getResourceAsStream("/assets/cuemymusic/lang/en_us.json")?.reader()?.use { reader ->
+            JsonParser.parseReader(reader).asJsonObject.entrySet().associate { it.key to it.value.asString }
+        }.orEmpty()
+    }
+
+    private fun text(key: String, vararg args: Any): String = (strings[PREFIX + key] ?: (PREFIX + key)).format(*args)
+
     private fun feedback(source: FabricClientCommandSource, key: String, vararg args: Any): Int {
-        source.sendFeedback(Component.translatable(PREFIX + key, *args))
+        source.sendFeedback(Component.literal(text(key, *args)))
         return 1
     }
 
     private fun error(source: FabricClientCommandSource, key: String, vararg args: Any): Int {
-        source.sendError(Component.translatable(PREFIX + key, *args))
+        source.sendError(Component.literal(text(key, *args)))
         return 0
     }
 }
