@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.moehreag.soundfix.sounds.AudioStream;
 import io.github.moehreag.soundfix.sounds.SoundBufferLibrary;
+import mix.cuemymusic.client.library.SongStore;
 import mix.cuemymusic.client.player.SoundFixBridge;
 import mix.cuemymusic.client.player.TrackPools;
 import mix.cuemymusic.client.player.TrackSound;
@@ -50,8 +51,11 @@ abstract class Mixin_SoundFix_Stream {
             remap = false)
     private CompletableFuture<AudioStream> cuemymusic$wrapTrack(SoundBufferLibrary library, Identifier sound, boolean looping,
             Operation<CompletableFuture<AudioStream>> original, @Local(argsOnly = true) SoundInstance instance) {
-        CompletableFuture<AudioStream> stream = original.call(library, sound, looping);
-        if (!(instance instanceof TrackSound track)) return stream;
+        if (!(instance instanceof TrackSound track)) return original.call(library, sound, looping);
+        // A downloaded song isn't among the game's files, so SoundFix's own load of it would fail.
+        CompletableFuture<AudioStream> stream = SongStore.INSTANCE.has(track.getTrack().getLocation())
+                ? CompletableFuture.completedFuture(null)
+                : original.call(library, sound, looping);
         return stream.thenApplyAsync(s -> SoundFixBridge.INSTANCE.open(track, () -> s));
     }
 }*/
