@@ -74,9 +74,9 @@ abstract class Mixin_SoundEngine_FocusGain {
     private static final int AL_DIRECT_CHANNELS_SOFT = 0x1033;
     private static final int AL_REMIX_UNMATCHED_SOFT = 0x0002;
     private static final Field LIBRARY_FIELD = field(SoundSystem.class, "soundLibrary");
+    private static final Field SYSTEM_FIELD = systemField();
     private static final Field SOURCES_FIELD = field(Library.class, "sourceMap");
 
-    @Shadow private SoundSystem system;
     @Shadow @Final private Map<String, SoundInstance> eventsByChannel;
     @Shadow private Map<SoundInstance, Sound> sources;
     @Unique private final Set<Integer> cuemymusic$directApplied = new HashSet<>();
@@ -149,7 +149,23 @@ abstract class Mixin_SoundEngine_FocusGain {
     }
 
     private SoundSystem soundSystem() {
-        return system;
+        if (SYSTEM_FIELD == null) return null;
+        try {
+            return (SoundSystem) SYSTEM_FIELD.get(this);
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    // Found by type, because the field's name is not the same once the game is obfuscated.
+    private static Field systemField() {
+        for (Field f : SoundEngine.class.getDeclaredFields()) {
+            if (SoundSystem.class.isAssignableFrom(f.getType())) {
+                f.setAccessible(true);
+                return f;
+            }
+        }
+        return null;
     }
 
     private static Map<?, ?> sourceMap(SoundSystem sys) {
