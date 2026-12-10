@@ -698,6 +698,7 @@ private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks
                 Text("${track.artist} · ${track.album}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        GlyphButton(Glyphs.PENCIL, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
         val liked = Likes.ids.contains(track.id)
         GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
         Timestamp(track.seconds, Modifier.width(44.dp), TextAlign.End)
