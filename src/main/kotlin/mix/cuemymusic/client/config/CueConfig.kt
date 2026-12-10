@@ -154,22 +154,22 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var warpInPortals = false
 
     @Include
-    var portalDrop = 45
+    var portalDrop = 70
 
     @Include
-    var portalWobble = 7
+    var portalWobble = 20
 
     @Include
-    var portalWobbleHz = 1.3f
+    var portalWobbleHz = 0.4f
 
     @Include
-    var portalStutter = 35
+    var portalStutter = 0
 
     @Include
-    var portalStatic = 100
+    var portalStatic = 0
 
     @Include
-    var portalFade = 100
+    var portalFade = 40
 
     @Include
     var portalMuffle = 100
@@ -280,7 +280,8 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         muffleHit = false
         hitAmount = 100
         warpInPortals = false
-        PortalStyles.apply("Warp")
+        PortalStyles.apply("Underwater")
+        portalVolume = 100
         save()
     }
 

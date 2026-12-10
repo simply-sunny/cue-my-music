@@ -70,8 +70,6 @@ internal object CueCommands {
     private const val MAXIMUM = "maximum"
     private const val MAX_MATCHES = 5
     private const val FULL_VOLUME = 100
-    private const val PORTAL_HZ_MIN = 0.2f
-    private const val PORTAL_HZ_MAX = 5f
     private var openPage: (() -> Unit)? = null
 
     //? if = 1.8.9 {
@@ -143,13 +141,6 @@ internal object CueCommands {
                     //?}
                     .then(booleanSetting("warp-in-portals") { CueConfig.warpInPortals = it })
                     .then(portalStyle())
-                    .then(percentSetting("portal-pitch-drop") { CueConfig.portalDrop = it })
-                    .then(percentSetting("portal-wobble") { CueConfig.portalWobble = it })
-                    .then(floatSetting("portal-wobble-speed", PORTAL_HZ_MIN, PORTAL_HZ_MAX, { "%.1f Hz".format(it) }) { CueConfig.portalWobbleHz = it })
-                    .then(percentSetting("portal-stutter") { CueConfig.portalStutter = it })
-                    .then(percentSetting("portal-static") { CueConfig.portalStatic = it })
-                    .then(percentSetting("portal-fade") { CueConfig.portalFade = it })
-                    .then(percentSetting("portal-muffle") { CueConfig.portalMuffle = it })
                     .then(percentSetting("portal-volume") { CueConfig.portalVolume = it })
                     .then(booleanSetting("show-albums") { CueConfig.showAlbums = it; MusicLibrary.relist() })
                     .then(booleanSetting("ears-ringing") { CueConfig.ringOnExplosion = it })

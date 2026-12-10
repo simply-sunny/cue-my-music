@@ -1041,7 +1041,11 @@ object CuePlayer {
         if (isSoundActive(music)) mc.musicManager?.stopPlaying()
     }
 
+    private var contextLevel: Any? = null
+
     private fun followContext() {
+        val travelled = contextLevel != null && mc.level != null && contextLevel !== mc.level
+        contextLevel = mc.level
         val context = bound ?: return
         val track = current
         if (track == null) {
@@ -1050,13 +1054,13 @@ object CuePlayer {
         }
         if (queue.isNotEmpty()) return
         val now = situation() ?: return
-        if (now == context) return
+        if (now == context && !travelled) return
         //? if > 1.8.9 {
         val replaces = situationalMusic()?.replaceCurrentMusic() == true
         //?} else {
         /*val replaces = true*/
         //?}
-        if (!replaces && !crossesTitleScreen(now, context)) return
+        if (!replaces && !travelled && !crossesTitleScreen(now, context)) return
         if (Pools.resumes(context)) saved[context] = Remembered(track, context, position)
         stop()
     }
