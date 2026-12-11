@@ -101,7 +101,7 @@ private fun SongDialog() {
                     Box(Modifier.fillMaxWidth(percent() / 100f).height(6.dp).background(OneConfigTheme.current.textColor))
                 }
             }
-            SongStore.Phase.DONE -> Text("The songs are in your library and the track pools.", color = secondary)
+            SongStore.Phase.DONE -> Text("The songs are in your library and the game playlists.", color = secondary)
             else -> Text("Check the connection and try again. Songs already downloaded are kept.", color = secondary)
         }
     }
@@ -125,13 +125,14 @@ internal fun Dialogs() {
         Dialog.ResetPools -> ResetPoolsDialog()
         is Dialog.ResetPool -> Confirm(
             "Reset \"${shown.pool.title}\"?",
-            "Restores its default songs. Other pools are unaffected.",
+            "Restores its default songs. Other game playlists are unaffected.",
             "Reset",
         ) { Pools.reset(shown.pool) }
         is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
+        Dialog.Tour -> TourDialog()
         is Dialog.ConfirmDislike -> Confirm(
-            "Are you sure you dislike this song?",
-            "Disliked songs are banned from playing naturally! Only do this if you never want to hear this song again. \"${shown.track.title}\" will still be available to play and will be visible to queue as normal.",
+            "Stop playing this on its own?",
+            "\"${shown.track.title}\" won't come on by itself anymore. You can still play it yourself.",
             "Dislike",
         ) { confirmDislike(shown.track) }
     }
@@ -140,9 +141,9 @@ internal fun Dialogs() {
 @Composable
 private fun ResetSettingsDialog(scope: ResetScope) {
     val (name, restored) = when (scope) {
-        ResetScope.MUSIC -> "music" to "Music Frequency, the track pool preset, Music Discs and Resume"
+        ResetScope.MUSIC -> "music" to "Music Frequency, Soundtrack Version, Music Discs and Resume"
         ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness and the Equalizer"
-        ResetScope.REACTIONS -> "reaction" to "every setting on the Reactions tab"
+        ResetScope.REACTIONS -> "effect" to "every setting on the Effects tab"
     }
     Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {
         when (scope) {
@@ -178,6 +179,37 @@ private fun Confirm(title: String, text: String, action: String, onConfirm: () -
         },
     ) {
         Text(text, color = OneConfigTheme.current.textColorSecondary)
+    }
+}
+
+private val TOUR = listOf(
+    "Your library" to "Playlists, albums and resource packs are on the left. Game playlists choose what plays in each place, like the title screen or the Nether.",
+    "Search" to "Find any song from the box at the top right.",
+    "The player" to "Play, skip, like a song and choose where it plays from the bar at the bottom. Settings is under the library.",
+    "Open it anytime" to "Type /cmm, or set an Open Player key in Settings, under Controls.",
+)
+
+@Composable
+private fun TourDialog() {
+    var step by remember { mutableStateOf(0) }
+    val done = {
+        MusicPage.toured = true
+        MusicPage.savePrefs()
+        close()
+    }
+    val last = step == TOUR.lastIndex
+    ModalDialog(
+        onDismiss = done,
+        title = { DialogTitle(TOUR[step].first) },
+        buttons = {
+            if (!last) TextButton("Skip", done)
+            TextButton(if (last) "Done" else "Next", { if (last) done() else step++ }, style = ControlStyle.Primary)
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(TOUR[step].second, color = OneConfigTheme.current.textColorSecondary)
+            Text("${step + 1} of ${TOUR.size}", color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small)
+        }
     }
 }
 
@@ -269,16 +301,16 @@ private fun ResetPoolsDialog() {
     val edited = Pools.edited
     ModalDialog(
         onDismiss = ::close,
-        title = { DialogTitle("Reset all track pools?") },
+        title = { DialogTitle("Reset all game playlists?") },
         buttons = {
             TextButton("Cancel", ::close)
-            TextButton(if (edited.size == 1) "Reset 1 pool" else "Reset ${edited.size} pools", {
+            TextButton(if (edited.size == 1) "Reset 1 playlist" else "Reset ${edited.size} playlists", {
                 Pools.resetAll()
                 close()
             }, style = ControlStyle.Danger)
         },
     ) {
-        Text("Restores the default songs in these pools:", color = OneConfigTheme.current.textColorSecondary)
+        Text("Restores the default songs in these game playlists:", color = OneConfigTheme.current.textColorSecondary)
         Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (pool in edited) {
                 val added = Pools.members(pool).count { it.source == Pools.Source.ADDED || it.source == Pools.Source.MISSING }

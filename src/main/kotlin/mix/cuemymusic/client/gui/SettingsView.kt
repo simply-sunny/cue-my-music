@@ -143,11 +143,11 @@ private fun changed() {
 @Composable
 internal fun SettingsView() {
     val tabs = buildList {
-        add(TabItem(TAB_MUSIC, PageText.literal("Music")))
+        add(TabItem(TAB_MUSIC, PageText.literal("Playback")))
         add(TabItem(TAB_SOUND, PageText.literal("Sound")))
-        add(TabItem(TAB_REACTIONS, PageText.literal("Reactions")))
+        add(TabItem(TAB_REACTIONS, PageText.literal("Effects")))
         add(TabItem(TAB_CONTROLS, PageText.literal("Controls")))
-        if (Devices.supported) add(TabItem(TAB_DEVICES, PageText.literal("Devices")))
+        if (Devices.supported) add(TabItem(TAB_DEVICES, PageText.literal("Output Device")))
     }
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         TabRow(
@@ -262,7 +262,7 @@ private fun MusicSettings() {
                         }
                     }
                 }
-                OptionRow("Music Era", "Plays the music of another Minecraft version. Songs this version doesn't have are downloaded.", divider = true) {
+                OptionRow("Soundtrack Version", "Hear the music from another Minecraft update. Missing songs are downloaded.", divider = true) {
                     revision
                     PresetPicker { revision++ }
                 }
@@ -274,7 +274,7 @@ private fun MusicSettings() {
                         })
                     }
                 }
-                OptionRow("Show Albums", "Lists each game album in the library next to the track pools.", divider = true) {
+                OptionRow("Show Albums", "Lists each game album in the library next to the game playlists.", divider = true) {
                     revision
                     Switch(CueConfig.showAlbums, {
                         CueConfig.showAlbums = it
@@ -283,7 +283,7 @@ private fun MusicSettings() {
                         revision++
                     }, label = "Show Albums")
                 }
-                OptionRow("Music Discs", "Adds a Music Discs pool from this version and loaded resource packs so you can queue discs or add them to other pools.", divider = true) {
+                OptionRow("Music Discs", "Lets you play music discs from your library.", divider = true) {
                     revision
                     Switch(CueConfig.musicDiscs, {
                         CueConfig.musicDiscs = it
@@ -306,13 +306,13 @@ private fun MusicSettings() {
                         changed()
                     }, label = "Resume Music")
                 }
-                OptionRow("Set Resume per Track Pool", "Adds a Resume switch to each track pool's page.", divider = true) {
+                OptionRow("Set Resume per Game Playlist", "Adds a Resume switch to each game playlist's page.", divider = true) {
                     revision
                     Switch(CueConfig.resumePerPool, {
                         CueConfig.resumePerPool = it
                         CuePlayer.clearRememberedPools()
                         changed()
-                    }, enabled = CueConfig.resumeMusic, label = "Set Resume per Track Pool")
+                    }, enabled = CueConfig.resumeMusic, label = "Set Resume per Game Playlist")
                 }
             }
         }
@@ -320,7 +320,7 @@ private fun MusicSettings() {
         item {
             revision
             Card {
-                OptionRow("Reset Music Settings", "Playlists and track pool edits are unaffected.") {
+                OptionRow("Reset Music Settings", "Your playlists and game playlist changes are kept.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.MUSIC) })
                 }
             }
@@ -390,7 +390,7 @@ private fun SoundSettings() {
                         changed()
                     })
                 }
-                OptionRow("Automix", "Blends each song into the next from your queue and lists.", divider = true) {
+                OptionRow("Automix", "Fades each song into the next.", divider = true) {
                     revision
                     Switch(CueConfig.automix, {
                         CueConfig.automix = it
@@ -422,10 +422,6 @@ private fun SoundSettings() {
                 TrackSettings.revision
                 val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
                 OptionRow("Edited Songs", if (edited == 1) "1 song has its own settings." else "$edited songs have their own settings.", divider = true) {
-                    TextButton("View", { MusicPage.go(Detail.EditedSongs) })
-                }
-                val looped = MusicLibrary.all.count { TrackSettings.loop(it) != null }
-                OptionRow("Song Loops", (if (looped == 1) "1 song loops part of itself." else "$looped songs loop part of themselves.") + " Open a song's menu, choose Song settings, and turn on Loop.", divider = true) {
                     TextButton("View", { MusicPage.go(Detail.EditedSongs) })
                 }
             }
@@ -468,7 +464,7 @@ private fun ReactionSettings() {
                     }
                 }
                 if (CueConfig.unfocused == UNFOCUSED_MUFFLE && CueConfig.orbit) {
-                    OptionRow("Game Window Is", "With 8D Audio on, the muffled music comes from where the game window is. Auto reads your displays.", divider = true) {
+                    OptionRow("Where Your Game Window Is", "With 8D Audio on, the muffled music comes from where the game window is. Auto reads your displays.", divider = true) {
                         revision
                         Select(CueConfig.windowPlacement, WINDOW_CHOICES, {
                             CueConfig.windowPlacement = it
@@ -477,7 +473,7 @@ private fun ReactionSettings() {
                     }
                 }
                 if (CueConfig.unfocused != UNFOCUSED_PLAY) {
-                    OptionRow("Away Means", "With F3+P pause on, tabbing out also opens the game menu.", divider = true) {
+                    OptionRow("Count Me as Away When", null, divider = true) {
                         revision
                         Select(CueConfig.awayWhen, AWAY_CHOICES, {
                             CueConfig.awayWhen = it
@@ -667,10 +663,10 @@ private fun DeviceSettings() {
                 item {
                 revision
                     Card {
-                        OptionRow("Bluetooth", "Opens the system's Bluetooth settings.") {
+                        OptionRow("Bluetooth Settings", "Opens the system's Bluetooth settings.") {
                             TextButton("Open", { Devices.openSystemSettings("com.apple.Bluetooth-Settings.extension") })
                         }
-                        OptionRow("Sound", "Opens the system's sound settings.", divider = true) {
+                        OptionRow("Sound Settings", "Opens the system's sound settings.", divider = true) {
                             TextButton("Open", { Devices.openSystemSettings("com.apple.Sound-Settings.extension") })
                         }
                     }
@@ -835,9 +831,9 @@ internal fun TrackSoundView(track: Track) {
                     Column(Modifier.weight(1f)) {
                         Text("Song Settings", style = OneConfigTheme.typography.titleLarge)
                         Text("${track.title} · ${track.artist}", color = theme.textColorSecondary)
-                        Text("Overrides global pitch, speed, equalizer and 8D for this song, and can loop part of it.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
+                        Text("Change how just this song sounds.", color = theme.textColorSecondary, style = OneConfigTheme.typography.small)
                     }
-                    TextButton("Use global settings", { TrackSettings.resetAll(track) }, enabled = TrackSettings.hasOverrides(track))
+                    TextButton("Same as all songs", { TrackSettings.resetAll(track) }, enabled = TrackSettings.hasOverrides(track))
                 }
             }
             item {
@@ -847,7 +843,7 @@ internal fun TrackSoundView(track: Track) {
                     TrackSettings.revision
                     val o = TrackSettings.of(track)
                     val pitch = o?.pitch
-                    OptionRow("Pitch", if (pitch == null) "Global: %+.1f semitones".format(CueConfig.pitch) else "Custom: %+.1f semitones".format(pitch)) {
+                    OptionRow("Pitch", if (pitch == null) "Same as all songs: %+.1f semitones".format(CueConfig.pitch) else "Custom: %+.1f semitones".format(pitch)) {
                         Switch(pitch != null, { TrackSettings.setPitch(track, if (it) CueConfig.pitch else null) })
                     }
                     if (pitch != null) {
@@ -858,7 +854,7 @@ internal fun TrackSoundView(track: Track) {
                         }
                     }
                     val speed = o?.speed
-                    OptionRow("Speed", if (speed == null) "Global: %.2f×".format(CueConfig.speed) else "Custom: %.2f×".format(speed), divider = true) {
+                    OptionRow("Speed", if (speed == null) "Same as all songs: %.2f×".format(CueConfig.speed) else "Custom: %.2f×".format(speed), divider = true) {
                         Switch(speed != null, { TrackSettings.setSpeed(track, if (it) CueConfig.speed else null) })
                     }
                     if (speed != null) {
@@ -869,7 +865,7 @@ internal fun TrackSoundView(track: Track) {
                         }
                     }
                     val eq = o?.eq
-                    OptionRow("Equalizer", if (eq == null) "Global: " + (if (CueConfig.eqEnabled) EqPresets.name(CueConfig.eqGainsRaw) ?: "Custom" else "Off") else "Custom: " + (EqPresets.name(eq) ?: "Custom"), divider = true) {
+                    OptionRow("Equalizer", if (eq == null) "Same as all songs: " + (if (CueConfig.eqEnabled) EqPresets.name(CueConfig.eqGainsRaw) ?: "Custom" else "Off") else "Custom: " + (EqPresets.name(eq) ?: "Custom"), divider = true) {
                         SettlingBar(Effect.EQ, track)
                         Switch(eq != null, { TrackSettings.setEq(track, if (it) CueConfig.eqGains.copyOf() else null) })
                     }
@@ -879,7 +875,7 @@ internal fun TrackSoundView(track: Track) {
                         Box(Modifier.padding(16.dp)) { EqGraph(eq, { TrackSettings.setEq(track, it) }, {}) }
                     }
                     val orbit = o?.orbit
-                    OptionRow("8D Audio", if (orbit == null) "Global: " + CueConfig.orbitSettings.describe() else "Custom: " + orbit.describe(), divider = true) {
+                    OptionRow("8D Audio", if (orbit == null) "Same as all songs: " + CueConfig.orbitSettings.describe() else "Custom: " + orbit.describe(), divider = true) {
                         SettlingBar(Effect.ORBIT, track)
                         Switch(orbit != null, { TrackSettings.setOrbit(track, if (it) CueConfig.orbitSettings.copy(on = true) else null) })
                     }
@@ -1070,7 +1066,7 @@ private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MED
 private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
 
 private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
-private val AWAY_LABELS = mapOf(AWAY_EITHER to "Tabbed Out or Menu", AWAY_TABBED to "Tabbed Out", AWAY_MENU to "Game Menu")
+private val AWAY_LABELS = mapOf(AWAY_EITHER to "I Tab Out or Open the Menu", AWAY_TABBED to "I Tab Out", AWAY_MENU to "I Open the Menu")
 private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUFFLE, UNFOCUSED_MUTE)
 private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUFFLE to "Muffle", UNFOCUSED_MUTE to "Mute")
 
@@ -1086,4 +1082,4 @@ private fun PortalSlider(title: String, hint: String, value: Int, set: (Int) -> 
 }
 
 private val WINDOW_CHOICES = listOf(WINDOW_AUTO, WINDOW_LEFT, WINDOW_RIGHT, WINDOW_ABOVE, WINDOW_OFF)
-private val WINDOW_LABELS = mapOf(WINDOW_AUTO to "Auto", WINDOW_LEFT to "Left", WINDOW_RIGHT to "Right", WINDOW_ABOVE to "Above", WINDOW_OFF to "Keep Orbiting")
+private val WINDOW_LABELS = mapOf(WINDOW_AUTO to "Auto", WINDOW_LEFT to "Left", WINDOW_RIGHT to "Right", WINDOW_ABOVE to "Above", WINDOW_OFF to "Circle Around Me")

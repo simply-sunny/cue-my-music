@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -107,9 +108,9 @@ private fun DrawScope.pixelCircle(color: Color) {
 }
 
 @Composable
-fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit) {
+fun PlayButton(playing: Boolean, size: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).drawBehind { if (pixelTheme()) pixelCircle(Color.White) else drawCircle(Color.White) }.clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(size).alpha(if (enabled) 1f else DISABLED_ALPHA).drawBehind { if (pixelTheme()) pixelCircle(Color.White) else drawCircle(Color.White) }.clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Image(GlyphPainter(if (playing) Glyphs.PAUSE else Glyphs.PLAY, Color(0xFF121212)), if (playing) "Pause" else "Play", Modifier.size(size * 0.5f))
@@ -160,3 +161,5 @@ internal fun Modifier.horizontalFade(state: ScrollState, length: Dp = 24.dp): Mo
             drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width), Offset(size.width - edge, 0f), Size(edge, size.height), blendMode = BlendMode.DstIn)
         }
     }
+
+private const val DISABLED_ALPHA = 0.4f

@@ -71,7 +71,7 @@ internal fun DevicesPanel() {
     val others = available.map { Devices.display(it) }.distinct().filter { it != NO_DEVICE && it != current }
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Connect", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
+            Text("Output Device", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
             GlyphButton(Glyphs.CLOSE, "Hide devices", false) { MusicPage.devicesOpen = false }
         }
         ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
@@ -100,7 +100,7 @@ internal fun DevicesPanel() {
                         val hovered by source.collectIsHoveredAsState()
                         Box(Modifier.hoverable(source)) {
                             Card {
-                                OptionRow("Device settings", null, onClick = { openDeviceSettings() }) {
+                                OptionRow("Output device settings", null, onClick = { openDeviceSettings() }) {
                                     if (hovered) Image(GlyphPainter(Glyphs.CHEVRON_RIGHT, theme.textColorSecondary), null, Modifier.size(20.dp))
                                 }
                             }

@@ -104,7 +104,7 @@ internal fun TransitionEditor(context: String, from: Track, to: Track) {
         verticalArrangement = Arrangement.spacedBy(MIX_GAP.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Mix", Modifier.weight(1f), style = OneConfigTheme.typography.display)
+            Text("Transition", Modifier.weight(1f), style = OneConfigTheme.typography.display)
             if (saved != null || draft.preset != Preset.AUTO) {
                 TextButton("Reset to Auto", {
                     Transitions.reset(context, from, to)
@@ -126,7 +126,7 @@ internal fun TransitionEditor(context: String, from: Track, to: Track) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Select(draft.bars, Transitions.BARS, { edit(draft.withBars(it)) }, Modifier.width(132.dp), label = { if (it == 1) "1 bar" else "$it bars" })
+            Select(draft.bars, Transitions.BARS, { edit(draft.withBars(it)) }, Modifier.width(132.dp), label = { transitionLength(it, from) })
         }
         TrackCard(to, b)
         Divider()
@@ -209,7 +209,7 @@ private fun PreviewButton(modifier: Modifier, onClick: () -> Unit) {
         modifier.size(44.dp).clip(CircleShape).background(theme.componentBackground).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Image(GlyphPainter(if (CuePlayer.previewing && CuePlayer.isPlaying) Glyphs.PAUSE else Glyphs.PLAY, theme.textColor), if (CuePlayer.previewing) "Stop preview" else "Preview the mix", Modifier.size(20.dp))
+        Image(GlyphPainter(if (CuePlayer.previewing && CuePlayer.isPlaying) Glyphs.PAUSE else Glyphs.PLAY, theme.textColor), if (CuePlayer.previewing) "Stop preview" else "Preview the transition", Modifier.size(20.dp))
     }
 }
 
@@ -321,4 +321,10 @@ private fun DrawScope.lanes(plan: Plan, t: Transition, x0: Float, x1: Float, hal
     if (t.loop != LoopMode.NONE) {
         drawRect(LOOP_COLOR, Offset(x0 + w * 0.5f, outTop), Size(w * 0.5f, half), style = Stroke(width = 3f))
     }
+}
+
+/** A transition's length in seconds at the outgoing song's tempo. */
+internal fun transitionLength(bars: Int, from: Track): String {
+    val seconds = Transitions.seconds(bars, from)
+    return if (seconds == 1) "1 second" else "$seconds seconds"
 }

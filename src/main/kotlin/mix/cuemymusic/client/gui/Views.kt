@@ -202,8 +202,8 @@ internal fun CollectionView(collection: Collection) {
             }
         }
         if (pool != null && Pools.isEdited(pool) && tracks.isEmpty() && !Presets.active) {
-            Notice(Glyphs.WARNING, "No songs in this pool") {
-                TextButton("Reset pool", { MusicPage.dialog = Dialog.ResetPool(pool) })
+            Notice(Glyphs.WARNING, "No songs in this game playlist") {
+                TextButton("Restore default songs", { MusicPage.dialog = Dialog.ResetPool(pool) })
             }
         }
         if (playlist != null) {
@@ -212,7 +212,11 @@ internal fun CollectionView(collection: Collection) {
         }
         if (tracks.isEmpty() && pool == null) {
             if (!collection.editable) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { EmptyState(if (collection == Collection.Liked) "Songs you like show up here" else "No songs", icon = "info") }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { when (collection) {
+                    Collection.Liked -> EmptyState("Songs you like show up here", icon = "info", text = "Click the heart next to a song.")
+                    Collection.Disliked -> EmptyState("Songs you dislike show up here", icon = "info", text = "Choose Dislike in a song's menu.")
+                    else -> EmptyState("No songs", icon = "info")
+                } }
             }
         } else {
             ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
@@ -314,7 +318,7 @@ private fun Header(collection: Collection, tracks: List<Track>) {
                 overflow = TextOverflow.Ellipsis,
             )
             playlist?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = theme.textColorSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            if (pool != null) Text(pool.event.toString(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
+            if (pool != null) Pools.place(pool)?.let { Text(it, style = OneConfigTheme.typography.small, color = theme.textColorSecondary) }
             Text(collection.byline(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
         }
         // Centred on the cover, which puts them level with the title. Each sits over a column of the song rows.
@@ -330,7 +334,7 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             }
             val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
             Slot(ACTION_COLUMN) {
-                PlayButton(mine && CuePlayer.sounding, 44.dp) {
+                PlayButton(mine && CuePlayer.sounding, 44.dp, enabled = tracks.isNotEmpty() || mine) {
                     if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, tracks)
                 }
             }
@@ -407,15 +411,17 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
             if (!compact) Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val pool = (collection as? Collection.Pool)?.pool
-        if (pool != null) {
+        // A side panel leaves too little room for the titles to share.
+        val roomy = !MusicPage.queueOpen && !MusicPage.devicesOpen
+        if (pool != null && roomy) {
             val member = Pools.visibleMembers(pool).firstOrNull { it.location == track.location }
             Text(member?.let(::provenance) ?: "", modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else if (collection?.kind() != "Album") {
+        } else if (pool == null && roomy && collection?.kind() != "Album") {
             Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val liked = Likes.ids.contains(track.id)
         Slot(ACTION_COLUMN) {
-            GlyphButton(Glyphs.PENCIL, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
+            GlyphButton(Glyphs.SLIDERS, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
         }
         Slot(ACTION_COLUMN) {
             GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
@@ -482,7 +488,7 @@ internal fun collectionMenu(collection: Collection): List<MenuEntry> {
         }
         is Collection.Pool -> if (Pools.isEdited(collection.pool)) {
             entries += MenuSeparator
-            entries += MenuAction("Reset pool", { MusicPage.dialog = Dialog.ResetPool(collection.pool) })
+            entries += MenuAction("Restore default songs", { MusicPage.dialog = Dialog.ResetPool(collection.pool) })
         }
         else -> {}
     }
@@ -504,7 +510,7 @@ internal fun addToEntries(tracks: List<Track>): List<MenuEntry> {
     }
     return listOfNotNull(
         MenuAction("Add to playlist", {}, children = playlists),
-        pools.takeIf { it.isNotEmpty() }?.let { MenuAction("Add to track pool", {}, children = it) },
+        pools.takeIf { it.isNotEmpty() }?.let { MenuAction("Add to game playlist", {}, children = it) },
     )
 }
 
@@ -532,7 +538,7 @@ internal fun trackMenu(track: Track, collection: Collection?, index: Int): List<
         }
         is Collection.Pool -> {
             entries += MenuSeparator
-            entries += MenuAction("Remove from this pool", { Pools.remove(collection.pool, track.location) })
+            entries += MenuAction("Remove from this game playlist", { Pools.remove(collection.pool, track.location) })
         }
         else -> Unit
     }
@@ -547,7 +553,7 @@ private fun FindSongs(collection: Collection) {
     val pool = (collection as? Collection.Pool)?.pool
     Column(Modifier.fillMaxWidth().padding(top = 20.dp, end = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(theme.componentBackground))
-        Text(if (pool != null) "Add songs to this pool" else "Add songs to this playlist", style = OneConfigTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        Text(if (pool != null) "Add songs to this game playlist" else "Add songs to this playlist", style = OneConfigTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
         TextField(query, { query = it }, Modifier.width(360.dp), placeholder = "Search songs", leadingIcon = "search")
         if (query.isNotBlank()) {
             val words = MusicPage.fold(query).split(' ').filter { it.isNotEmpty() }
@@ -614,9 +620,7 @@ internal fun SearchResults(query: String) {
             for (c in small) item(key = "c:${c.key}") { SmallResult(c) }
             for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
             if (others.isNotEmpty()) {
-                if (albums.isNotEmpty() || small.isNotEmpty()) {
-                    item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
-                }
+                item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
                 for ((index, track) in others.withIndex()) item(key = "s:${track.id}") { SearchSong(index, track, null, others) }
             }
         }
@@ -698,7 +702,7 @@ private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks
                 Text("${track.artist} · ${track.album}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        GlyphButton(Glyphs.PENCIL, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
+        GlyphButton(Glyphs.SLIDERS, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
         val liked = Likes.ids.contains(track.id)
         GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
         Timestamp(track.seconds, Modifier.width(44.dp), TextAlign.End)

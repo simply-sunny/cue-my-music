@@ -147,7 +147,7 @@ sealed class Collection(val key: String, val title: String) {
         is Album -> "Album"
         is Pack -> "Resource pack"
         is Listed -> if (list.album) "Album" else "Playlist"
-        is Pool -> "Track pool"
+        is Pool -> "Game playlist"
         is Artist -> "Artist"
     }
 
@@ -170,7 +170,7 @@ sealed class Collection(val key: String, val title: String) {
     fun glyph(): Glyph = when (this) {
         Liked -> Glyphs.HEART_FILLED
         Disliked -> Glyphs.DISLIKE
-        is Pool -> Glyphs.SLIDERS
+        is Pool -> Glyphs.MIX
         else -> Glyphs.NOTE
     }
 
@@ -184,7 +184,7 @@ sealed class Collection(val key: String, val title: String) {
 }
 
 internal enum class Shelf(val label: String, val glyph: Glyph) {
-    PLAYLISTS("Playlists", Glyphs.LIST), ALBUMS("Albums", Glyphs.DISC), PACKS("Resource packs", Glyphs.PACK), POOLS("Track pools", Glyphs.MIX), ARTISTS("Artists", Glyphs.PERSON)
+    PLAYLISTS("Playlists", Glyphs.LIST), ALBUMS("Albums", Glyphs.DISC), PACKS("Resource packs", Glyphs.PACK), POOLS("Game playlists", Glyphs.MIX), ARTISTS("Artists", Glyphs.PERSON)
 }
 
 internal sealed interface Detail {
@@ -205,6 +205,7 @@ internal sealed interface Dialog {
     class ResetPool(val pool: Pools.Pool) : Dialog
     class ResetSettings(val scope: ResetScope) : Dialog
     class ConfirmDislike(val track: Track) : Dialog
+    data object Tour : Dialog
 }
 
 object MusicPage : OneConfigPage(
@@ -215,7 +216,7 @@ object MusicPage : OneConfigPage(
 ) {
     override val order: Int get() = 400
 
-    override val searchPlaceholder: PageText get() = PageText.literal("Search songs, artists and albums")
+    override val searchPlaceholder: PageText get() = PageText.literal("Search music")
 
     private val PREFS = Store.file("ui.json")
 
@@ -329,6 +330,7 @@ object MusicPage : OneConfigPage(
         DisposableEffect(Unit) {
             showing = true
             loadPrefs()
+            if (!toured) dialog = Dialog.Tour
             onDispose {
                 showing = false
                 savePrefs()
@@ -671,6 +673,9 @@ object MusicPage : OneConfigPage(
     internal fun fold(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
 
+    /** Whether the first-open tour has been seen or skipped. */
+    internal var toured = false
+
     private fun loadPrefs() {
         if (prefsLoaded) return
         prefsLoaded = true
@@ -678,6 +683,7 @@ object MusicPage : OneConfigPage(
         libraryWidth = root["libraryWidth"]?.asFloat?.coerceIn(LIBRARY_MIN, LIBRARY_MAX) ?: LIBRARY_DEFAULT
         collapsed = root["libraryCollapsed"]?.asBoolean ?: false
         compact = root["compact"]?.asBoolean ?: false
+        toured = root["toured"]?.asBoolean ?: false
         queueOpen = root["queueOpen"]?.asBoolean ?: false
         queueWidth = root["queueWidth"]?.asFloat?.coerceIn(QUEUE_MIN, QUEUE_MAX) ?: QUEUE_DEFAULT
         root.getAsJsonArray("open")?.let { saved ->
@@ -691,6 +697,7 @@ object MusicPage : OneConfigPage(
             addProperty("libraryWidth", libraryWidth)
             addProperty("libraryCollapsed", collapsed)
             addProperty("compact", compact)
+            addProperty("toured", toured)
             addProperty("queueOpen", queueOpen)
             addProperty("queueWidth", queueWidth)
             add("open", JsonArray().apply { open.forEach { add(it.name) } })

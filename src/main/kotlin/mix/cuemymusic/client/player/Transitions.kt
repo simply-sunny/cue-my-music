@@ -13,6 +13,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class Preset(val label: String) { AUTO("Auto"), FADE("Fade"), RISE("Rise"), BLEND("Blend"), ECHO("Echo"), CUT("Cut"), CUSTOM("Custom") }
@@ -207,6 +208,9 @@ object Transitions {
         saved[key(context, from, to)] = transition
         changed()
     }
+
+    fun seconds(bars: Int, from: Track): Int =
+        (bars * Analysis.BEATS_PER_BAR * (Analysis.get(from)?.takeIf { it.hasBeat }?.beat ?: NO_BEAT_BEAT)).roundToInt()
 
     fun reset(context: String, from: Track, to: Track) {
         if (saved.remove(key(context, from, to)) != null) changed()

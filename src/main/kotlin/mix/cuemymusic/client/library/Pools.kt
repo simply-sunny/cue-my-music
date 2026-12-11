@@ -337,6 +337,18 @@ object Pools {
         "music.game.end.credits" to ("End credits" to "Special event"),
     )
 
+    /** Where a pool's music plays, in words, or null when that isn't known. */
+    fun place(pool: Pool): String? = when {
+        " · " in pool.title -> null
+        pool.context == "Menu" -> "Plays on the title screen"
+        pool.context == "Dimension" -> "Plays in " + (if (pool.title.startsWith("The ")) pool.title else "the " + pool.title)
+        pool.context == "Biome" -> "Plays in the ${pool.title} biome"
+        pool.title == "Underwater" -> "Plays underwater"
+        pool.context == "Game mode" -> "Plays in ${pool.title}"
+        pool.context == "Special event" -> "Plays during the ${pool.title}"
+        else -> null
+    }
+
     private fun label(event: Identifier): Pair<String, String> {
         val path = event.path
         NAMED[path]?.let { return it }

@@ -154,14 +154,14 @@ internal fun NowPlaying() {
         }
         }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            if (CuePlayer.fromLibrary) GlyphButton(Glyphs.NOTE, "Return to Game Music", false) { Undo.act("Back to game music") { CuePlayer.returnToGame() } }
+            if (CuePlayer.fromLibrary) TextButton("Back to game music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } }, size = ControlSize.Compact)
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
                 if (MusicPage.queueOpen) MusicPage.devicesOpen = false
                 MusicPage.savePrefs()
             }
             if (Devices.supported) {
-                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide devices" else "Audio output", MusicPage.devicesOpen) {
+                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide output devices" else "Output device", MusicPage.devicesOpen) {
                     MusicPage.devicesOpen = !MusicPage.devicesOpen
                     if (MusicPage.devicesOpen) MusicPage.queueOpen = false
                     MusicPage.savePrefs()
@@ -268,7 +268,7 @@ internal fun MixChip(context: String, from: Track, to: Track) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Image(GlyphPainter(Glyphs.MIX, theme.textColorSecondary), null, Modifier.size(12.dp))
-        Text("Mix · ${t.preset.label} · ${if (t.bars == 1) "1 bar" else "${t.bars} bars"}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+        Text("Transition · ${t.preset.label} · ${transitionLength(t.bars, from)}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
         TextButton("Edit", open, size = ControlSize.Compact)
     }
 }

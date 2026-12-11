@@ -160,5 +160,10 @@ object Glyphs {
     val CHEVRON_DOWN = Glyph(listOf(line(6f, 9.5f, 12f, 15.5f, 18f, 9.5f)))
     val LIST = Glyph(listOf(line(9f, 7f, 19f, 7f), line(9f, 12f, 19f, 12f), line(9f, 17f, 19f, 17f), line(5f, 7f, 6f, 7f), line(5f, 12f, 6f, 12f), line(5f, 17f, 6f, 17f)))
     val COMPACT = Glyph(listOf(line(5f, 7f, 19f, 7f), line(5f, 12f, 19f, 12f), line(5f, 17f, 19f, 17f)))
-    val DISLIKE = Glyph(listOf(GlyphShape(ring(12f, 12f, 8f, 8f), true, false), line(6.5f, 12f, 17.5f, 12f)))
+    val DISLIKE = Glyph(
+        listOf(
+            GlyphShape(floatArrayOf(6.5f, 3.5f, 16.5f, 3.5f, 16.5f, 13.5f, 14.8f, 13.5f, 14.1f, 14.2f, 12f, 20.5f, 10.7f, 20.5f, 9.8f, 19.4f, 9.7f, 18f, 10.4f, 13.5f, 4.6f, 13.5f, 3.4f, 12.3f, 3.4f, 11.3f, 5.2f, 4.5f), true, false),
+            GlyphShape(floatArrayOf(16.5f, 3.5f, 20.5f, 3.5f, 20.5f, 13.5f, 16.5f, 13.5f), true, false),
+        ),
+    )
 }
