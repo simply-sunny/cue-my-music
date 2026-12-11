@@ -82,6 +82,8 @@ object WindowPlacement {
             /^val window = GLFW.glfwGetCurrentContext()
             ^///?}
             if (window == 0L) return Pair(0f, 0f)
+            // Wayland hides window positions and reports an error on every ask; treat it as one display.
+            if (GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND) return direction(0.0, 0.0)
             val x = BufferUtils.createIntBuffer(1)
             val y = BufferUtils.createIntBuffer(1)
             val w = BufferUtils.createIntBuffer(1)
