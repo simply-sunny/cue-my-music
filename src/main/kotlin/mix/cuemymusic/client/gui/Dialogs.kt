@@ -141,9 +141,9 @@ internal fun Dialogs() {
 @Composable
 private fun ResetSettingsDialog(scope: ResetScope) {
     val (name, restored) = when (scope) {
-        ResetScope.MUSIC -> "music" to "Music Frequency, Soundtrack Version, Music Discs and Resume"
+        ResetScope.MUSIC -> "playback" to "Music Frequency, Soundtrack Version, Music Discs and Resume"
         ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness and the Equalizer"
-        ResetScope.REACTIONS -> "effect" to "every setting on the Effects tab"
+        ResetScope.REACTIONS -> "effects" to "every setting on the Effects tab"
     }
     Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {
         when (scope) {

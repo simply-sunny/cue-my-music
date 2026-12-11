@@ -320,7 +320,7 @@ private fun MusicSettings() {
         item {
             revision
             Card {
-                OptionRow("Reset Music Settings", "Your playlists and game playlist changes are kept.") {
+                OptionRow("Reset Playback Settings", "Your playlists and game playlist changes are kept.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.MUSIC) })
                 }
             }
@@ -566,7 +566,7 @@ private fun ReactionSettings() {
         item {
             revision
             Card {
-                OptionRow("Reset Reaction Settings", "Restores every setting on this tab.") {
+                OptionRow("Reset Effects Settings", "Restores every setting on this tab.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.REACTIONS) })
                 }
             }
