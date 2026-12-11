@@ -313,8 +313,9 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             Text(
                 collection.title,
                 modifier = if (playlist != null) Modifier.clickable { edit() } else Modifier,
-                style = OneConfigTheme.typography.display,
-                maxLines = 1,
+                // A side panel leaves little room, so the title drops a size and may wrap.
+                style = if (MusicPage.queueOpen || MusicPage.devicesOpen) OneConfigTheme.typography.titleLarge else OneConfigTheme.typography.display,
+                maxLines = if (MusicPage.queueOpen || MusicPage.devicesOpen) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             playlist?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = theme.textColorSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -325,7 +326,7 @@ private fun Header(collection: Collection, tracks: List<Track>) {
         Row(Modifier.padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
                 Pools.revision
-                TooltipBox("Picks up where this pool left off when you come back to it.") {
+                TooltipBox("Picks up where this game playlist left off when you come back to it.") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Resume", color = theme.textColorSecondary)
                         Switch(Pools.resumes(pool), { Pools.setResume(pool, it) }, label = "Resume", stateLabel = false)
