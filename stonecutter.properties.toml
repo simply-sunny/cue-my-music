@@ -17,6 +17,7 @@ mod.mc_compat = "1.8.9"
 
 deps.oneconfig = "1.11.2"
 deps.polycompose = "3.1.5"
+deps.pylon = "0.3.2"
 deps.feather_build = "2"
 deps.osl_version = "0.21.0"
 deps.evergreenhud = "7NLFQkJK"
