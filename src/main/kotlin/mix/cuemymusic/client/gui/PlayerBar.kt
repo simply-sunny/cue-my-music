@@ -217,7 +217,8 @@ private fun RowScope.Volume(compact: MutableState<Boolean>) {
         slider(Modifier.weight(1f).widthIn(max = 120.dp).volumeRoom(compact))
         return
     }
-    AnchoredPopupButton(GlyphPainter(speaker, Color.White), "Volume", placement = Placement.AboveCenter) {
+    // The gap lifts the panel clear of the bar's top divider.
+    AnchoredPopupButton(GlyphPainter(speaker, Color.White), "Volume", placement = Placement.AboveCenter, gap = 24.dp) {
         // An outer width wins over the menu's 170dp minimum, so the panel hugs the slider.
         MenuSurface(Modifier.width(40.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
