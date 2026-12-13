@@ -18,6 +18,11 @@ import androidx.compose.foundation.combinedClickable
 import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import org.polyfrost.oneconfig.api.ui.v1.components.AnchoredPopupButton
+import org.polyfrost.oneconfig.api.ui.v1.components.Placement
+import org.polyfrost.oneconfig.api.ui.v1.components.MenuSurface
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -58,10 +63,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -153,7 +160,10 @@ internal fun NowPlaying() {
             Progress(track)
         }
         }
+        val compact = remember { mutableStateOf(false) }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            // Leads the row so the spare room sits left of the buttons, not inside their spacing.
+            if (compact.value) Spacer(Modifier.weight(1f).volumeRoom(compact))
             if (CuePlayer.fromLibrary) TextButton("Back to game music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } }, size = ControlSize.Compact)
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
@@ -167,7 +177,7 @@ internal fun NowPlaying() {
                     MusicPage.savePrefs()
                 }
             }
-            Volume()
+            Volume(compact)
         }
     }
 }
@@ -179,26 +189,60 @@ private fun IdleStatus() {
 }
 
 @Composable
-private fun RowScope.Volume() {
+private fun RowScope.Volume(compact: MutableState<Boolean>) {
     MusicPage.clock.intValue
     var dragging by remember { mutableStateOf<Float?>(null) }
     val muted = CuePlayer.muted
-    GlyphButton(if (muted) Glyphs.SPEAKER_MUTED else Glyphs.SPEAKER, if (muted) "Unmute" else "Mute", false) { CuePlayer.toggleMute() }
-    Slider(
-        value = dragging ?: CuePlayer.volumeTarget?.toFloat() ?: musicVolume(),
-        onValueChange = {
-            dragging = it
-            CuePlayer.glideVolume(it.toDouble())
-        },
-        onValueChangeFinished = {
-            dragging?.let { CuePlayer.glideVolume(it.toDouble(), save = true) }
-            dragging = null
-        },
-        modifier = Modifier.weight(1f, fill = false).widthIn(min = 64.dp, max = 120.dp),
-        size = ControlSize.Compact,
-        contentDescription = "Music volume",
-        sound = null,
-    )
+    val speaker = if (muted) Glyphs.SPEAKER_MUTED else Glyphs.SPEAKER
+    val mute = if (muted) "Unmute" else "Mute"
+    val slider = @Composable { modifier: Modifier ->
+        Slider(
+            value = dragging ?: CuePlayer.volumeTarget?.toFloat() ?: musicVolume(),
+            onValueChange = {
+                dragging = it
+                CuePlayer.glideVolume(it.toDouble())
+            },
+            onValueChangeFinished = {
+                dragging?.let { CuePlayer.glideVolume(it.toDouble(), save = true) }
+                dragging = null
+            },
+            modifier = modifier,
+            size = ControlSize.Compact,
+            contentDescription = "Music volume",
+            sound = null,
+        )
+    }
+    if (!compact.value) {
+        GlyphButton(speaker, mute, false) { CuePlayer.toggleMute() }
+        slider(Modifier.weight(1f).widthIn(max = 120.dp).volumeRoom(compact))
+        return
+    }
+    AnchoredPopupButton(GlyphPainter(speaker, Color.White), "Volume", placement = Placement.AboveCenter) {
+        // An outer width wins over the menu's 170dp minimum, so the panel hugs the slider.
+        MenuSurface(Modifier.width(40.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // The knob hangs past the track end by its radius, so the top needs the extra room.
+                slider(Modifier.padding(top = 12.dp, bottom = 2.dp).height(120.dp).vertical())
+                GlyphButton(speaker, mute, false) { CuePlayer.toggleMute() }
+            }
+        }
+    }
+}
+
+/** Flips to the compact volume below 80dp of room; the gap up to 88dp stops it flipping back and forth at the edge. */
+@Composable
+private fun Modifier.volumeRoom(compact: MutableState<Boolean>): Modifier {
+    val density = LocalDensity.current
+    return onSizeChanged {
+        val w = with(density) { it.width.toDp() }
+        if (compact.value) { if (w >= 88.dp) compact.value = false } else if (w < 80.dp) compact.value = true
+    }
+}
+
+/** Lays the child out turned a quarter-turn, so a horizontal slider stands upright. */
+private fun Modifier.vertical() = layout { m, c ->
+    val p = m.measure(Constraints(minWidth = c.minHeight, maxWidth = c.maxHeight, minHeight = c.minWidth, maxHeight = c.maxWidth))
+    layout(p.height, p.width) { p.placeWithLayer((p.height - p.width) / 2, (p.width - p.height) / 2) { rotationZ = -90f } }
 }
 
 @Composable
