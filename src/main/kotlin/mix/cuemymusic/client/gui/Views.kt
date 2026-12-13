@@ -622,7 +622,7 @@ internal fun SearchResults(query: String) {
             for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
             if (others.isNotEmpty()) {
                 item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
-                for ((index, track) in others.withIndex()) item(key = "s:${track.id}") { SearchSong(index, track, null, others) }
+                for ((index, track) in others.withIndex()) item(key = "s:${track.id}") { SearchSong(index, track, null) }
             }
         }
     }
@@ -664,7 +664,7 @@ private fun AlbumResult(found: Found) {
                 Text(collection.title, style = OneConfigTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${collection.kind()} · ${collection.byline()}", color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            for (index in found.picks) SearchSong(index, found.tracks[index], collection, found.tracks)
+            for (index in found.picks) SearchSong(index, found.tracks[index], collection)
             if (found.tracks.size > found.picks.size) {
                 Text(
                     "Show all ${found.tracks.size}",
@@ -679,12 +679,12 @@ private fun AlbumResult(found: Found) {
 
 /** A song in the search results, numbered under its album or with its artist on its own. */
 @Composable
-private fun SearchSong(index: Int, track: Track, collection: Collection?, tracks: List<Track>) {
+private fun SearchSong(index: Int, track: Track, collection: Collection?) {
     val theme = OneConfigTheme.current
     val current = CuePlayer.nowPlaying == track
     Row(
         Modifier.fillMaxWidth().height(if (collection == null) 48.dp else 36.dp).clip(RoundedCornerShape(8.dp))
-            .clickable { CuePlayer.play(collection?.key ?: CuePlayer.SEARCH, tracks, index) }
+            .clickable { CuePlayer.playOne(track) }
             .contextMenu(entries = { trackMenu(track, collection, index) })
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -346,6 +346,13 @@ object CuePlayer {
         start(item.track, 0.0)
     }
 
+    /** Plays one song now; the queue and the playing list carry on after it. */
+    fun playOne(track: Track) {
+        if (current == null || listKey == GAME || listKey == PREVIEW) return play(SEARCH, listOf(track), 0)
+        explicit()
+        start(track, 0.0)
+    }
+
     fun playListIndex(at: Int) {
         if (at !in list.indices) return
         index = at
