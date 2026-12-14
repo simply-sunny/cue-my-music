@@ -27,6 +27,9 @@ internal class Blend(
     private val echo = FloatArray(echoFrames * channels)
     private var echoAt = 0
     private var elapsed = 0L
+    private var leftBuf = FloatArray(0)
+    private var rightBuf = FloatArray(0)
+    private var mixBuf = FloatArray(0)
     var outgoingDone = false
         private set
 
@@ -35,19 +38,32 @@ internal class Blend(
     /** How much of the outgoing song is still wanted: none once the overlap itself is over. */
     val outgoingFrames: Long get() = (lengthFrames - elapsed).coerceAtLeast(0)
 
+    private fun copyInto(buf: FloatArray, src: FloatArray?, need: Int): FloatArray {
+        val out = if (buf.size < need) FloatArray(need) else buf
+        if (src == null) {
+            out.fill(0f, 0, need)
+        } else {
+            val len = minOf(src.size, need)
+            System.arraycopy(src, 0, out, 0, len)
+            if (len < need) out.fill(0f, len, need)
+        }
+        return out
+    }
+
     /** Mixes the next `frames` of both songs. A null outgoing chunk means that song has ended. */
     fun mix(outgoing: FloatArray?, frames: Int): FloatArray? {
         val inChunk = incoming.read(frames)
         val n = maxOf(outgoing?.size ?: 0, inChunk?.size ?: 0) / channels
         if (n == 0) return null
-        val left = outgoing?.copyOf(n * channels) ?: FloatArray(n * channels)
-        val right = inChunk?.copyOf(n * channels) ?: FloatArray(n * channels)
+        val need = n * channels
+        val left = copyInto(leftBuf, outgoing, need).also { leftBuf = it }
+        val right = copyInto(rightBuf, inChunk, need).also { rightBuf = it }
         if (outgoing == null) outgoingDone = true
         val pMid = progress(elapsed + n / 2)
         loop(left, n, pMid)
         filters(left, right, n, pMid)
         val send = t.echoSend(pMid)
-        val mixed = FloatArray(n * channels)
+        val mixed = (if (mixBuf.size == need) mixBuf else FloatArray(need)).also { mixBuf = it }
         for (f in 0 until n) {
             val p = progress(elapsed + f)
             val gOut = if (elapsed + f >= lengthFrames) 0f else t.outGain(p)

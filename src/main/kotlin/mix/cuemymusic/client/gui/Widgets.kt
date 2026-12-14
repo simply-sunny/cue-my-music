@@ -55,6 +55,7 @@ import kotlin.math.sqrt
 
 class GlyphPainter(private val glyph: Glyph, private val color: Color) : Painter() {
     override val intrinsicSize: Size = Size(24f, 24f)
+    private val path = Path()
 
     override fun DrawScope.onDraw() {
         val pixels = if (pixelTheme()) PIXEL_GLYPHS[glyph] else null
@@ -64,7 +65,7 @@ class GlyphPainter(private val glyph: Glyph, private val color: Color) : Painter
     private fun DrawScope.drawShapes() {
         val unit = size.minDimension / 24f
         for (shape in glyph.shapes) {
-            val path = Path()
+            path.reset()
             path.moveTo(shape.points[0] * unit, shape.points[1] * unit)
             for (i in 2 until shape.points.size step 2) path.lineTo(shape.points[i] * unit, shape.points[i + 1] * unit)
             if (shape.closed) path.close()
@@ -77,13 +78,18 @@ class GlyphPainter(private val glyph: Glyph, private val color: Color) : Painter
     }
 
     // Cells are whole screen pixels so the edges stay sharp, and the grid sits a little inside its box.
-    private fun DrawScope.drawPixels(rows: List<String>) {
-        val cell = glyphCell(size.minDimension)
+    private fun DrawScope.drawPixels(rows: IntArray) {
+        val cell = glyphCell(size.minDimension).toFloat()
         val left = ((size.width - cell * PIXEL_GRID) / 2f).roundToInt()
         val top = ((size.height - cell * PIXEL_GRID) / 2f).roundToInt()
-        rows.forEachIndexed { y, row ->
-            row.forEachIndexed { x, pixel ->
-                if (pixel == '#') drawRect(color, Offset((left + x * cell).toFloat(), (top + y * cell).toFloat()), Size(cell.toFloat(), cell.toFloat()))
+        for (y in rows.indices) {
+            val row = rows[y]
+            var x = 0
+            while (x < PIXEL_GRID) {
+                if ((row and (1 shl (PIXEL_GRID - 1 - x))) == 0) { x++; continue }
+                val start = x
+                while (x < PIXEL_GRID && (row and (1 shl (PIXEL_GRID - 1 - x))) != 0) x++
+                drawRect(color, Offset(left + start * cell, top + y * cell), Size((x - start) * cell, cell))
             }
         }
     }

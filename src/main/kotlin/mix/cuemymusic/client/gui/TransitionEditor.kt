@@ -225,6 +225,7 @@ private fun Waveforms(from: Track, to: Track, a: Analysis.Info?, b: Analysis.Inf
     }
     val accent = OneConfigTheme.accent
     val now = CuePlayer.current
+    val lanePath = remember { Path() }
     Canvas(Modifier.fillMaxWidth().height((WAVE_HEIGHT * 2 + GAP).dp).clip(RoundedCornerShape(12.dp)).background(theme.componentBackground)) {
         val position = frame.let { CuePlayer.position }
         val margin = plan.length * 0.4 + 2.0
@@ -236,10 +237,10 @@ private fun Waveforms(from: Track, to: Track, a: Analysis.Info?, b: Analysis.Inf
         fun x(outTime: Double) = ((outTime - viewStart) * pps).toFloat()
         val x0 = x(plan.outStart)
         val x1 = x(plan.outStart + plan.length)
-        beats(a, viewStart, viewLength, pps, half, gap, theme.borderColor, plan)
+        beats(a, viewStart, viewLength, pps, half, gap, theme.borderColor)
         waveform(a, 0f, half, pps, viewStart, 1.0, 0.0, (a?.seconds ?: from.seconds), x0, x1, accent, theme.textColorSecondary, theme.textColor, false)
         waveform(b, half + gap, half, pps, viewStart, plan.ratio, plan.inStart - plan.outStart * plan.ratio, (b?.seconds ?: to.seconds), x0, x1, accent, theme.textColorSecondary, theme.textColor, true)
-        lanes(plan, t, x0, x1, half, gap)
+        lanes(t, x0, x1, half, gap, lanePath)
         if (playing && now != null) {
             val outTime = if (now == from) position else plan.outStart + (position - plan.inStart) / plan.ratio
             val px = x(outTime)
@@ -248,7 +249,7 @@ private fun Waveforms(from: Track, to: Track, a: Analysis.Info?, b: Analysis.Inf
     }
 }
 
-private fun DrawScope.beats(a: Analysis.Info?, viewStart: Double, viewLength: Double, pps: Float, half: Float, gap: Float, color: Color, plan: Plan) {
+private fun DrawScope.beats(a: Analysis.Info?, viewStart: Double, viewLength: Double, pps: Float, half: Float, gap: Float, color: Color) {
     if (a == null || !a.hasBeat) return
     var n = Math.ceil((viewStart - a.firstBeat) / a.beat).toInt().coerceAtLeast(0)
     while (true) {
@@ -288,11 +289,11 @@ private fun DrawScope.waveform(
     }
 }
 
-private fun DrawScope.lanes(plan: Plan, t: Transition, x0: Float, x1: Float, half: Float, gap: Float) {
+private fun DrawScope.lanes(t: Transition, x0: Float, x1: Float, half: Float, gap: Float, path: Path) {
     val w = x1 - x0
     val stroke = Stroke(width = 3f)
     fun curve(color: Color, top: Float, f: (Float) -> Float) {
-        val path = Path()
+        path.reset()
         for (s in 0..CURVE_STEPS) {
             val p = s / CURVE_STEPS.toFloat()
             val y = top + half * (1f - f(p).coerceIn(0f, 1f) * CURVE_INSET) - half * (1f - CURVE_INSET) / 2

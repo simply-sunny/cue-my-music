@@ -305,7 +305,5 @@ object Focus {
     private const val FADE_IN = 0.1f
     private const val FADE_OUT = 0.35f
     private const val PERCENT = 100f
-    private const val MIN_EFFECT = 0.002f
     private const val OPEN_HZ = 20_000.0
-    private const val CLOSED_HZ = 600f
 }

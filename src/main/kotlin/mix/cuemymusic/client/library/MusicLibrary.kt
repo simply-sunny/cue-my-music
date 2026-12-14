@@ -186,58 +186,7 @@ object MusicLibrary {
                 val resource = soundCache[path] ?: resources.getResource(path).orElse(null) ?: continue
                 sources[id] = resource
             }
-            val next = LinkedHashMap<Identifier, Track>(sources.size)
-            for ((path, entry) in Catalog.TRACKS) {
-                val id = mcId(path)
-                if (sources[id]?.sourcePackId() != VANILLA) continue
-                next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
-            }
-            if (CueConfig.musicDiscs) {
-                for ((path, entry) in Catalog.DISC_TRACKS) {
-                    val id = mcId(path)
-                    if (sources[id]?.sourcePackId() != VANILLA) continue
-                    next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
-                }
-            }
-            addDownloaded(next, sources.keys)
-            val nextPacks = LinkedHashMap<String, PackInfo>()
-            val manifests = manifests(sources)
-            val order = albumOrder(manifests)
-            val rest = sources.keys.filter { it !in next }.sortedWith(
-                compareBy<Identifier>({ sources.getValue(it).sourcePackId() != VANILLA }, { sources.getValue(it).sourcePackId() }, { order[it.toString()] ?: Int.MAX_VALUE }, { it.toString() }),
-            )
-            val toMeasure = ArrayList<Triple<Track, Resource, String>>()
-            for (id in rest) {
-                val resource = sources.getValue(id)
-                val packId = resource.sourcePackId()
-                val song = manifests[id.namespace]?.takeIf { it.first == packId }?.second?.tracks?.get(id.toString())
-                val title = song?.title ?: Catalog.titleFromPath(id.path)
-                val seconds = measured[PackTrack(packId, id)] ?: song?.seconds ?: Double.NaN
-                val track = if (packId == VANILLA) {
-                    Track(id, title, Catalog.UNKNOWN_ARTIST, Catalog.UNKNOWN_ALBUM.name, Art.block(Catalog.UNKNOWN_ALBUM.texture), null, seconds)
-                } else {
-                    val pack = nextPacks.getOrPut(packId) { pack(resource.source()) }
-                    val artist = song?.artist ?: pack.author ?: Catalog.UNKNOWN_ARTIST
-                    Track(id, title, artist, song?.album ?: pack.name, cover(song?.cover) ?: pack.art, pack.id, seconds, song?.primaryArtist ?: artist)
-                }
-                next[id] = track
-                if (measured[PackTrack(packId, id)] == null) toMeasure.add(Triple(track, resource, packId))
-            }
-            packCache.keys.retainAll(nextPacks.keys)
-            measured.keys.retainAll { key -> sources[key.location]?.sourcePackId() == key.packId }
-            tracks = next
-            sounds = found
-            all = next.values.toList()
-            packs = nextPacks.values.toList()
-            lists = buildLists(manifests, next)
-            loaded = appliedOnce || next.isNotEmpty()
-            for ((track, resource, packId) in toMeasure) measure(track, resource, packId, gen)
-            Pools.rebuild(sources)
-            CuePlayer.onLibraryRefreshed()
-            if (loaded) CuePlayer.restoreSession()
-            MusicPage.reconcileLibrary()
-            revision++
-            CuePlayer.release(CuePlayer.Hold.RELOAD)
+            finishRefresh(sources, found, { it.sourcePackId() }, { _, resource -> pack(resource.source()) }, gen)
         } finally {
             refreshing = false
         }
@@ -252,13 +201,7 @@ object MusicLibrary {
         val name = serverName ?: PackNames.prettify(raw.ifBlank { id })
         val author = description.takeIf { it.isNotEmpty() }?.let(PackNames::author)
         val icon = runCatching { source.getRootResource("pack.png")?.get()?.use { it.readBytes() } }.getOrNull()
-        val cached = packCache[id]
-        if (cached != null && cached.info.name == name && cached.info.author == author && bytesEqual(cached.icon, icon)) {
-            return cached.info
-        }
-        val info = PackInfo(id, name, author, icon?.let { Art.image("pack/$id/${revision + 1}", it) } ?: Art.NONE)
-        packCache[id] = CachedPack(info, icon)
-        return info
+        return cachedPack(id, name, author, icon)
     }
     //?} else {
     /*internal fun collectSounds(
@@ -313,72 +256,12 @@ object MusicLibrary {
                 sources[id] = resource
                 unmeasured.add(resource)
             }
-            val next = LinkedHashMap<Identifier, Track>(sources.size)
-            for ((path, entry) in Catalog.TRACKS) {
-                val id = mcId(Catalog.resolveTrackPath(path))
-                if (sources[id]?.let(::isVanilla189) != true) continue
-                next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
-            }
-            for ((path, entry) in Catalog.TRACKS) {
-                val id = mcId(path)
-                if (id in next || sources[id]?.let(::isVanilla189) != true) continue
-                next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
-            }
-            if (CueConfig.musicDiscs) {
-                for ((path, entry) in Catalog.DISC_TRACKS) {
-                    val id = mcId(path)
-                    if (sources[id]?.let(::isVanilla189) != true) continue
-                    next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
-                }
-            }
-            addDownloaded(next, sources.keys)
-            val nextPacks = LinkedHashMap<String, PackInfo>()
-            val manifests = manifests(sources)
-            val order = albumOrder(manifests)
-            val rest = sources.keys.filter { it !in next }.sortedWith(
-                compareBy<Identifier>({ !isVanilla189(sources.getValue(it)) }, { sources.getValue(it).sourceName }, { order[it.toString()] ?: Int.MAX_VALUE }, { it.toString() }),
+            finishRefresh(
+                sources, found,
+                { if (isVanilla189(it)) VANILLA else it.sourceName },
+                { packId, _ -> pack189(packId, selectedPacks[packId], serverPack?.takeIf { it.name == packId }) },
+                gen, unmeasured,
             )
-            val toMeasure = ArrayList<Triple<Track, Resource, String>>()
-            for (id in rest) {
-                val resource = sources.getValue(id)
-                val vanilla = isVanilla189(resource)
-                val packId = if (vanilla) VANILLA else resource.sourceName
-                val song = if (vanilla) null else manifests[id.namespace]?.takeIf { it.first == packId }?.second?.tracks?.get(id.toString())
-                val title = song?.title ?: Catalog.titleFromPath(id.path)
-                val seconds = measured[PackTrack(packId, id)] ?: song?.seconds ?: Double.NaN
-                val track = if (vanilla) {
-                    Track(id, title, Catalog.UNKNOWN_ARTIST, Catalog.UNKNOWN_ALBUM.name, Art.block(Catalog.UNKNOWN_ALBUM.texture), null, seconds)
-                } else {
-                    val pack = nextPacks.getOrPut(packId) {
-                        pack189(packId, selectedPacks[packId], serverPack?.takeIf { it.name == packId })
-                    }
-                    val artist = song?.artist ?: pack.author ?: Catalog.UNKNOWN_ARTIST
-                    Track(id, title, artist, song?.album ?: pack.name, cover(song?.cover) ?: pack.art, pack.id, seconds, song?.primaryArtist ?: artist)
-                }
-                next[id] = track
-                if (measured[PackTrack(packId, id)] == null) toMeasure.add(Triple(track, resource, packId))
-            }
-            packCache.keys.retainAll(nextPacks.keys)
-            measured.keys.retainAll { key ->
-                val source = sources[key.location] ?: return@retainAll false
-                (if (isVanilla189(source)) VANILLA else source.sourceName) == key.packId
-            }
-            tracks = next
-            sounds = found
-            all = next.values.toList()
-            packs = nextPacks.values.toList()
-            lists = buildLists(manifests, next)
-            loaded = appliedOnce || next.isNotEmpty()
-            for ((track, resource, packId) in toMeasure) {
-                measure(track, resource, packId, gen)
-                unmeasured.remove(resource)
-            }
-            Pools.rebuild(sources)
-            CuePlayer.onLibraryRefreshed()
-            if (loaded) CuePlayer.restoreSession()
-            MusicPage.reconcileLibrary()
-            revision++
-            CuePlayer.release(CuePlayer.Hold.RELOAD)
         } finally {
             unmeasured.forEach { runCatching { it.asStream().close() } }
             refreshing = false
@@ -395,15 +278,85 @@ object MusicLibrary {
         val icon = runCatching {
             (server ?: entry?.open())?.getResource(mcId("pack.png"))?.use { it.readBytes() }
         }.getOrNull()
-        val cached = packCache[id]
-        if (cached != null && cached.info.name == name && cached.info.author == author && bytesEqual(cached.icon, icon)) {
-            return cached.info
-        }
-        val info = PackInfo(id, name, author, icon?.let { Art.image("pack/$id/${revision + 1}", it) } ?: Art.NONE)
-        packCache[id] = CachedPack(info, icon)
-        return info
+        return cachedPack(id, name, author, icon)
     }*/
     //?}
+
+    private fun cachedPack(id: String, name: String, author: String?, icon: ByteArray?): PackInfo {
+        val cached = packCache[id]
+        if (cached != null && cached.info.name == name && cached.info.author == author && bytesEqual(cached.icon, icon)) return cached.info
+        return PackInfo(id, name, author, icon?.let { Art.image("pack/$id/${revision + 1}", it) } ?: Art.NONE).also {
+            packCache[id] = CachedPack(it, icon)
+        }
+    }
+
+    private fun addVanilla(next: MutableMap<Identifier, Track>, path: String, entry: Catalog.Entry, sources: Map<Identifier, Resource>, packIdOf: (Resource) -> String) {
+        val id = mcId(path)
+        if (id !in next && sources[id]?.let(packIdOf) == VANILLA) {
+            next[id] = Track(id, entry.title, entry.artist, entry.album.name, Art.block(entry.texture ?: entry.album.texture), null, entry.seconds)
+        }
+    }
+
+    private fun finishRefresh(
+        sources: Map<Identifier, Resource>,
+        found: Map<Identifier, Sound>,
+        packIdOf: (Resource) -> String,
+        packInfoOf: (String, Resource) -> PackInfo,
+        gen: Int,
+        unmeasured: MutableSet<Resource>? = null,
+    ) {
+        val next = LinkedHashMap<Identifier, Track>(sources.size)
+        //? if = 1.8.9 {
+        /*for ((path, entry) in Catalog.TRACKS) addVanilla(next, Catalog.resolveTrackPath(path), entry, sources, packIdOf)*/
+        //?}
+        for ((path, entry) in Catalog.TRACKS) addVanilla(next, path, entry, sources, packIdOf)
+        if (CueConfig.musicDiscs) {
+            for ((path, entry) in Catalog.DISC_TRACKS) addVanilla(next, path, entry, sources, packIdOf)
+        }
+        addDownloaded(next, sources.keys)
+        val nextPacks = LinkedHashMap<String, PackInfo>()
+        val manifests = manifests(sources)
+        val order = albumOrder(manifests)
+        val rest = sources.keys.filter { it !in next }.sortedWith(
+            compareBy<Identifier>({ packIdOf(sources.getValue(it)) != VANILLA }, { packIdOf(sources.getValue(it)) }, { order[it.toString()] ?: Int.MAX_VALUE }, { it.toString() }),
+        )
+        val toMeasure = ArrayList<Triple<Track, Resource, String>>()
+        for (id in rest) {
+            val resource = sources.getValue(id)
+            val packId = packIdOf(resource)
+            val vanilla = packId == VANILLA
+            val song = if (vanilla) null else manifests[id.namespace]?.takeIf { it.first == packId }?.second?.tracks?.get(id.toString())
+            val title = song?.title ?: Catalog.titleFromPath(id.path)
+            val seconds = measured[PackTrack(packId, id)] ?: song?.seconds ?: Double.NaN
+            val track = if (vanilla) {
+                Track(id, title, Catalog.UNKNOWN_ARTIST, Catalog.UNKNOWN_ALBUM.name, Art.block(Catalog.UNKNOWN_ALBUM.texture), null, seconds)
+            } else {
+                val pack = nextPacks.getOrPut(packId) { packInfoOf(packId, resource) }
+                val artist = song?.artist ?: pack.author ?: Catalog.UNKNOWN_ARTIST
+                Track(id, title, artist, song?.album ?: pack.name, cover(song?.cover) ?: pack.art, pack.id, seconds, song?.primaryArtist ?: artist)
+            }
+            next[id] = track
+            if (measured[PackTrack(packId, id)] == null) toMeasure.add(Triple(track, resource, packId))
+        }
+        packCache.keys.retainAll(nextPacks.keys)
+        measured.keys.retainAll { key -> sources[key.location]?.let(packIdOf) == key.packId }
+        tracks = next
+        sounds = found
+        all = next.values.toList()
+        packs = nextPacks.values.toList()
+        lists = buildLists(manifests, next)
+        loaded = appliedOnce || next.isNotEmpty()
+        for ((track, resource, packId) in toMeasure) {
+            measure(track, resource, packId, gen)
+            unmeasured?.remove(resource)
+        }
+        Pools.rebuild(sources)
+        CuePlayer.onLibraryRefreshed()
+        if (loaded) CuePlayer.restoreSession()
+        MusicPage.reconcileLibrary()
+        revision++
+        CuePlayer.release(CuePlayer.Hold.RELOAD)
+    }
 
     /** Songs fetched by [SongStore] for versions this game lacks, described like the game's own. */
     private fun addDownloaded(next: MutableMap<Identifier, Track>, game: Set<Identifier>) {

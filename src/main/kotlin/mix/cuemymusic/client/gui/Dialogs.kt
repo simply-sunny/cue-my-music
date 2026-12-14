@@ -245,6 +245,15 @@ private fun DetailsDialog(playlist: Playlists.Playlist) {
         removeCover -> Art.NONE
         else -> playlist.cover
     }
+    val choosePhoto = {
+        pickImage { bytes, error ->
+            problem = error
+            if (bytes != null) {
+                cover = bytes
+                removeCover = false
+            }
+        }
+    }
     ModalDialog(
         onDismiss = ::close,
         width = 560.dp,
@@ -259,25 +268,9 @@ private fun DetailsDialog(playlist: Playlists.Playlist) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Cover(shownArt, 160.dp, Glyphs.NOTE, Modifier.clip(RoundedCornerShape(12.dp)).clickable {
-                    pickImage { bytes, error ->
-                        problem = error
-                        if (bytes != null) {
-                            cover = bytes
-                            removeCover = false
-                        }
-                    }
-                })
+                Cover(shownArt, 160.dp, Glyphs.NOTE, Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = choosePhoto))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton("Choose photo", {
-                        pickImage { bytes, error ->
-                            problem = error
-                            if (bytes != null) {
-                                cover = bytes
-                                removeCover = false
-                            }
-                        }
-                    })
+                    TextButton("Choose photo", choosePhoto)
                     if (shownArt != Art.NONE && (cover != null || playlist.cover != Art.NONE)) {
                         TextButton("Remove", {
                             cover = null

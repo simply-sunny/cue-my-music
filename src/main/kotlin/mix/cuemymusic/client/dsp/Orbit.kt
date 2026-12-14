@@ -114,13 +114,13 @@ class Orbit(private val channels: Int, private val rate: Double) {
                 val delay = min(far * earDelay, (RING - 2).toFloat())
                 val whole = delay.toInt()
                 val part = delay - whole
-                val x = ring[ear][(at - whole + RING) % RING] * (1 - part) + ring[ear][(at - whole - 1 + RING) % RING] * part
+                val x = ring[ear][(at - whole) and MASK] * (1 - part) + ring[ear][(at - whole - 1) and MASK] * part
                 low[ear] += behindCut * (x - low[ear])
                 val direct = (x + (low[ear] - x) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind) * (1 - AWAY_LOSS * away)
                 val wet = direct * DIRECT + rooms[ear].next(mid) * room * (1 - AWAY_DRY * away)
                 samples[frame * 2 + ear] = dry[ear] + (wet - dry[ear]) * mix
             }
-            at = (at + 1) % RING
+            at = (at + 1) and MASK
         }
         // Faded out: forget the room, so switching back on doesn't replay an old tail.
         if (mix == 0f) rooms.forEach(Room::clear)
@@ -128,6 +128,7 @@ class Orbit(private val channels: Int, private val rate: Double) {
 
     private companion object {
         const val RING = 128
+        const val MASK = RING - 1
         const val EASE_SECONDS = 0.05
         const val GLIDE_SECONDS = 0.02
         const val BEHIND_HZ = 3500.0
@@ -163,17 +164,19 @@ private class Room(private val rate: Double, private val spread: Int) {
         var out = 0f
         for (i in combs.indices) {
             val buffer = combs[i]
-            val echo = buffer[combAt[i]]
+            val p = combAt[i]
+            val echo = buffer[p]
             damped[i] += (echo - damped[i]) * (1 - DAMP)
-            buffer[combAt[i]] = input + damped[i] * FEEDBACK
-            combAt[i] = (combAt[i] + 1) % buffer.size
+            buffer[p] = input + damped[i] * FEEDBACK
+            combAt[i] = if (p + 1 == buffer.size) 0 else p + 1
             out += echo
         }
         for (i in passes.indices) {
             val buffer = passes[i]
-            val held = buffer[passAt[i]]
-            buffer[passAt[i]] = out + held * 0.5f
-            passAt[i] = (passAt[i] + 1) % buffer.size
+            val p = passAt[i]
+            val held = buffer[p]
+            buffer[p] = out + held * 0.5f
+            passAt[i] = if (p + 1 == buffer.size) 0 else p + 1
             out = held - out * 0.5f
         }
         return out

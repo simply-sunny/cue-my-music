@@ -168,20 +168,22 @@ object Analysis {
         return Info(r.seconds, r.bpm, r.firstBeat, r.key, r.low, r.mid, r.high)
     }
 
-    private fun file(location: Identifier) = DIR.resolve(location.toString().replace(Regex("[^A-Za-z0-9._-]"), "_") + ".json")
+    private val SAFE_NAME = Regex("[^A-Za-z0-9._-]")
+    private val B64_DEC = Base64.getDecoder()
+    private val B64_ENC = Base64.getEncoder()
+
+    private fun file(location: Identifier) = DIR.resolve(location.toString().replace(SAFE_NAME, "_") + ".json")
 
     private fun load(location: Identifier): Info? {
         val root = Store.read(file(location)) ?: return null
         if (root["analysis"]?.asInt != VERSION) return null
-        val encoder = Base64.getDecoder()
         return Info(
             root["seconds"].asDouble, root["bpm"].asDouble, root["firstBeat"].asDouble, root["key"]?.takeIf { !it.isJsonNull }?.asString,
-            encoder.decode(root["low"].asString), encoder.decode(root["mid"].asString), encoder.decode(root["high"].asString),
+            B64_DEC.decode(root["low"].asString), B64_DEC.decode(root["mid"].asString), B64_DEC.decode(root["high"].asString),
         )
     }
 
     private fun save(location: Identifier, info: Info) {
-        val encoder = Base64.getEncoder()
         Files.createDirectories(DIR)
         Store.write(file(location), JsonObject().apply {
             addProperty("analysis", VERSION)
@@ -189,9 +191,9 @@ object Analysis {
             addProperty("bpm", info.bpm)
             addProperty("firstBeat", info.firstBeat)
             info.key?.let { addProperty("key", it) }
-            addProperty("low", encoder.encodeToString(info.low))
-            addProperty("mid", encoder.encodeToString(info.mid))
-            addProperty("high", encoder.encodeToString(info.high))
+            addProperty("low", B64_ENC.encodeToString(info.low))
+            addProperty("mid", B64_ENC.encodeToString(info.mid))
+            addProperty("high", B64_ENC.encodeToString(info.high))
         })
     }
 

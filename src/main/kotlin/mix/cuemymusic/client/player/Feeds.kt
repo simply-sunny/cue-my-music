@@ -27,6 +27,9 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     private var buffered = FloatArray(0)
     private var offset = 0
     private var done = false
+    //? if > 1.8.9 {
+    private val collector = Collector()
+    //?}
 
     var position = 0L
         private set
@@ -181,11 +184,11 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     //? if > 1.8.9 {
     private fun decode(): FloatArray? {
         if (stream is FloatSampleSource) {
-            val collected = Collector()
-            while (collected.size == 0) {
-                if (!stream.readChunk(collected)) break
+            collector.size = 0
+            while (collector.size == 0) {
+                if (!stream.readChunk(collector)) break
             }
-            return if (collected.size == 0) null else collected.data.copyOf(collected.size - collected.size % channels)
+            return if (collector.size == 0) null else collector.data.copyOf(collector.size - collector.size % channels)
         }
         val bytes = stream.read(CHUNK_FRAMES * channels * 2) ?: return null
         if (bytes.remaining() < channels * 2) return null
@@ -206,6 +209,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     }*/
     //?}
 
+    //? if > 1.8.9 {
     private class Collector : FloatConsumer {
         var data = FloatArray(CHUNK_FRAMES * 2)
         var size = 0
@@ -215,6 +219,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
             data[size++] = value
         }
     }
+    //?}
 }
 
 /**

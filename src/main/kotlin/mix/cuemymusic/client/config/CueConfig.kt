@@ -241,7 +241,12 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
             eq14000 = value[5]
         }
 
-    val eqGains: FloatArray get() = if (eqEnabled) eqGainsRaw else FloatArray(EqPresets.BANDS)
+    val eqGains: FloatArray get() = if (eqEnabled) eqGainsRaw else FLAT_EQ
+
+    internal fun readEq(out: FloatArray) {
+        if (!eqEnabled) { out.fill(0f); return }
+        out[0] = eq60; out[1] = eq230; out[2] = eq910; out[3] = eq3600; out[4] = eq7000; out[5] = eq14000
+    }
 
     fun resetMusic() {
         poolPreset = ""
@@ -285,8 +290,8 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         save()
     }
 
+    private val FLAT_EQ = FloatArray(EqPresets.BANDS)
     private const val VOLUME_STEP = 0.1f
-    private const val SEEK_STEP = 5.0
 
     private fun bind(action: () -> Unit): OneConfigKeybind = KeybindHelper.builder().action(Runnable(action)).register()
 }

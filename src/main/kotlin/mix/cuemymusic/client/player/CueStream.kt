@@ -3,6 +3,8 @@ package mix.cuemymusic.client.player
 import mix.cuemymusic.client.dsp.Hold
 import mix.cuemymusic.client.dsp.Orbit
 import it.unimi.dsi.fastutil.floats.FloatConsumer
+import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.config.EqPresets
 import mix.cuemymusic.client.config.TrackSettings
 import mix.cuemymusic.client.dsp.Biquad
 import mix.cuemymusic.client.dsp.Equalizer
@@ -51,6 +53,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     internal val output = if (channels == input.channels) input else AudioFormat(rate, SAMPLE_BITS, channels, true, input.isBigEndian)
     private val processor = PitchTempoProcessor(channels, rate)
     private val eq = Equalizer(channels, rate.toDouble())
+    private val eqScratch = FloatArray(EqPresets.BANDS)
     private val muffle = Biquad(channels, rate.toDouble())
     private val orbit = Orbit(channels, rate.toDouble())
     private val out = FloatArray(CHUNK_FRAMES * channels)
@@ -98,7 +101,8 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     //?}
         while (true) {
             processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(song).toDouble()), TrackSettings.speed(song).toDouble())
-            eq.setGains(TrackSettings.eq(song))
+            val songEq = TrackSettings.of(song)?.eq
+            if (songEq != null) eq.setGains(songEq) else { CueConfig.readEq(eqScratch); eq.setGains(eqScratch) }
             if (processor.available > 0) {
                 emit(consumer, out, processor.take(out, 0, CHUNK_FRAMES))
                 return true

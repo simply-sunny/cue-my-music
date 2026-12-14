@@ -8,30 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,16 +22,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.DeviceProfile
-import mix.cuemymusic.client.config.DeviceProfiles
 import mix.cuemymusic.client.player.Devices
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
 import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
-import org.polyfrost.oneconfig.api.ui.v1.components.Switch
 import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 /** Where the music plays, from the player bar as Spotify's Connect panel is: the device playing, the others, and what each does when it comes and goes. */
@@ -141,10 +118,14 @@ private fun DeviceRow(name: String, playing: Boolean, available: List<String>, o
     }
 }
 
-private fun deviceGlyph(name: String): Glyph =
-    if (Regex("airpods|buds|headphone|headset|earphone|earbud|wh-|wf-|beats", RegexOption.IGNORE_CASE).containsMatchIn(name)) Glyphs.HEADPHONES
-    else if (Regex("speaker|macbook|display|built-in", RegexOption.IGNORE_CASE).containsMatchIn(name)) Glyphs.LAPTOP
-    else Glyphs.SPEAKER
+private val HEADPHONE_RE = Regex("airpods|buds|headphone|headset|earphone|earbud|wh-|wf-|beats", RegexOption.IGNORE_CASE)
+private val SPEAKER_RE = Regex("speaker|macbook|display|built-in", RegexOption.IGNORE_CASE)
+
+private fun deviceGlyph(name: String): Glyph = when {
+    HEADPHONE_RE.containsMatchIn(name) -> Glyphs.HEADPHONES
+    SPEAKER_RE.containsMatchIn(name) -> Glyphs.LAPTOP
+    else -> Glyphs.SPEAKER
+}
 
 @Composable
 private fun PanelLabel(text: String) {

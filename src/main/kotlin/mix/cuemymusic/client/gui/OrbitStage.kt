@@ -143,22 +143,40 @@ private fun skin(): List<List<List<Color>>> {
     )
 }
 
-private class Point(val at: Offset, val depth: Float, val scale: Float)
+private class StageBuffers {
+    val dotX = FloatArray(DOT_COUNT)
+    val dotY = FloatArray(DOT_COUNT)
+    val dotZ = FloatArray(DOT_COUNT)
+    val dotScale = FloatArray(DOT_COUNT)
+    val dotNear = FloatArray(DOT_COUNT)
+    val pathX = FloatArray(PATH_STEPS + 1)
+    val pathY = FloatArray(PATH_STEPS + 1)
+    val pathZ = FloatArray(PATH_STEPS + 1)
+    val pathScale = FloatArray(PATH_STEPS + 1)
+    val path = Path()
+}
 
 /** Turns the scene by [yaw] and [pitch] and flattens it, with a little perspective. */
-private class Camera(yaw: Float, pitch: Float, private val centre: Offset, private val radius: Float) {
-    private val cy = cos(yaw)
+private class Camera(yaw: Float, pitch: Float, private val cx: Float, private val cy: Float, private val radius: Float) {
+    private val cyy = cos(yaw)
     private val sy = sin(yaw)
     private val cp = cos(pitch)
     private val sp = sin(pitch)
+    var x = 0f
+    var y = 0f
+    var depth = 0f
+    var scale = 0f
 
-    fun project(x: Float, y: Float, z: Float): Point {
-        val x1 = x * cy + z * sy
-        val z1 = -x * sy + z * cy
-        val y2 = y * cp - z1 * sp
-        val z2 = y * sp + z1 * cp
+    fun project(ix: Float, iy: Float, iz: Float) {
+        val x1 = ix * cyy + iz * sy
+        val z1 = -ix * sy + iz * cyy
+        val y2 = iy * cp - z1 * sp
+        val z2 = iy * sp + z1 * cp
         val k = 4 / (4 - z2)
-        return Point(Offset(centre.x + x1 * radius * k, centre.y - y2 * radius * k), z2, k)
+        x = cx + x1 * radius * k
+        y = cy - y2 * radius * k
+        depth = z2
+        scale = k
     }
 }
 
@@ -174,6 +192,7 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
     var editing by remember { mutableStateOf(false) }
     // The sound's time and the rings' time, kept while the song is paused.
     val clock = remember { DoubleArray(2) }
+    val buffers = remember { StageBuffers() }
     val skin = remember(McPlayerFaces.revision) { skin() }
     val dim = OneConfigTheme.current.textColorSecondary
     val accent = OneConfigTheme.accent
@@ -217,14 +236,14 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                     clock[0] = if (follows) CuePlayer.streamSeconds else now
                     clock[1] = now
                 }
-                scene(value, value.angle(clock[0]), yaw, pitch, clock[1], skin, dim, accent)
+                scene(value, value.angle(clock[0]), yaw, pitch, clock[1], skin, dim, accent, buffers)
             }
             // In dp from the middle of the stage. The head faces +z, so its left is +x.
-            val ears = Camera(yaw, pitch, Offset.Zero, STAGE_HEIGHT * RADIUS)
-            for ((name, side) in listOf("L" to 1, "R" to -1)) {
-                val at = ears.project(side * EAR_LABEL, 0f, 0f).at
-                Text(name, Modifier.offset(at.x.dp, at.y.dp), color = dim, style = OneConfigTheme.typography.caption)
-            }
+            val ears = Camera(yaw, pitch, 0f, 0f, STAGE_HEIGHT * RADIUS)
+            ears.project(EAR_LABEL, 0f, 0f)
+            Text("L", Modifier.offset(ears.x.dp, ears.y.dp), color = dim, style = OneConfigTheme.typography.caption)
+            ears.project(-EAR_LABEL, 0f, 0f)
+            Text("R", Modifier.offset(ears.x.dp, ears.y.dp), color = dim, style = OneConfigTheme.typography.caption)
         }
     }
 
@@ -354,98 +373,124 @@ private fun DrawScope.scene(
     skin: List<List<List<Color>>>,
     dim: Color,
     accent: Color,
+    buf: StageBuffers,
 ) {
     val radius = size.height * RADIUS
-    val centre = Offset(size.width / 2, size.height / 2)
-    val camera = Camera(yaw, pitch, centre, radius)
+    val cx = size.width / 2
+    val cy = size.height / 2
+    val camera = Camera(yaw, pitch, cx, cy, radius)
     // The pattern's x is to the listener's right, which is the head's -x.
     val sx = -settings.pattern.x(angle).toFloat()
     val sz = settings.pattern.z(angle).toFloat()
     val reach = sqrt(sx * sx + sz * sz)
-    val dots = DOTS.map { d ->
-        // The sphere bulges and lights up toward the sound, less so while the sound is close in.
+    for (i in DOTS.indices) {
+        val d = DOTS[i]
         val toward = if (reach < 0.01f) 0f else max(0f, (d[0] * sx + d[2] * sz) / reach)
         val near = toward.pow(10) * min(1f, reach)
         val swell = SPHERE * (1 + 0.1f * near)
-        camera.project(d[0] * swell, d[1] * swell, d[2] * swell) to near
+        camera.project(d[0] * swell, d[1] * swell, d[2] * swell)
+        buf.dotX[i] = camera.x
+        buf.dotY[i] = camera.y
+        buf.dotZ[i] = camera.depth
+        buf.dotScale[i] = camera.scale
+        buf.dotNear[i] = near
     }
-    fun dot(point: Point, near: Float) {
-        val depth = (point.depth / SPHERE + 1) / 2
-        val colour = lerp(dim, accent, min(1f, near * 1.6f)).copy(alpha = min(1f, 0.12f + 0.45f * depth + 0.8f * near))
-        drawCircle(colour, (0.9f + 1.1f * depth + 2f * near) * point.scale * density / 2, point.at)
+    fun dots(front: Boolean) {
+        for (i in DOTS.indices) {
+            val z = buf.dotZ[i]
+            if ((z >= 0) != front) continue
+            val near = buf.dotNear[i]
+            val depth = (z / SPHERE + 1) / 2
+            val colour = lerp(dim, accent, min(1f, near * 1.6f)).copy(alpha = min(1f, 0.12f + 0.45f * depth + 0.8f * near))
+            drawCircle(colour, (0.9f + 1.1f * depth + 2f * near) * buf.dotScale[i] * density / 2, Offset(buf.dotX[i], buf.dotY[i]))
+        }
     }
     // The whole path, brighter along the stretch just covered.
     val way = if (settings.reverse) -1 else 1
-    val path = List(PATH_STEPS + 1) { i ->
+    for (i in 0..PATH_STEPS) {
         val a = angle - way * i * 2 * PI / PATH_STEPS
         camera.project(-settings.pattern.x(a).toFloat() * SPHERE, 0f, settings.pattern.z(a).toFloat() * SPHERE)
+        buf.pathX[i] = camera.x
+        buf.pathY[i] = camera.y
+        buf.pathZ[i] = camera.depth
+        buf.pathScale[i] = camera.scale
     }
     fun trail(front: Boolean) {
         for (i in 0 until PATH_STEPS) {
-            val from = path[i]
-            val to = path[i + 1]
-            if (((from.depth + to.depth) / 2 >= 0) != front) continue
+            if (((buf.pathZ[i] + buf.pathZ[i + 1]) / 2 >= 0) != front) continue
             val tail = max(0f, 1 - i / (PATH_STEPS * 0.45f))
-            val depth = (from.depth / SPHERE + 1) / 2
-            drawLine(accent.copy(alpha = min(1f, 0.16f + 0.18f * depth + 0.66f * tail)), from.at, to.at, (1.2f + 3f * tail) * from.scale * density / 2, StrokeCap.Round)
+            val depth = (buf.pathZ[i] / SPHERE + 1) / 2
+            drawLine(
+                accent.copy(alpha = min(1f, 0.16f + 0.18f * depth + 0.66f * tail)),
+                Offset(buf.pathX[i], buf.pathY[i]),
+                Offset(buf.pathX[i + 1], buf.pathY[i + 1]),
+                (1.2f + 3f * tail) * buf.pathScale[i] * density / 2,
+                StrokeCap.Round,
+            )
         }
     }
-    val source = camera.project(sx * SPHERE, 0f, sz * SPHERE)
+    camera.project(sx * SPHERE, 0f, sz * SPHERE)
+    val orbAt = Offset(camera.x, camera.y)
+    val orbFront = camera.depth >= 0
+    val orbScale = camera.scale
     fun orb() {
-        val big = 9f * source.scale * density / 2
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), source.at, big * 4), big * 4, source.at)
-        // Two rings leaving the sound.
+        val big = 9f * orbScale * density / 2
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), orbAt, big * 4), big * 4, orbAt)
         for (i in 0..1) {
             val spread = ((now / 1.4 + i * 0.5) % 1).toFloat()
-            drawCircle(accent.copy(alpha = 0.5f * (1 - spread)), big * (1 + 2.6f * spread), source.at, style = Stroke(density))
+            drawCircle(accent.copy(alpha = 0.5f * (1 - spread)), big * (1 + 2.6f * spread), orbAt, style = Stroke(density))
         }
-        drawCircle(accent, big, source.at)
+        drawCircle(accent, big, orbAt)
     }
     // An ear's waves light up as the sound comes round to its side.
     fun waves(front: Boolean) {
-        for (side in listOf(-1, 1)) {
-            if ((camera.project(side.toFloat(), 0f, 0f).depth >= 0) != front) continue
+        for (side in -1..1 step 2) {
+            camera.project(side.toFloat(), 0f, 0f)
+            if ((camera.depth >= 0) != front) continue
             val level = max(0f, side * sx).coerceAtMost(1f)
             for (i in 0..2) {
                 val r = 1.1f + 0.075f * i
-                val arc = Path()
+                buf.path.reset()
                 for (step in -4..4) {
                     val up = step * WAVE_SPREAD / 4
-                    val at = camera.project(side * r * cos(up), r * sin(up), 0f).at
-                    if (step == -4) arc.moveTo(at.x, at.y) else arc.lineTo(at.x, at.y)
+                    camera.project(side * r * cos(up), r * sin(up), 0f)
+                    if (step == -4) buf.path.moveTo(camera.x, camera.y) else buf.path.lineTo(camera.x, camera.y)
                 }
                 val colour = lerp(dim, accent, level).copy(alpha = (0.1f + 0.8f * level) * (1 - 0.28f * i))
-                drawPath(arc, colour, style = Stroke(2 * density, cap = StrokeCap.Round))
+                drawPath(buf.path, colour, style = Stroke(2 * density, cap = StrokeCap.Round))
             }
         }
     }
     waves(false)
-    dots.forEach { (point, near) -> if (point.depth < 0) dot(point, near) }
+    dots(false)
     trail(false)
-    if (source.depth < 0) orb()
+    if (!orbFront) orb()
     // The head sits level; only the sphere and path are seen from a little above.
-    head(Camera(yaw, pitch - PITCH, centre, radius), skin)
-    dots.forEach { (point, near) -> if (point.depth >= 0) dot(point, near) }
+    head(Camera(yaw, pitch - PITCH, cx, cy, radius), skin, buf.path)
+    dots(true)
     trail(true)
     waves(true)
-    if (source.depth >= 0) orb()
+    if (orbFront) orb()
 }
 
-private fun DrawScope.head(camera: Camera, skin: List<List<List<Color>>>) {
-    val shape = Path()
+private fun DrawScope.head(camera: Camera, skin: List<List<List<Color>>>, shape: Path) {
     for ((side, pixels) in SIDES.zip(skin)) {
-        val facing = camera.project(side.out[0].toFloat(), side.out[1].toFloat(), side.out[2].toFloat()).depth
+        camera.project(side.out[0].toFloat(), side.out[1].toFloat(), side.out[2].toFloat())
+        val facing = camera.depth
         if (facing <= 0.02f) continue
-        fun at(u: Int, v: Int): Offset {
-            val p = FloatArray(3) { (side.corner[it] + side.across[it] * u / 8f + side.down[it] * v / 8f) * HEAD }
-            return camera.project(p[0], p[1], p[2]).at
+        fun corner(u: Int, v: Int) {
+            camera.project(
+                (side.corner[0] + side.across[0] * u / 8f + side.down[0] * v / 8f) * HEAD,
+                (side.corner[1] + side.across[1] * u / 8f + side.down[1] * v / 8f) * HEAD,
+                (side.corner[2] + side.across[2] * u / 8f + side.down[2] * v / 8f) * HEAD,
+            )
         }
         fun quad(u: Int, v: Int, size: Int) {
             shape.reset()
-            at(u, v).let { shape.moveTo(it.x, it.y) }
-            at(u + size, v).let { shape.lineTo(it.x, it.y) }
-            at(u + size, v + size).let { shape.lineTo(it.x, it.y) }
-            at(u, v + size).let { shape.lineTo(it.x, it.y) }
+            corner(u, v); shape.moveTo(camera.x, camera.y)
+            corner(u + size, v); shape.lineTo(camera.x, camera.y)
+            corner(u + size, v + size); shape.lineTo(camera.x, camera.y)
+            corner(u, v + size); shape.lineTo(camera.x, camera.y)
             shape.close()
         }
         // The side's colour underneath hides the hairline gaps between pixels.

@@ -1,7 +1,9 @@
 package mix.cuemymusic.client.dsp
 
+import it.unimi.dsi.fastutil.floats.FloatArrayList
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
@@ -76,14 +78,18 @@ class BeatAnalyzer(private val sampleRate: Float) {
     private val chromaFft = Fft(CHROMA_FRAME)
     private val chromaWindow = FloatArray(CHROMA_FRAME) { (0.5 - 0.5 * cos(2 * PI * it / CHROMA_FRAME)).toFloat() }
     private val chromaRing = FloatArray(CHROMA_FRAME)
+    private val chromaMags = FloatArray(CHROMA_FRAME / 2)
     private var chromaFilled = 0
-    private var sinceChroma = 0
-    private val fluxLow = ArrayList<Float>()
+    private var chromaSkip = 0
     private val pending = FloatArray(FRAME)
     private var filled = 0
     private var previous = FloatArray(BINS)
-    private val flux = ArrayList<Float>()
-    private val frameEnergy = ArrayList<FloatArray>()
+    private var mag = FloatArray(BINS)
+    private val flux = FloatArrayList()
+    private val fluxLow = FloatArrayList()
+    private val bandLow = FloatArrayList()
+    private val bandMid = FloatArrayList()
+    private val bandHigh = FloatArrayList()
     private val chroma = DoubleArray(12)
     private val chromaPitchClass = IntArray(CHROMA_FRAME / 2) { k ->
         val f = k * sampleRate / CHROMA_FRAME
@@ -109,16 +115,22 @@ class BeatAnalyzer(private val sampleRate: Float) {
     }
 
     private fun feedChroma(mono: FloatArray, count: Int) {
-        for (i in 0 until count) {
-            if (chromaFilled < CHROMA_FRAME) {
-                chromaRing[chromaFilled++] = mono[i]
-            } else {
-                System.arraycopy(chromaRing, 1, chromaRing, 0, CHROMA_FRAME - 1)
-                chromaRing[CHROMA_FRAME - 1] = mono[i]
+        var i = 0
+        while (i < count) {
+            if (chromaSkip > 0) {
+                val skip = min(chromaSkip, count - i)
+                chromaSkip -= skip
+                i += skip
+                continue
             }
-            if (chromaFilled == CHROMA_FRAME && ++sinceChroma >= CHROMA_HOP) {
-                sinceChroma = 0
+            val take = min(CHROMA_FRAME - chromaFilled, count - i)
+            System.arraycopy(mono, i, chromaRing, chromaFilled, take)
+            chromaFilled += take
+            i += take
+            if (chromaFilled == CHROMA_FRAME) {
                 chromaFrame()
+                chromaFilled = 0
+                chromaSkip = CHROMA_HOP - CHROMA_FRAME
             }
         }
     }
@@ -130,12 +142,17 @@ class BeatAnalyzer(private val sampleRate: Float) {
         }
         chromaFft.transform()
         var loud = 0f
-        val mags = FloatArray(CHROMA_FRAME / 2) { sqrt(chromaFft.re[it] * chromaFft.re[it] + chromaFft.im[it] * chromaFft.im[it]) }
-        for (k in 1 until mags.size) loud += mags[k]
+        for (k in 1 until chromaMags.size) {
+            val re = chromaFft.re[k]
+            val im = chromaFft.im[k]
+            val m = sqrt(re * re + im * im)
+            chromaMags[k] = m
+            loud += m
+        }
         if (loud < QUIET_CHROMA) return
-        for (k in 1 until mags.size) {
+        for (k in 1 until chromaMags.size) {
             val pc = chromaPitchClass[k]
-            if (pc >= 0) chroma[pc] += ln(1 + COMPRESS * mags[k] / CHROMA_FRAME * 8).toDouble()
+            if (pc >= 0) chroma[pc] += ln(1 + COMPRESS * chromaMags[k] / CHROMA_FRAME * 8).toDouble()
         }
     }
 
@@ -145,12 +162,19 @@ class BeatAnalyzer(private val sampleRate: Float) {
             fft.im[i] = 0f
         }
         fft.transform()
-        val mag = FloatArray(BINS) { sqrt(fft.re[it] * fft.re[it] + fft.im[it] * fft.im[it]) }
+        for (k in 0 until BINS) {
+            val re = fft.re[k]
+            val im = fft.im[k]
+            mag[k] = sqrt(re * re + im * im)
+        }
         var up = 0f
-        for (k in 1 until FLUX_BINS) up += max(0f, ln(1 + COMPRESS * mag[k]) - ln(1 + COMPRESS * previous[k]))
-        flux.add(up)
         var bass = 0f
-        for (k in 1 until LOW_BINS) bass += max(0f, ln(1 + COMPRESS * mag[k]) - ln(1 + COMPRESS * previous[k]))
+        for (k in 1 until FLUX_BINS) {
+            val d = max(0f, ln(1 + COMPRESS * mag[k]) - ln(1 + COMPRESS * previous[k]))
+            up += d
+            if (k < LOW_BINS) bass += d
+        }
+        flux.add(up)
         fluxLow.add(bass)
         var lo = 0f
         var mi = 0f
@@ -163,26 +187,35 @@ class BeatAnalyzer(private val sampleRate: Float) {
                 else -> hi += e
             }
         }
-        frameEnergy.add(floatArrayOf(lo, mi, hi))
+        bandLow.add(lo)
+        bandMid.add(mi)
+        bandHigh.add(hi)
+        val prev = previous
         previous = mag
+        mag = prev
     }
 
     fun finish(): Result {
         val seconds = total / sampleRate.toDouble()
         val frameRate = sampleRate.toDouble() / HOP
-        val (low, mid, high) = waveform(frameRate, seconds)
+        val (low, mid, high) = waveform(seconds)
         val (bpm, first) = tempo(frameRate)
         return Result(bpm, first, key(), low, mid, high, seconds)
     }
 
-    private fun waveform(frameRate: Double, seconds: Double): Triple<ByteArray, ByteArray, ByteArray> {
-        val n = max(1, ceilDiv(seconds * WAVE_RATE))
+    private fun waveform(seconds: Double): Triple<ByteArray, ByteArray, ByteArray> {
+        val n = max(1, ceil(seconds * WAVE_RATE).toInt())
         val acc = Array(3) { DoubleArray(n) }
         val cnt = IntArray(n)
-        for ((i, e) in frameEnergy.withIndex()) {
+        val lo = bandLow.elements()
+        val mi = bandMid.elements()
+        val hi = bandHigh.elements()
+        for (i in 0 until bandLow.size) {
             val t = (i * HOP + FRAME / 2) / sampleRate.toDouble()
             val b = min(n - 1, (t * WAVE_RATE).toInt())
-            for (c in 0..2) acc[c][b] += e[c].toDouble()
+            acc[0][b] += lo[i].toDouble()
+            acc[1][b] += mi[i].toDouble()
+            acc[2][b] += hi[i].toDouble()
             cnt[b]++
         }
         val bands = Array(3) { c -> DoubleArray(n) { i -> if (cnt[i] == 0) 0.0 else sqrt(acc[c][i] / cnt[i]) } }
@@ -195,11 +228,9 @@ class BeatAnalyzer(private val sampleRate: Float) {
         return ByteArray(values.size) { (min(1.0, values[it] / ref) * 255).roundToInt().toByte() }
     }
 
-    private fun ceilDiv(v: Double): Int = Math.ceil(v).toInt()
-
     private fun tempo(frameRate: Double): Pair<Double, Double> {
         if (flux.size < frameRate * MIN_SECONDS) return 0.0 to 0.0
-        val o = detrend(flux.toFloatArray(), frameRate)
+        val o = detrend(flux.elements(), flux.size, frameRate)
         val minLag = frameRate * 60 / MAX_BPM
         val maxLag = frameRate * 60 / MIN_BPM
         var best = 0.0
@@ -217,7 +248,7 @@ class BeatAnalyzer(private val sampleRate: Float) {
             lag += step
         }
         if (best == 0.0) return 0.0 to 0.0
-        val bassOnsets = detrend(fluxLow.toFloatArray(), frameRate)
+        val bassOnsets = detrend(fluxLow.elements(), fluxLow.size, frameRate)
         val bassScale = percentile(bassOnsets)
         val wideScale = percentile(o)
         // The beat is where the low end hits; broadband onsets only break ties, so off-beat hats don't win.
@@ -259,18 +290,18 @@ class BeatAnalyzer(private val sampleRate: Float) {
         return s[(s.size * 0.95).toInt().coerceAtMost(s.size - 1)]
     }
 
-    private fun detrend(x: FloatArray, frameRate: Double): FloatArray {
+    private fun detrend(x: FloatArray, size: Int, frameRate: Double): FloatArray {
         val w = max(1, (frameRate * 0.4).toInt())
-        val out = FloatArray(x.size)
+        val out = FloatArray(size)
         var sum = 0.0
-        val prefix = DoubleArray(x.size + 1)
-        for (i in x.indices) {
+        val prefix = DoubleArray(size + 1)
+        for (i in 0 until size) {
             sum += x[i]
             prefix[i + 1] = sum
         }
-        for (i in x.indices) {
+        for (i in 0 until size) {
             val a = max(0, i - w)
-            val b = min(x.size, i + w + 1)
+            val b = min(size, i + w + 1)
             val mean = (prefix[b] - prefix[a]) / (b - a)
             out[i] = max(0f, (x[i] - mean).toFloat())
         }
@@ -298,9 +329,7 @@ class BeatAnalyzer(private val sampleRate: Float) {
         var minor = false
         for (pc in 0 until 12) {
             for (isMinor in booleanArrayOf(false, true)) {
-                val profile = if (isMinor) MINOR else MAJOR
-                val rotated = DoubleArray(12) { c[(it + pc) % 12] }
-                val score = pearson(rotated, profile)
+                val score = pearson(c, pc, if (isMinor) MINOR else MAJOR)
                 if (score > bestScore) {
                     bestScore = score
                     bestPc = pc
@@ -311,16 +340,18 @@ class BeatAnalyzer(private val sampleRate: Float) {
         return camelot(bestPc, minor)
     }
 
-    private fun pearson(a: DoubleArray, b: DoubleArray): Double {
+    private fun pearson(a: DoubleArray, shift: Int, b: DoubleArray): Double {
         val ma = a.average()
         val mb = b.average()
         var sab = 0.0
         var saa = 0.0
         var sbb = 0.0
-        for (i in a.indices) {
-            sab += (a[i] - ma) * (b[i] - mb)
-            saa += (a[i] - ma) * (a[i] - ma)
-            sbb += (b[i] - mb) * (b[i] - mb)
+        for (i in b.indices) {
+            val da = a[(i + shift) % 12] - ma
+            val db = b[i] - mb
+            sab += da * db
+            saa += da * da
+            sbb += db * db
         }
         return if (saa == 0.0 || sbb == 0.0) 0.0 else sab / sqrt(saa * sbb)
     }

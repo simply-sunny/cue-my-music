@@ -670,8 +670,12 @@ object MusicPage : OneConfigPage(
 
     internal fun artists(): List<String> = MusicLibrary.all.map { it.primaryArtist }.distinct().sortedBy { it.lowercase(Locale.ROOT) }
 
-    internal fun fold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+    private val MARKS = Regex("\\p{M}+")
+
+    internal fun fold(text: String): String {
+        if (text.all { it.code < 128 }) return text.lowercase(Locale.ROOT)
+        return Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
+    }
 
     /** Whether the first-open tour has been seen or skipped. */
     internal var toured = false
