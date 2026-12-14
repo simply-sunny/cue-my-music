@@ -1,28 +1,31 @@
-<p align="center"><img src="src/main/resources/assets/cuemymusic/icon.png" width="128" alt="Cue My Music icon"></p>
+<p align="center">
+  <img src="src/main/resources/assets/cuemymusic/icon.png" width="128" alt="Cue My Music icon">
+</p>
 
 <h1 align="center">Cue My Music</h1>
 
-<p align="center">Fine-grained control over all things Music.</p>
-
 <p align="center">
-<img src="https://img.shields.io/badge/release-coming%20soon-lightgrey" alt="Release: coming soon">
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/release-coming%20soon-lightgrey" alt="Release: coming soon">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
 </p>
 
-<h3 align="center">Install</h3>
+## Install
 
-<div align="center">
+Download the latest release for your Minecraft version and drop it into your `mods` folder:
 
-| Minecraft | Java | Dependencies |
-| :---: | :---: | :---: |
-| 1.8.9 (Ornithe) | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
-| 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | 21 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
-| 26.1, 26.2, 26.3, 26.4 | 25 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
+| Minecraft | Loader | Java | Dependencies |
+| :--- | :---: | :---: | :--- |
+| 1.8.9 | Ornithe | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
+| 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | Fabric | 21 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
+| 26.1, 26.2, 26.3, 26.4 | Fabric | 25 | [Fabric API](https://modrinth.com/mod/fabric-api), [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin) |
 
-</div>
+## Features
 
-<p align="center">What are you doing if you aren't using <a href="https://polyfrost.org/projects/oneclient">OneClient</a>?</p>
+- Full in-game music player with queue, playlists, and search
+- Real-time pitch, speed, 6-band EQ, loudness normalization, and 8D audio
+- Automix transitions and visual transition editor
+- Time Travel, tab-out muffle, looping, and lots of extras
 
-<br>
+What are you doing here without [OneClient](https://polyfrost.org/projects/oneclient)?
 
-<p align="center">Having a problem? <a href="https://github.com/simply-sunny/cue-my-music/issues/new/choose">Make an issue.</a></p>
+Having a problem? [Make an issue.](https://github.com/simply-sunny/cue-my-music/issues/new/choose)
