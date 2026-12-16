@@ -19,7 +19,6 @@ object PackNames {
         return words.joinToString(" ").ifEmpty { raw }
     }
 
-    /** Derives a short display name from a server resource pack's description when Minecraft gives it a generic title. */
     fun serverTitle(description: String): String? {
         val line = FORMATTING.replace(description, "").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
         val match = AUTHOR.find(line)

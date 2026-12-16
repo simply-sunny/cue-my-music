@@ -7,23 +7,18 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import mix.cuemymusic.client.config.*
-import mix.cuemymusic.client.gui.MusicPage
-import mix.cuemymusic.client.gui.time
+import mix.cuemymusic.client.gui.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.*
 import mix.cuemymusic.client.player.Settling.Effect
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
+import net.fabricmc.fabric.api.client.command.v2.*
 //? if >= 26.1 {
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
-//?} else if > 1.8.9 {
+//?} else {
 /*import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal*/
-//?} else {
-/*import com.mojang.brigadier.arguments.ArgumentType
-import com.mojang.brigadier.builder.RequiredArgumentBuilder*/
 //?}
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 //? if >= 1.21.8 {
 import net.minecraft.client.sounds.MusicManager.MusicFrequency
 //?}
@@ -39,13 +34,6 @@ internal object CueCommands {
     private const val MAX_MATCHES = 5
     private const val FULL_VOLUME = 100
     private var openPage: (() -> Unit)? = null
-
-    //? if = 1.8.9 {
-    /*private fun literal(name: String): LiteralArgumentBuilder<FabricClientCommandSource> = LiteralArgumentBuilder.literal(name)
-
-    private fun <T> argument(name: String, type: ArgumentType<T>): RequiredArgumentBuilder<FabricClientCommandSource, T> =
-        RequiredArgumentBuilder.argument(name, type)*/
-    //?}
 
     fun register() {
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
@@ -107,10 +95,8 @@ internal object CueCommands {
                 "portal-volume" to { CueConfig.portalVolume = it },
                 "submerged-amount" to { CueConfig.submergedAmount = it },
             )
-            //? if > 1.8.9 {
             booleans += "muffle-on-hit" to { CueConfig.muffleHit = it }
             percents += "hit-amount" to { CueConfig.hitAmount = it }
-            //?}
             if (Devices.supported) {
                 root.then(device())
                 booleans += "pause-on-disconnect" to { CueConfig.pauseOnDeviceLoss = it }
@@ -126,7 +112,6 @@ internal object CueCommands {
     }
 
     private fun open(action: () -> Unit): Int {
-        // Wait until chat has closed before opening OneConfig.
         openPage = action
         return 1
     }
@@ -166,7 +151,6 @@ internal object CueCommands {
                 feedback(ctx.source, "device.switched", Devices.display(match))
             }))
 
-    // A number sets the music volume, +10 or -10 changes it.
     private fun volume(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("volume").then(argument(VALUE, StringArgumentType.word()).executes { ctx ->
             val text = StringArgumentType.getString(ctx, VALUE)

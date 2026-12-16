@@ -2,96 +2,31 @@
 
 package mix.cuemymusic.client.gui
 
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.graphicsLayer
-import mix.cuemymusic.client.library.Presets
-import com.google.gson.JsonArray
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
-import org.polyfrost.oneconfig.api.ui.v1.components.contextMenu
-import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
+import androidx.compose.foundation.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
+import mix.cuemymusic.client.library.*
+import com.google.gson.*
+import org.polyfrost.oneconfig.api.ui.v1.components.*
 import org.polyfrost.oneconfig.api.ui.v1.components.TooltipPlacement
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import mix.cuemymusic.client.config.CueConfig
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.*
+import mix.cuemymusic.client.config.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.google.gson.JsonObject
 import kotlinx.coroutines.delay
-import mix.cuemymusic.client.config.Dislikes
-import mix.cuemymusic.client.config.Likes
-import mix.cuemymusic.client.config.Playlists
-import mix.cuemymusic.client.config.Store
-import mix.cuemymusic.client.library.Art
-import mix.cuemymusic.client.library.Catalog
-import mix.cuemymusic.client.library.MusicLibrary
-import mix.cuemymusic.client.library.PackInfo
-import mix.cuemymusic.client.library.PackList
-import mix.cuemymusic.client.library.Pools
-import mix.cuemymusic.client.library.Track
-import mix.cuemymusic.client.player.CuePlayer
-import mix.cuemymusic.client.player.Devices
-import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.OneConfigUI
-import org.polyfrost.oneconfig.api.ui.v1.components.Chip
-import org.polyfrost.oneconfig.api.ui.v1.components.IconButton
-import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
-import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPage
-import org.polyfrost.oneconfig.api.ui.v1.page.PageGroup
-import org.polyfrost.oneconfig.api.ui.v1.page.PageText
-import org.polyfrost.oneconfig.api.ui.v1.page.currentPageSearchQueryOrNull
+import mix.cuemymusic.client.player.*
+import org.polyfrost.oneconfig.api.ui.v1.*
+import org.polyfrost.oneconfig.api.ui.v1.page.*
 import org.polyfrost.oneconfig.api.ui.v1.platform.OneConfigScreens
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import java.text.Normalizer
@@ -233,7 +168,6 @@ object MusicPage : OneConfigPage(
     private var libraryWidth by mutableFloatStateOf(LIBRARY_DEFAULT)
     private var collapsed by mutableStateOf(false)
     private var queueWidth by mutableFloatStateOf(QUEUE_DEFAULT)
-    /** What the last layout showed, which is narrower than the saved widths in a small window. */
     private var shownLibrary = LIBRARY_DEFAULT
     private var shownQueue = QUEUE_DEFAULT
     private var room = 0f
@@ -262,7 +196,6 @@ object MusicPage : OneConfigPage(
         if (showing && OneConfigScreens.current() != null) OneConfigScreens.display(null) else open()
     }
 
-    // The page's search box cannot be cleared from here, so opening something sets its text aside until it changes.
     private var typed = ""
     private var leftSearch by mutableStateOf("")
 
@@ -429,7 +362,6 @@ object MusicPage : OneConfigPage(
             collapsed = true
         } else {
             collapsed = false
-            // No wider than what fits, so the handle stays under the pointer.
             val beside = if (shownQueue > 0f) QUEUE_MIN else 0f
             libraryWidth = raw.coerceIn(LIBRARY_MIN, (room - DETAIL_MIN - beside).coerceIn(LIBRARY_MIN, LIBRARY_MAX))
         }
@@ -447,12 +379,10 @@ object MusicPage : OneConfigPage(
         } else {
             val beside = if (collapsed) LIBRARY_COLLAPSED else LIBRARY_MIN
             queueWidth = raw.coerceIn(QUEUE_MIN, (room - DETAIL_MIN - beside).coerceIn(QUEUE_MIN, QUEUE_MAX))
-            // The library gives way first, or it would take the new width straight back from this panel.
             if (!collapsed && !narrow) libraryWidth = minOf(libraryWidth, (room - DETAIL_MIN - queueWidth).coerceAtLeast(LIBRARY_MIN))
         }
     }
 
-    /** A divider dragged sideways. [resize] gets the width the pointer asks for, counted from the width on screen. */
     @Composable
     private fun DragHandle(start: () -> Float, direction: Float, resize: (Float) -> Unit) {
         val density = LocalDensity.current
@@ -625,7 +555,6 @@ object MusicPage : OneConfigPage(
     private fun LibraryRowBody(art: Art, glyph: Glyph, title: String, subtitle: String?, selected: Boolean, circle: Boolean, menu: (() -> List<MenuEntry>)?, dim: Boolean, onClick: () -> Unit) {
         val theme = OneConfigTheme.current
         val compactRow = subtitle == null
-        // Folded, a cover's tile is as tall as the rail is wide, leaving the same margin on every side.
         val height = when {
             compactRow -> 36.dp
             folded -> 48.dp
@@ -677,7 +606,6 @@ object MusicPage : OneConfigPage(
         return Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
     }
 
-    /** Whether the first-open tour has been seen or skipped. */
     internal var toured = false
 
     private fun loadPrefs() {

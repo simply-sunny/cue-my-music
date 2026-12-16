@@ -2,47 +2,20 @@ package mix.cuemymusic.client.player
 
 import kotlin.math.abs
 import kotlin.math.sign
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
+import androidx.compose.runtime.*
+import com.google.gson.*
 import mix.cuemymusic.api.CueMusicApi
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.REPEAT_ALL
-import mix.cuemymusic.client.config.REPEAT_ONE
-import mix.cuemymusic.client.config.Store
-import mix.cuemymusic.client.config.TrackSettings
-import mix.cuemymusic.client.library.Analysis
-import mix.cuemymusic.client.library.MusicLibrary
-import mix.cuemymusic.client.library.Pools
-import mix.cuemymusic.client.library.Track
-import mix.cuemymusic.client.library.isSoundActive
-import mix.cuemymusic.client.library.mcId
-import mix.cuemymusic.client.library.masterVolume
-import mix.cuemymusic.client.library.musicVolume
-import mix.cuemymusic.client.library.parseId
-import mix.cuemymusic.client.library.setMusicVolume
+import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.library.*
 import mix.cuemymusic.mixins.client.Accessor_MusicManager
-//? if = 1.8.9 {
-/*import mix.cuemymusic.mixins.client.Accessor_SoundManager
-import net.minecraft.client.sound.SoundCategory as SoundSource
-import net.minecraft.client.sound.instance.SoundInstance
-import net.minecraft.resource.Identifier*/
-//?} else {
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.sounds.SoundSource
-//?}
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
+//?} else {
 /*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
-//? if > 1.8.9 {
 import net.minecraft.util.RandomSource
-//?}
 import org.polyfrost.oneconfig.api.event.v1.eventHandler
 import org.polyfrost.oneconfig.api.event.v1.events.TickEvent
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
@@ -71,10 +44,8 @@ object CuePlayer {
 
     private class Preview(val context: String, val from: Track, val to: Track, val transition: Transition)
 
-    /** What was playing when a mix preview took over, so it can carry on afterwards. */
     private class Resume(val key: String?, val list: List<Track>, val index: Int, val at: Double, val playing: Boolean)
 
-    /** How far a song has played once the song before it matched its tempo: held for the overlap, then eased back. */
     private class Glide(val ratio: Double, val hold: Double, val over: Double) {
         fun advance(u: Double): Double {
             if (u <= hold) return u * ratio
@@ -94,9 +65,7 @@ object CuePlayer {
     private const val SAVE_EVERY_TICKS = 100
     private val MENU_EVENT = mcId("music.menu")
     private val SESSION = Store.file("session.json")
-    //? if > 1.8.9 {
     private val random = RandomSource.create()
-    //?}
     private var nextKey = 0L
 
     var current by mutableStateOf<Track?>(null)
@@ -119,7 +88,6 @@ object CuePlayer {
     var overrideAmbience by mutableStateOf(false)
         private set
 
-    /** Counts every track start, seek and stream teardown, so a callback from a stream that is gone can tell and do nothing. */
     @Volatile
     var playbackGen = 0
         private set
@@ -168,7 +136,6 @@ object CuePlayer {
 
     val isPlaying: Boolean get() = if (current != null && !(idle && gameSong != null)) playing else gameSong != null
 
-    /** What the controls show: not playing while other audio has the music held. */
     val sounding: Boolean get() = isPlaying && Hold.MEDIA !in held && Hold.AMBIENCE !in held && Hold.FOCUS !in held && Hold.DEVICE_LOST !in held
 
     private var overrideMedia = false
@@ -187,7 +154,6 @@ object CuePlayer {
 
     val currentList: List<Track> get() = list
 
-    /** [position] in the time the stream counts in, which the 8D path runs on: real seconds from where it began. */
     val streamSeconds: Double
         get() {
             val start = sound?.startSeconds ?: 0.0
@@ -207,7 +173,6 @@ object CuePlayer {
             return if (track.seconds.isNaN()) looped else looped.coerceIn(0.0, track.seconds)
         }
 
-    /** Called just before the speed changes: the clock carries on from where the song is now, so the bar doesn't jump. */
     fun settleClock() {
         if (sound == null || !heard || glide != null) return
         offset = position
@@ -216,14 +181,12 @@ object CuePlayer {
 
     private fun glided(u: Double): Double = glide?.advance(u) ?: u
 
-    /** Where in the song the stream is once it has run into the track's loop and started round again. */
     private fun loopedAt(raw: Double, track: Track, from: Double): Double {
         val loop = TrackSettings.loop(track) ?: return raw
         if (from >= loop.end || raw <= loop.end) return raw
         return loop.start + (raw - loop.start) % (loop.end - loop.start)
     }
 
-    /** A song's loop was edited: the playing stream is replaced so the change is heard now. */
     fun loopChanged(track: Track) {
         if (current == track && playing && sound != null) start(track, position)
     }
@@ -256,7 +219,6 @@ object CuePlayer {
 
     fun toggle() {
         if (Hold.MEDIA in held || Hold.FOCUS in held || Hold.DEVICE_LOST in held || (Hold.AMBIENCE in held && manual)) {
-            // Pressing play wins over whatever has the music held.
             val resumes = (current != null && playing) || gameHeld != null
             overrideMedia = Hold.MEDIA in held
             explicit()
@@ -284,7 +246,6 @@ object CuePlayer {
         overrideAmbience = false
     }
 
-    /** Holds what is playing, game songs included. A pause the player makes meanwhile stays a pause when the hold ends. */
     fun holdFor(reason: Hold): Boolean {
         if (!isPlaying || reason in held) return false
         hold(reason)
@@ -300,7 +261,6 @@ object CuePlayer {
         advance(false)
     }
 
-    /** Drops the queue and the rest of the playing list, so the game's own music is what comes next. */
     fun clearQueue(): () -> Unit {
         val before = queue.toList()
         val oldList = list
@@ -323,7 +283,6 @@ object CuePlayer {
         }
     }
 
-    /** Hands the music back to Minecraft: drops the queue and the list, then plays the game's own pick. */
     fun returnToGame(): () -> Unit {
         val key = listKey
         val oldList = list
@@ -346,7 +305,6 @@ object CuePlayer {
         start(item.track, 0.0)
     }
 
-    /** Plays one song now; the queue and the playing list carry on after it. */
     fun playOne(track: Track) {
         if (current == null || listKey == GAME || listKey == PREVIEW) return play(SEARCH, listOf(track), 0)
         explicit()
@@ -365,7 +323,6 @@ object CuePlayer {
         val next = list.toMutableList()
         next.add(to, next.removeAt(from))
         list = next
-        // By position, so two copies of the playing song can't swap places with it.
         index = when {
             index == from -> to
             from < index && to >= index -> index - 1
@@ -409,7 +366,6 @@ object CuePlayer {
             index = if (index <= 0) list.lastIndex else index - 1
             return start(list[index], 0.0)
         }
-        // Heard again, not newly heard: the one we leave must not be recorded behind it.
         lastHeard = back
         val at = list.indexOf(back)
         if (at >= 0) {
@@ -488,7 +444,6 @@ object CuePlayer {
         overrideAmbience = false
     }
 
-    /** The song that plays after `current`, as the list and the queue will hand over to it. */
     fun upNext(): Track? {
         if (listKey == PREVIEW) return preview?.takeIf { current == it.from }?.to
         if (CueConfig.repeat == REPEAT_ONE) return null
@@ -512,7 +467,6 @@ object CuePlayer {
         return listKey ?: Transitions.CONTEXT_QUEUE
     }
 
-    /** What the stream should blend next, or null for a plain handover. Called from the stream's thread via the client. */
     fun mixPlan(from: Track): Plan? {
         if (!mixes(from)) return null
         val to = upNext() ?: return null
@@ -523,7 +477,6 @@ object CuePlayer {
         return Transitions.plan(transitionContext(to), from, to)
     }
 
-    /** Plays the mix on its own: the queue and playing list stay as they were, and are picked up again when it ends. */
     fun preview(context: String, from: Track, to: Track, transition: Transition, at: Double) {
         if (listKey != PREVIEW) resume = current?.let { Resume(listKey, list, index, position, playing) }
         preview = Preview(context, from, to, transition)
@@ -550,7 +503,6 @@ object CuePlayer {
 
     val previewing: Boolean get() = preview != null && listKey == PREVIEW
 
-    /** Called when a blend starts being heard: the incoming song is now the one playing. */
     fun blendedInto(track: Track, at: Double, ratio: Double, overlap: Double) {
         if (sound == null) return
         if (listKey != PREVIEW) {
@@ -583,12 +535,10 @@ object CuePlayer {
         mc.options.save()
     }
 
-    /** Where the volume is heading while it glides; the slider shows this, not the half-way value. */
     var volumeTarget: Double? = null
         private set
     private var volumeSave = false
 
-    /** Moves the music volume toward [target] in small steps each tick, so dragging the slider doesn't zipper the sound. */
     fun glideVolume(target: Double, save: Boolean = false) {
         volumeTarget = target.coerceIn(0.0, 1.0)
         volumeSave = volumeSave || save
@@ -825,10 +775,8 @@ object CuePlayer {
     private fun situationalMusic() = runCatching {
         //? if >= 1.21.4 && < 1.21.11 {
         /*mc.situationalMusic?.music()*/
-        //?} elif > 1.8.9 {
-        mc.situationalMusic
         //?} else {
-        /*mc.musicEnvironment*/
+        mc.situationalMusic
         //?}
     }.getOrNull()
 
@@ -841,10 +789,8 @@ object CuePlayer {
             /*music.event().value().location()*/
             //?} elif >= 1.21.4 {
             /*music.event.value().location()*/
-            //?} elif > 1.8.9 {
-            /*music.event.value().location*/
             //?} else {
-            /*music.location*/
+            /*music.event.value().location*/
             //?}
         }.getOrNull()
     }
@@ -943,11 +889,7 @@ object CuePlayer {
 
     private fun pickGame(event: Identifier, excluding: Set<Identifier> = emptySet()): Track? {
         val location = when (val pick = Pools.pick(event, excluding)) {
-            //? if > 1.8.9 {
             Pools.Pick.Vanilla -> mc.soundManager.getSoundEvent(event)?.getSound(random)?.location
-            //?} else {
-            /*Pools.Pick.Vanilla -> (mc.soundManager as Accessor_SoundManager).registry.get(event)?.get()?.location?.let(MusicLibrary::canonicalTrackId)*/
-            //?}
             Pools.Pick.Silent -> null
             is Pools.Pick.Chosen -> pick.location
         } ?: return null
@@ -1048,7 +990,6 @@ object CuePlayer {
                     startedAt = System.nanoTime()
                 }
             } else if (musicVolume() <= 0f || masterVolume() <= 0f) {
-                // The engine drops a silent sound; the song carries on unheard and comes back at its place when the volume does.
                 if (!heard) {
                     heard = true
                     startedAt = System.nanoTime()
@@ -1066,7 +1007,6 @@ object CuePlayer {
         if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
     }
 
-    /** A mix preview ends a few seconds after the next song has taken over. */
     private fun endPreview() {
         val p = preview ?: return
         if (listKey != PREVIEW || current != p.to || !heard) return
@@ -1098,11 +1038,7 @@ object CuePlayer {
         if (queue.isNotEmpty()) return
         val now = situation() ?: return
         if (now == context && !travelled) return
-        //? if > 1.8.9 {
         val replaces = situationalMusic()?.replaceCurrentMusic() == true
-        //?} else {
-        /*val replaces = true*/
-        //?}
         if (!replaces && !travelled && !crossesTitleScreen(now, context)) return
         if (Pools.resumes(context)) saved[context] = Remembered(track, context, position)
         stop()
@@ -1110,11 +1046,7 @@ object CuePlayer {
 
     private fun world(): String? {
         mc.level ?: return null
-        //? if > 1.8.9 {
         return mc.singleplayerServer?.worldData?.levelName ?: mc.currentServer?.ip ?: "world"
-        //?} else {
-        /*return mc.server?.worldName ?: mc.currentServer?.ip ?: "world"*/
-        //?}
     }
 
     private fun crossesTitleScreen(from: Identifier, to: Identifier): Boolean =
@@ -1148,14 +1080,7 @@ object CuePlayer {
             lastGame = null
             return
         }
-        // Moving between biomes does not stop a song in vanilla unless the new place's music replaces it, so a song
-        // still playing is left alone: nothing is saved and nothing is rewound on the way back. A song that did stop
-        // (a dimension change stops all sound) is what Resume remembers.
-        //? if > 1.8.9 {
         val replaces = situationalMusic()?.replaceCurrentMusic() == true
-        //?} else {
-        /*val replaces = true*/
-        //?}
         if (music != null && active && !replaces && !travelled && !crossesTitleScreen(before, event)) return
         val left = lastGame
         lastGame = null
@@ -1188,11 +1113,7 @@ object CuePlayer {
         val track = when {
             !playingNow -> null
             music is TrackSound -> music.track
-            //? if > 1.8.9 {
             else -> music.sound?.location?.let(MusicLibrary::get)
-            //?} else {
-            /*else -> resolveExternalTrack(music.location)*/
-            //?}
         }
         if (track != gameSong) {
             gameSong = track
@@ -1205,11 +1126,7 @@ object CuePlayer {
     }
 
     private fun SoundInstance.category(): SoundSource? =
-        //? if > 1.8.9 {
         source
-        //?} else {
-        /*(mc.soundManager as Accessor_SoundManager).registry.get(location)?.category*/
-        //?}
 
     fun onExternalMusic(instance: SoundInstance): Boolean {
         val source = instance.category()
@@ -1257,15 +1174,9 @@ object CuePlayer {
     }
 
     private fun resolveExternalTrack(event: Identifier): Track? {
-        //? if > 1.8.9 {
         val weighed = mc.soundManager.getSoundEvent(event) ?: return null
         val loc = weighed.getSound(random)?.location ?: return null
         return MusicLibrary.get(loc)
-        //?} else {
-        /*val pool = (mc.soundManager as Accessor_SoundManager).registry.get(event) ?: return null
-        val sound = pool.get()
-        return MusicLibrary.get(MusicLibrary.canonicalTrackId(sound.location))*/
-        //?}
     }
 
     private fun startExternal(track: Track, event: Identifier, source: SoundSource?, at: Double) {

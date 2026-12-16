@@ -3,8 +3,7 @@ package mix.cuemymusic.mixins.client;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import java.util.List;
 import mix.cuemymusic.client.compat.PolyPlusSettings;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 
 @Pseudo

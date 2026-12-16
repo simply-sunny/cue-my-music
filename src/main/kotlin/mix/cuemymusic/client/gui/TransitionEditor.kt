@@ -2,62 +2,20 @@
 
 package mix.cuemymusic.client.gui
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.unit.dp
-import mix.cuemymusic.client.library.Analysis
-import mix.cuemymusic.client.library.Track
-import mix.cuemymusic.client.player.CuePlayer
-import mix.cuemymusic.client.player.EffectMode
-import mix.cuemymusic.client.player.EqMode
-import mix.cuemymusic.client.player.FilterMode
-import mix.cuemymusic.client.player.LoopMode
-import mix.cuemymusic.client.player.Plan
-import mix.cuemymusic.client.player.Preset
-import mix.cuemymusic.client.player.Transition
-import mix.cuemymusic.client.player.Transitions
-import mix.cuemymusic.client.player.VolumeMode
+import mix.cuemymusic.client.library.*
+import mix.cuemymusic.client.player.*
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.components.ControlStyle
-import org.polyfrost.oneconfig.api.ui.v1.components.Select
-import org.polyfrost.oneconfig.api.ui.v1.components.Switch
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.*
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import kotlin.math.max
 import kotlin.math.min
@@ -213,14 +171,12 @@ private fun PreviewButton(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** The two songs laid on one timeline: the song going out above, the song coming in below, with the overlap boxed and each lane's curve drawn on it. */
 @Composable
 private fun Waveforms(from: Track, to: Track, a: Analysis.Info?, b: Analysis.Info?, plan: Plan, t: Transition) {
     val theme = OneConfigTheme.current
     var frame by remember { mutableLongStateOf(0L) }
     val playing = CuePlayer.previewing && CuePlayer.isPlaying
     LaunchedEffect(playing) {
-        // The playhead follows the screen's frames, not the page's slower clock.
         while (playing) withFrameNanos { frame = it }
     }
     val accent = OneConfigTheme.accent
@@ -303,7 +259,6 @@ private fun DrawScope.lanes(t: Transition, x0: Float, x1: Float, half: Float, ga
     }
     val outTop = 0f
     val inTop = half + gap
-    // The volume lane is the box itself: its top edge is the gain.
     curve(VOLUME_COLOR, outTop) { t.outGain(it) }
     curve(VOLUME_COLOR, inTop) { t.inGain(it) }
     drawRect(VOLUME_COLOR, Offset(x0, outTop), Size(w, half), style = Stroke(width = 2f), alpha = 0.55f)
@@ -324,7 +279,6 @@ private fun DrawScope.lanes(t: Transition, x0: Float, x1: Float, half: Float, ga
     }
 }
 
-/** A transition's length in seconds at the outgoing song's tempo. */
 internal fun transitionLength(bars: Int, from: Track): String {
     val seconds = Transitions.seconds(bars, from)
     return if (seconds == 1) "1 second" else "$seconds seconds"

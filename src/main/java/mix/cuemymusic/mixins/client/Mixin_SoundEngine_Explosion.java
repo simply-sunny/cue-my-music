@@ -4,8 +4,7 @@ import mix.cuemymusic.client.player.Ringing;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.*;
 //? if >= 1.21.8 {
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 //?} else {
@@ -22,10 +21,8 @@ abstract class Mixin_SoundEngine_Explosion {
     //?}
         //? if >= 1.21.11 {
         if ("entity.generic.explode".equals(instance.getIdentifier().getPath())) {
-        //?} elif > 1.8.9 {
-        /*if ("entity.generic.explode".equals(instance.getLocation().getPath())) {*/
         //?} else {
-        /*if ("random.explode".equals(instance.getLocation().getPath())) {*/
+        /*if ("entity.generic.explode".equals(instance.getLocation().getPath())) {*/
         //?}
             Ringing.INSTANCE.onExplosion(instance.getX(), instance.getY(), instance.getZ());
         }

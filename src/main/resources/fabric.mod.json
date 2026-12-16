@@ -14,7 +14,6 @@
     "license": "MIT",
     "icon": "assets/cuemymusic/icon.png",
     "environment": "client",
-    "accessWidener": "cuemymusic.classtweaker",
     "entrypoints": {
         "client": [
             {

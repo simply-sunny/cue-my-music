@@ -3,53 +3,23 @@
 package mix.cuemymusic.client.gui
 
 import kotlin.math.abs
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.painter.*
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import mix.cuemymusic.client.library.Art
 import org.polyfrost.compose.backend.asComposeImageBitmap
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.IconButton
-import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
-import org.polyfrost.oneconfig.api.ui.v1.theme.ThemeStyle
+import org.polyfrost.oneconfig.api.ui.v1.theme.*
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -77,7 +47,6 @@ class GlyphPainter(private val glyph: Glyph, private val color: Color) : Painter
         }
     }
 
-    // Cells are whole screen pixels so the edges stay sharp, and the grid sits a little inside its box.
     private fun DrawScope.drawPixels(rows: IntArray) {
         val cell = glyphCell(size.minDimension).toFloat()
         val left = ((size.width - cell * PIXEL_GRID) / 2f).roundToInt()
@@ -99,7 +68,6 @@ private fun pixelTheme(): Boolean = OneConfigTheme.active?.style == ThemeStyle.P
 
 private fun glyphCell(box: Float): Int = (box * 0.85f / PIXEL_GRID).roundToInt().coerceAtLeast(1)
 
-// A circle in the same pixels as the icon on it. An odd count lines its cells up with the icon's.
 private fun DrawScope.pixelCircle(color: Color) {
     val cell = glyphCell(size.minDimension / 2f)
     val across = ((size.minDimension / cell).toInt() - 1) or 1

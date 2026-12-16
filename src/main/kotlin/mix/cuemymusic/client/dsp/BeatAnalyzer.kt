@@ -58,10 +58,6 @@ private class Fft(private val n: Int) {
     }
 }
 
-/**
- * Finds the tempo, the first beat, the key and a three-band waveform of a song from its mono samples.
- * Samples are fed in order; `finish` returns the result. Tempo is taken as constant.
- */
 class BeatAnalyzer(private val sampleRate: Float) {
     class Result(
         val bpm: Double,
@@ -251,11 +247,9 @@ class BeatAnalyzer(private val sampleRate: Float) {
         val bassOnsets = detrend(fluxLow.elements(), fluxLow.size, frameRate)
         val bassScale = percentile(bassOnsets)
         val wideScale = percentile(o)
-        // The beat is where the low end hits; broadband onsets only break ties, so off-beat hats don't win.
         val phaseSource = FloatArray(o.size) {
             (if (bassScale > 0f) bassOnsets[it] / bassScale else 0f) + WIDE_SHARE * (if (wideScale > 0f) o[it] / wideScale else 0f)
         }
-        // The coarse tempo is refined by how well a beat grid lines up with the onsets over the whole song.
         var period = best
         var phase = 0
         var phaseScore = -1.0
@@ -381,7 +375,6 @@ class BeatAnalyzer(private val sampleRate: Float) {
         private val MAJOR = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
         private val MINOR = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 
-        /** Camelot code of a key, pitch class counted from A (0 = A). */
         fun camelot(pitchClassFromA: Int, minor: Boolean): String {
             val fromC = (pitchClassFromA + 9) % 12
             val relativeMajor = if (minor) (fromC + 3) % 12 else fromC
@@ -390,7 +383,6 @@ class BeatAnalyzer(private val sampleRate: Float) {
             return n.toString() + if (minor) "A" else "B"
         }
 
-        /** Two keys mix well when they are the same, a step apart on the wheel, or relative major and minor. */
         fun compatible(a: String?, b: String?): Boolean {
             if (a == null || b == null) return false
             val na = a.dropLast(1).toInt()

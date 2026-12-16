@@ -1,14 +1,11 @@
 package mix.cuemymusic.client.config
 
-import mix.cuemymusic.client.dsp.OrbitPattern
-import mix.cuemymusic.client.dsp.OrbitSettings
+import mix.cuemymusic.client.dsp.*
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.oneconfig.api.config.v1.Config
-import org.polyfrost.oneconfig.api.config.v1.annotations.Include
-import org.polyfrost.oneconfig.api.config.v1.annotations.Keybind
-import org.polyfrost.oneconfig.api.ui.v1.keybind.KeybindHelper
-import org.polyfrost.oneconfig.api.ui.v1.keybind.OneConfigKeybind
+import org.polyfrost.oneconfig.api.config.v1.annotations.*
+import org.polyfrost.oneconfig.api.ui.v1.keybind.*
 
 const val FILE = "cue-my-music.json"
 const val REPEAT_OFF = 0
@@ -73,7 +70,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var orbitRoom = OrbitSettings.DEFAULT_ROOM
-
 
     @Include
     var eqEnabled = false
@@ -195,7 +191,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     @Include
     var mediaSource = MEDIA_AUTO
 
-    /** 1.8.9 only, which has no Device option of its own. Blank follows the system. */
     @Include
     var outputDevice = ""
 
@@ -204,7 +199,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var deviceProfiles = false
-
 
     @Keybind(title = "Open Player", category = "Keybinds", subcategory = "Player")
     var openKey: OneConfigKeybind = bind { MusicPage.toggle() }

@@ -57,7 +57,6 @@ internal class Resampler(private val channels: Int) {
     }
 
     private fun updateKernel() {
-        // Leave room for the filter's transition band before the output Nyquist limit.
         val cutoff = 0.47 / maxOf(1.0, rate)
         if (cutoff == kernelCutoff) return
         kernelCutoff = cutoff

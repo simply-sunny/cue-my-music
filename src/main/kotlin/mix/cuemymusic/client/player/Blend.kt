@@ -3,7 +3,6 @@ package mix.cuemymusic.client.player
 import mix.cuemymusic.client.dsp.Biquad
 import kotlin.math.pow
 
-/** The overlap of two songs: the song going out, the song coming in, and what each lane does to them. */
 internal class Blend(
     private val plan: Plan,
     private val channels: Int,
@@ -35,7 +34,6 @@ internal class Blend(
 
     val done: Boolean get() = elapsed >= lengthFrames + tailFrames
 
-    /** How much of the outgoing song is still wanted: none once the overlap itself is over. */
     val outgoingFrames: Long get() = (lengthFrames - elapsed).coerceAtLeast(0)
 
     private fun copyInto(buf: FloatArray, src: FloatArray?, need: Int): FloatArray {
@@ -50,7 +48,6 @@ internal class Blend(
         return out
     }
 
-    /** Mixes the next `frames` of both songs. A null outgoing chunk means that song has ended. */
     fun mix(outgoing: FloatArray?, frames: Int): FloatArray? {
         val inChunk = incoming.read(frames)
         val n = maxOf(outgoing?.size ?: 0, inChunk?.size ?: 0) / channels

@@ -1,50 +1,31 @@
 package mix.cuemymusic.client.player
 
 import it.unimi.dsi.fastutil.floats.FloatConsumer
-import mix.cuemymusic.client.dsp.FloatFifo
-import mix.cuemymusic.client.dsp.Resampler
-import mix.cuemymusic.client.dsp.TimeStretcher
-import mix.cuemymusic.client.dsp.Upmix
-//? if > 1.8.9 {
-import net.minecraft.client.sounds.AudioStream
-import net.minecraft.client.sounds.FloatSampleSource
-//?} else {
-/*import paulscode.sound.ICodec
-import java.nio.ByteBuffer*/
-//?}
+import mix.cuemymusic.client.dsp.*
+import net.minecraft.client.sounds.*
 import java.nio.ByteOrder
 
 internal const val CHUNK_FRAMES = 2048
 private const val SKIP_CHUNK = 32_768L
 private const val SHORT_SCALE = 32768f
 
-/** Decodes a song to interleaved floats and counts how far into it we are. */
-//? if > 1.8.9 {
 internal class Reader(private val stream: AudioStream, private val channels: Int) {
-//?} else {
-/*internal class Reader(private val codec: ICodec, private val channels: Int) {*/
-//?}
     private var buffered = FloatArray(0)
     private var offset = 0
     private var done = false
-    //? if > 1.8.9 {
     private val collector = Collector()
-    //?}
 
     var position = 0L
         private set
 
-    // Set when this song's sample rate differs from the stream's, so it can still be blended in.
     private var resampler: Resampler? = null
     private val raw = FloatFifo(channels)
     private val resampled = FloatFifo(channels)
 
-    /** Reads at [ratio] source frames for each frame handed out. Call before reading. */
     fun resample(ratio: Double) {
         if (ratio != 1.0) resampler = Resampler(channels).also { it.rate = ratio }
     }
 
-    // A repeating stretch: the first pass is copied into [store] as it plays, then [cycle] plays forever.
     private var loopStart = -1L
     private var loopEnd = -1L
     private var fade = 0
@@ -54,7 +35,6 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     private var cyclePos = 0
     private var looping = false
 
-    /** Repeats frames [start, end) once the song reaches [end], blending the seam over [fadeFrames]. Call before reading. */
     fun loop(start: Long, end: Long, fadeFrames: Int) {
         loopStart = start
         loopEnd = end
@@ -73,7 +53,6 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     }
 
     private fun buildCycle(): Boolean {
-        // The song carries on past the end for one more fade, which the restart blends in over.
         val before = stored
         pull(fade)
         val tail = (stored - before) / channels
@@ -174,14 +153,9 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
     }
 
     fun close() {
-        //? if > 1.8.9 {
         stream.close()
-        //?} else {
-        /*codec.cleanup()*/
-        //?}
     }
 
-    //? if > 1.8.9 {
     private fun decode(): FloatArray? {
         if (stream is FloatSampleSource) {
             collector.size = 0
@@ -195,21 +169,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         bytes.order(ByteOrder.LITTLE_ENDIAN)
         return FloatArray(bytes.remaining() / 2 / channels * channels) { bytes.getShort() / SHORT_SCALE }
     }
-    //?} else {
-    /*private fun decode(): FloatArray? {
-        while (true) {
-            val buffer = codec.read() ?: return null
-            val bytes = buffer.audioData ?: continue
-            val samples = bytes.size / 2 / channels * channels
-            if (samples == 0) continue
-            val order = if (buffer.audioFormat.isBigEndian) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
-            val bb = ByteBuffer.wrap(bytes).order(order)
-            return FloatArray(samples) { bb.getShort() / SHORT_SCALE }
-        }
-    }*/
-    //?}
 
-    //? if > 1.8.9 {
     private class Collector : FloatConsumer {
         var data = FloatArray(CHUNK_FRAMES * 2)
         var size = 0
@@ -219,13 +179,8 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
             data[size++] = value
         }
     }
-    //?}
 }
 
-/**
- * A song as the stream plays it: straight from the decoder, or sped up or slowed down to meet the song before it
- * and then eased back to its own tempo.
- */
 internal class Feed(val reader: Reader, private val sourceChannels: Int, private val channels: Int, rate: Float, private val ratio: Double, private val glideFrames: Long) {
     private val stretcher: TimeStretcher? = if (ratio == 1.0) null else TimeStretcher(channels, rate)
     private val input = FloatFifo(channels)
@@ -234,14 +189,12 @@ internal class Feed(val reader: Reader, private val sourceChannels: Int, private
     private var holdFrames = 0L
     private var finished = false
 
-    /** Frames during which the matched tempo is held before easing back. */
     fun hold(frames: Long) {
         holdFrames = frames
     }
 
     val position: Long get() = reader.position
 
-    // Mono songs play as stereo, or 8D has no two ears to move them between.
     private fun pull(frames: Int): FloatArray? = reader.read(frames)?.let { if (sourceChannels == channels) it else Upmix.stereo(it) }
 
     fun read(frames: Int): FloatArray? {

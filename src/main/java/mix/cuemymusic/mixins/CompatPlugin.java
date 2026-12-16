@@ -6,17 +6,14 @@ import java.util.Set;
 
 import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
-import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.mixin.extensibility.*;
 
 public final class CompatPlugin implements IMixinConfigPlugin {
     private static final Map<String, String> MODS = Map.of(
             "Mixin_MediaBackend_AddCue", "evergreenhud",
             "Mixin_ConfigRegistry_HideCard", "oneconfig",
             "Mixin_UiSounds_Ambience", "oneconfig",
-            "Mixin_LobbyAmbience_Ambience", "polyplus",
-            "Mixin_SoundFix_Stream", "soundfix",
-            "Mixin_SoundFix_Buffers", "soundfix");
+            "Mixin_LobbyAmbience_Ambience", "polyplus");
 
     @Override
     public void onLoad(String mixinPackage) {

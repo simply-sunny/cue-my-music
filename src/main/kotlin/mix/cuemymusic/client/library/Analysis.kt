@@ -1,8 +1,6 @@
 package mix.cuemymusic.client.library
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import com.google.gson.JsonObject
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.config.Store
@@ -10,10 +8,8 @@ import mix.cuemymusic.client.dsp.BeatAnalyzer
 import mix.cuemymusic.client.player.decodeTrack
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
-/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?} else {
-/*import net.minecraft.resource.Identifier*/
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
@@ -24,7 +20,6 @@ import java.util.concurrent.LinkedBlockingDeque
 import kotlin.math.max
 import kotlin.math.min
 
-/** What the mixer knows about a song: its tempo, beat grid, key and a three-band waveform. */
 object Analysis {
     const val RATE = BeatAnalyzer.WAVE_RATE
 
@@ -43,14 +38,12 @@ object Analysis {
         val beat: Double get() = if (hasBeat) 60.0 / bpm else 0.5
         val bar: Double get() = beat * BEATS_PER_BAR
 
-        /** The first beat at or after `second`. */
         fun beatAtOrAfter(second: Double): Double {
             if (!hasBeat) return second
             val n = Math.ceil((second - firstBeat) / beat - 1e-6)
             return firstBeat + max(0.0, n) * beat
         }
 
-        /** The last beat at or before `second`. */
         fun beatAtOrBefore(second: Double): Double {
             if (!hasBeat) return second
             val n = Math.floor((second - firstBeat) / beat + 1e-6)
@@ -117,7 +110,6 @@ object Analysis {
         revision++
     }
 
-    /** Stores a result without decoding, for tests and previews. */
     fun put(location: Identifier, info: Info) {
         cache[location] = info
         revision++

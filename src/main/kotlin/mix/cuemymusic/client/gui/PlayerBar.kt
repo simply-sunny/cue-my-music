@@ -3,102 +3,31 @@
 package mix.cuemymusic.client.gui
 
 import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.gestures.Orientation
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuSeparator
-import org.polyfrost.oneconfig.api.ui.v1.components.contextMenu
-import org.polyfrost.oneconfig.api.ui.v1.components.ReorderState
-import org.polyfrost.oneconfig.api.ui.v1.components.UiSound
-import org.polyfrost.oneconfig.api.ui.v1.components.playUiSound
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
-import androidx.compose.foundation.Image
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import org.polyfrost.oneconfig.api.ui.v1.components.AnchoredPopupButton
-import org.polyfrost.oneconfig.api.ui.v1.components.Placement
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuSurface
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.hoverable
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.foundation.gestures.*
+import org.polyfrost.oneconfig.api.ui.v1.components.*
+import androidx.compose.foundation.*
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.unit.*
+import androidx.compose.runtime.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.foundation.layout.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.Dislikes
-import mix.cuemymusic.client.config.Likes
-import mix.cuemymusic.client.config.REPEAT_OFF
-import mix.cuemymusic.client.config.REPEAT_ONE
-import mix.cuemymusic.client.config.TrackSettings
-import mix.cuemymusic.client.library.Analysis
-import mix.cuemymusic.client.library.Track
-import mix.cuemymusic.client.library.musicVolume
-import mix.cuemymusic.client.library.setMusicVolume
-import mix.cuemymusic.client.player.CuePlayer
-import mix.cuemymusic.client.player.Devices
-import mix.cuemymusic.client.player.Scheduling
-import mix.cuemymusic.client.player.Transitions
+import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.library.*
+import mix.cuemymusic.client.player.*
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
-import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
-import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
-import org.polyfrost.oneconfig.api.ui.v1.components.Slider
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.reorderHandle
-import org.polyfrost.oneconfig.api.ui.v1.components.reorderItem
-import org.polyfrost.oneconfig.api.ui.v1.components.rememberReorderState
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 
@@ -114,8 +43,6 @@ private const val TIME_WIDTH = 44
 internal fun NowPlaying() {
     val theme = OneConfigTheme.current
     val track = CuePlayer.nowPlaying
-    // OneConfig's sidebar footer is 73 dp tall and this page is inset 19 dp from the bottom. Each dp rounds to whole
-    // pixels on its own, so the bar takes the difference of the two rounded values to meet the footer divider exactly.
     val barHeight = with(LocalDensity.current) { (FOOTER_HEIGHT.roundToPx() - PAGE_INSET.roundToPx()).toDp() }
     Row(
         Modifier.fillMaxWidth().height(barHeight).drawBehind {
@@ -140,11 +67,9 @@ internal fun NowPlaying() {
                 IdleStatus()
             }
         }
-        // The transport takes the middle in proportion to the window, up to 420 dp, instead of a fixed width that clips on a small one.
         Box(Modifier.weight(1.6f).fillMaxHeight(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Balances the repeat button, so play sits over the middle of the seek bar.
                 Spacer(Modifier.size(TRANSPORT))
                 SkipButton(Glyphs.PREVIOUS, "Previous", -1.0) { CuePlayer.previous() }
                 PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
@@ -162,7 +87,6 @@ internal fun NowPlaying() {
         }
         val compact = remember { mutableStateOf(false) }
         Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            // Leads the row so the spare room sits left of the buttons, not inside their spacing.
             if (compact.value) Spacer(Modifier.weight(1f).volumeRoom(compact))
             if (CuePlayer.fromLibrary) TextButton("Back to game music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } }, size = ControlSize.Compact)
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
@@ -217,12 +141,9 @@ private fun RowScope.Volume(compact: MutableState<Boolean>) {
         slider(Modifier.weight(1f).widthIn(max = 120.dp).volumeRoom(compact))
         return
     }
-    // The gap lifts the panel clear of the bar's top divider.
     AnchoredPopupButton(GlyphPainter(speaker, Color.White), "Volume", placement = Placement.AboveCenter, gap = 24.dp) {
-        // An outer width wins over the menu's 170dp minimum, so the panel hugs the slider.
         MenuSurface(Modifier.width(40.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // The knob hangs past the track end by its radius, so the top needs the extra room.
                 slider(Modifier.padding(top = 12.dp, bottom = 2.dp).height(120.dp).vertical())
                 GlyphButton(speaker, mute, false) { CuePlayer.toggleMute() }
             }
@@ -230,7 +151,6 @@ private fun RowScope.Volume(compact: MutableState<Boolean>) {
     }
 }
 
-/** Flips to the compact volume below 80dp of room; the gap up to 88dp stops it flipping back and forth at the edge. */
 @Composable
 private fun Modifier.volumeRoom(compact: MutableState<Boolean>): Modifier {
     val density = LocalDensity.current
@@ -240,7 +160,6 @@ private fun Modifier.volumeRoom(compact: MutableState<Boolean>): Modifier {
     }
 }
 
-/** Lays the child out turned a quarter-turn, so a horizontal slider stands upright. */
 private fun Modifier.vertical() = layout { m, c ->
     val p = m.measure(Constraints(minWidth = c.minHeight, maxWidth = c.maxHeight, minHeight = c.minWidth, maxHeight = c.maxWidth))
     layout(p.height, p.width) { p.placeWithLayer((p.height - p.width) / 2, (p.width - p.height) / 2) { rotationZ = -90f } }
@@ -295,7 +214,6 @@ internal fun confirmDislike(track: Track) {
     if (Dislikes.toggle(track)) CuePlayer.refreshGame()
 }
 
-/** A thin row between two songs that shows how they hand over and opens the mix editor. */
 @Composable
 internal fun MixChip(context: String, from: Track, to: Track) {
     if (!Transitions.enabled || from == to) return
@@ -364,7 +282,6 @@ internal fun QueuePanel() {
                     for ((i, item) in queued.withIndex()) {
                         item(key = "q:${item.queued!!.key}") {
                             val following = queued.getOrNull(i + 1)?.track ?: fromList.firstOrNull()?.track
-                            // The mix row lives inside the item, or the gap between rows is dead space for a drag.
                             Box(Modifier.reorderItem(reorder, item.queued.key, i, false)) {
                                 Column {
                                     QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
@@ -486,7 +403,6 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
     val thumb = animateFloatAsState(if (active && (hovered || held)) 1f else 0f, label = "seekThumb")
     val shape = theme.circleShape
     var widthPx by remember { mutableIntStateOf(0) }
-    // A loop handle being dragged shows where it will land; the loop changes when it is let go.
     var loopDrag by remember { mutableStateOf<TrackSettings.Loop?>(null) }
     val savedLoop by rememberUpdatedState(loop)
     val shownLoop = loopDrag ?: loop
@@ -568,7 +484,6 @@ private const val LOOP_TICK_HEIGHT = 12
 private val SEEK_TRACK = 4.dp
 private val SEEK_THUMB = 12.dp
 
-/** Click skips; holding it winds through the song instead. */
 @Composable
 private fun SkipButton(glyph: Glyph, label: String, direction: Double, onClick: () -> Unit) {
     var held by remember { mutableStateOf(false) }

@@ -1,19 +1,10 @@
 package mix.cuemymusic.client.player
 
-import mix.cuemymusic.client.config.AWAY_MENU
-import mix.cuemymusic.client.config.AWAY_TABBED
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
-import mix.cuemymusic.client.config.WINDOW_OFF
-import mix.cuemymusic.client.config.UNFOCUSED_MUTE
-import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
-import mix.cuemymusic.client.config.UNFOCUSED_PLAY
+import mix.cuemymusic.client.config.*
 import net.minecraft.core.BlockPos
-//? if > 1.8.9 {
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.tags.FluidTags
-import net.minecraft.world.damagesource.DamageSource
-import net.minecraft.world.damagesource.DamageTypes
+import net.minecraft.world.damagesource.*
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
 //? if >= 26.4 {
@@ -22,12 +13,6 @@ import net.minecraft.world.level.block.sounds.BlockSoundSet
 import net.minecraft.world.level.block.sounds.BlockSoundSets as SoundType*/
 //?} else {
 import net.minecraft.world.level.block.SoundType
-//?}
-//?} else {
-/*import net.minecraft.block.material.Material
-import net.minecraft.client.gui.screen.menu.GameMenuScreen
-import net.minecraft.world.WorldSettings
-import net.minecraft.world.level.block.Block*/
 //?}
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.platform.OneConfigScreens
@@ -41,22 +26,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 object Focus {
-    /** Volume multiplier. */
     @Volatile
     var gain = 1f
         private set
 
-    /** Gain of the high frequencies, 1 = untouched. Drives the OpenAL low-pass filter. */
     @Volatile
     var highGain = 1f
         private set
 
-    /** Cutoff for the software low-pass used when OpenAL has no filters, 0 = off. */
     @Volatile
     var cutoffHz = 0.0
         private set
 
-    /** Where 8D audio holds the music while away: a spot to the side or behind, and how far it has moved there, 0 to 1. */
     @Volatile
     var placeX = 0f
         private set
@@ -69,12 +50,10 @@ object Focus {
     var placeWeight = 0f
         private set
 
-    /** Playback rate multiplier on the source, 1 = untouched. Only the portal warp moves it. */
     @Volatile
     var pitch = 1f
         private set
 
-    /** Replaced in tests, where the window is never in the background. */
     @Volatile
     internal var windowActive: () -> Boolean = { mc.isWindowActive }
 
@@ -82,16 +61,11 @@ object Focus {
     private var envLevel = 0f
     private var envProfile: Profile? = null
     private var stunLevel = 0f
-    //? if > 1.8.9 {
     private var lastSource: DamageSource? = null
-    //?}
     private var last = 0L
 
-    /** What a medium does to sound: the volume that gets through, the share of the highs, the low-pass it behaves like, and a slow sway of that cutoff. */
     private class Profile(val gain: Float, val high: Float, val cutHz: Double, val sway: Float = 0f, val swayHz: Float = 0f)
 
-    // Water: low-pass near 450 Hz, swaying 0.35 Hz by about 120 Hz. Lava is thicker and darker. The rest follow the mass law:
-    // loose material soaks sound up, dense material passes only low frequencies.
     private val WATER = Profile(0.45f, 0.03f, 450.0, 0.27f, 0.35f)
     private val LAVA = Profile(0.35f, 0.02f, 320.0, 0.06f, 0.2f)
     private val POWDER_SNOW = Profile(0.55f, 0.06f, 700.0)
@@ -100,26 +74,18 @@ object Focus {
     private val WOODEN = Profile(0.45f, 0.04f, 340.0)
     private val STUN = Profile(0.3f, 0.02f, 300.0)
 
-    // Portal: the highs smear and sweep, quickly, so the sound seems to bend.
     private val WARPED = Profile(1f, 0.1f, 900.0, 0.6f, 1.7f)
 
-    // A thick wall: the highs stop near 130 Hz and little volume gets through, so the music sounds like it is in another room.
     private val WALL = Profile(0.18f, 0.008f, 130.0)
 
-    /** Tabbed out, on the game menu, or either, as the player chose. */
     @OptIn(ExperimentalOneConfigUiApi::class)
     private fun away(): Boolean {
         val chosen = CueConfig.awayWhen
         if (chosen != AWAY_MENU && !windowActive()) return true
         if (chosen == AWAY_TABBED) return false
-        //? if > 1.8.9 {
         return OneConfigScreens.current() is PauseScreen
-        //?} else {
-        /*return OneConfigScreens.current() is GameMenuScreen*/
-        //?}
     }
 
-    //? if > 1.8.9 {
     private val LOOSE_SOUNDS = setOf(
         SoundType.SAND, SoundType.GRAVEL, SoundType.SNOW, SoundType.POWDER_SNOW, SoundType.SOUL_SAND, SoundType.SOUL_SOIL,
         SoundType.MUD, SoundType.PACKED_MUD, SoundType.WOOL, SoundType.MOSS, SoundType.GRASS, SoundType.ROOTED_DIRT,
@@ -136,22 +102,18 @@ object Focus {
         else -> DENSE
     }
 
-    /** Whether the extras apply in the player's game mode. */
     internal fun extrasAllowed(): Boolean {
         if (!CueConfig.extrasSurvivalOnly) return true
         val mode = mc.gameMode?.playerMode ?: return false
         return mode == GameType.SURVIVAL || mode == GameType.ADVENTURE
     }
 
-    /** What the player's head is in, wherever the camera is: water, lava, powder snow, or a block they suffocate in. */
     private fun surrounding(): Profile? {
         val world = mc.level ?: return null
         val player = mc.player ?: return null
-        // The game's own checks, the ones drowning and suffocation use.
         if (player.isEyeInFluid(FluidTags.WATER)) return WATER
         if (player.isEyeInFluid(FluidTags.LAVA)) return LAVA
         val state = world.getBlockState(BlockPos.containing(player.eyePosition))
-        // Entity has no powder snow check for the eyes alone.
         if (state.`is`(Blocks.POWDER_SNOW)) return POWDER_SNOW
         //? if >= 26.4 {
         /*return if (player.isInWall) material(state.getSounds().orElse(null)) else null*/
@@ -167,52 +129,18 @@ object Focus {
         lastSource = source
         return source.`is`(DamageTypes.FALLING_ANVIL) || source.`is`(DamageTypes.FALLING_BLOCK)
     }
-    //?} else {
-    /*private val LOOSE_SOUNDS = setOf(
-        Block.SAND_SOUNDS, Block.GRAVEL_SOUNDS, Block.SNOW_SOUNDS, Block.CLOTH_SOUNDS, Block.GRASS_SOUNDS,
-    )
 
-    private fun material(sound: Any?): Profile = when (sound) {
-        in LOOSE_SOUNDS -> LOOSE
-        Block.WOOD_SOUNDS -> WOODEN
-        else -> DENSE
-    }
-
-    internal fun extrasAllowed(): Boolean {
-        if (!CueConfig.extrasSurvivalOnly) return true
-        val mode = mc.interactionManager?.gameMode ?: return false
-        return mode == WorldSettings.GameMode.SURVIVAL || mode == WorldSettings.GameMode.ADVENTURE
-    }
-
-    private fun surrounding(): Profile? {
-        val world = mc.level ?: return null
-        val player = mc.player ?: return null
-        if (player.isSubmergedIn(Material.WATER)) return WATER
-        if (player.isSubmergedIn(Material.LAVA)) return LAVA
-        if (!player.isInWall) return null
-        val eye = player.getEyePosition(1f)
-        val state = world.getBlockState(BlockPos(eye.x, eye.y, eye.z))
-        return material(state.block.sounds)
-    }
-
-    private fun struckHard(): Boolean = false*/
-    //?}
-
-    /** The portal swirl: the music sinks in pitch, wobbles and fades out while the swirl fills the screen, then comes back on the other side. */
     private fun warp(): Float {
         val player = mc.player ?: return 0f
         //? if >= 1.21.5 {
         val intensity = player.portalEffectIntensity
-        //?} else if > 1.8.9 {
-        /*val intensity = player.spinningEffectIntensity*/
         //?} else {
-        /*val intensity = player.portalTime*/
+        /*val intensity = player.spinningEffectIntensity*/
         //?}
         val swirl = smooth(intensity.coerceIn(0f, 1f))
         if (swirl <= 0f) return 0f
         val seconds = System.nanoTime() / NANOS
         pitch = (1 - CueConfig.portalDrop / PERCENT * swirl + CueConfig.portalWobble / PERCENT * swirl * sin(2 * PI * CueConfig.portalWobbleHz * seconds).toFloat()).coerceAtLeast(MIN_PITCH)
-        // The music stutters in and out as the signal breaks up.
         val stutter = if (Math.random() < CueConfig.portalStutter / PERCENT * swirl) STUTTER_GAIN else 1f
         gain = min(gain, (1 - swirl * swirl * CueConfig.portalFade / PERCENT) * stutter)
         gain *= 1 - swirl * (1 - CueConfig.portalVolume / PERCENT)
@@ -286,7 +214,6 @@ object Focus {
 
     private var pausedByFocus = false
 
-    /** Pause mode: fade out, pause, and pick up again on return unless the player paused or pressed play meanwhile. */
     private fun pauseWhileAway(mode: Int, away: Boolean, eased: Float) {
         if (mode == UNFOCUSED_PAUSE && away) {
             if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.holdFor(CuePlayer.Hold.FOCUS)) pausedByFocus = true

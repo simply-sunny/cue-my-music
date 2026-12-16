@@ -2,98 +2,30 @@
 
 package mix.cuemymusic.client.gui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
-import mix.cuemymusic.client.library.Presets
-import androidx.compose.foundation.Canvas
-import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
-import org.polyfrost.oneconfig.api.ui.v1.components.Switch
-import org.polyfrost.oneconfig.api.ui.v1.components.contextMenu
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.*
+import mix.cuemymusic.client.library.*
+import androidx.compose.foundation.*
+import org.polyfrost.oneconfig.api.ui.v1.components.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-//? if < 1.21.10 && > 1.8.9 {
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.style.*
+//? if < 1.21.10 {
 /*import net.minecraft.client.gui.screens.Screen*/
-//?} elif = 1.8.9 {
-/*import net.minecraft.client.gui.screen.Screen*/
 //?}
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.Dislikes
-import mix.cuemymusic.client.config.Likes
-import mix.cuemymusic.client.config.Playlists
-import mix.cuemymusic.client.config.TrackSettings
-import mix.cuemymusic.client.library.MusicLibrary
-import mix.cuemymusic.client.library.Pools
-import mix.cuemymusic.client.library.Track
+import androidx.compose.ui.unit.*
+import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.a11y.Motion
-import org.polyfrost.oneconfig.api.ui.v1.components.EmptyState
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuEntry
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuSeparator
-import org.polyfrost.oneconfig.api.ui.v1.components.ControlSize
-import org.polyfrost.oneconfig.api.ui.v1.components.MoreButton
-import org.polyfrost.oneconfig.api.ui.v1.components.ReorderState
-import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
-import org.polyfrost.oneconfig.api.ui.v1.components.SelectionBar
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
-import org.polyfrost.oneconfig.api.ui.v1.components.TextField
-import org.polyfrost.oneconfig.api.ui.v1.components.rememberReorderState
-import org.polyfrost.oneconfig.api.ui.v1.components.reorderHandle
-import org.polyfrost.oneconfig.api.ui.v1.components.reorderItem
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.sin
@@ -284,7 +216,6 @@ private fun LazyListScope.trackItem(
     track: Track,
     reorder: ReorderState?,
 ) {
-    // Keyed by which copy of the song this is, not by position, or a drag loses its row the moment it moves.
     val key = "${track.id}#${if (reorder != null) tracks.take(index).count { it.id == track.id } else index}"
     item(key = key) {
         val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, key, index) else Modifier
@@ -313,7 +244,6 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             Text(
                 collection.title,
                 modifier = if (playlist != null) Modifier.clickable { edit() } else Modifier,
-                // A side panel leaves little room, so the title drops a size and may wrap.
                 style = if (MusicPage.queueOpen || MusicPage.devicesOpen) OneConfigTheme.typography.titleLarge else OneConfigTheme.typography.display,
                 maxLines = if (MusicPage.queueOpen || MusicPage.devicesOpen) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
@@ -322,7 +252,6 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             if (pool != null) Pools.place(pool)?.let { Text(it, style = OneConfigTheme.typography.small, color = theme.textColorSecondary) }
             Text(collection.byline(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
         }
-        // Centred on the cover, which puts them level with the title. Each sits over a column of the song rows.
         Row(Modifier.padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
                 Pools.revision
@@ -412,7 +341,6 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
             if (!compact) Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val pool = (collection as? Collection.Pool)?.pool
-        // A side panel leaves too little room for the titles to share.
         val roomy = !MusicPage.queueOpen && !MusicPage.devicesOpen
         if (pool != null && roomy) {
             val member = Pools.visibleMembers(pool).firstOrNull { it.location == track.location }
@@ -435,7 +363,6 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
 private val ACTION_COLUMN = 32.dp
 private val TIME_COLUMN = 44.dp
 
-// A fixed column. What is wider than it, like the play button, hangs over evenly on both sides.
 @Composable
 private fun Slot(width: Dp, content: @Composable () -> Unit) {
     Box(Modifier.width(width).wrapContentWidth(unbounded = true), contentAlignment = Alignment.Center) { content() }
@@ -605,7 +532,6 @@ internal fun SearchResults(query: String) {
             (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || it.tracks().any(::named))))
     }.take(SEARCH_LIMIT).map { c ->
         val all = c.tracks()
-        // Songs the query names come first in line for the few shown, which stay in album order.
         Found(c, all, all.indices.sortedBy { !named(all[it]) }.take(SEARCH_SONGS).sorted())
     }
     val shown = albums.flatMapTo(HashSet()) { found -> found.picks.map { found.tracks[it] } }
@@ -655,7 +581,6 @@ private fun AlbumResult(found: Found) {
                 PlayButton(mine && CuePlayer.sounding, 32.dp) {
                     if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, found.tracks)
                 }
-                // The button's own padding would leave its icon short of the cover's edge.
                 Box(Modifier.offset(x = 8.dp)) { GlyphButton(Glyphs.ADD_TO_QUEUE, "Add to queue", false) { CuePlayer.enqueueAll(found.tracks, collection.key) } }
             }
         }
@@ -677,7 +602,6 @@ private fun AlbumResult(found: Found) {
     }
 }
 
-/** A song in the search results, numbered under its album or with its artist on its own. */
 @Composable
 private fun SearchSong(index: Int, track: Track, collection: Collection?) {
     val theme = OneConfigTheme.current
@@ -752,17 +676,13 @@ internal fun EditedSongsView() {
 private fun shiftDown(): Boolean =
     //? if >= 1.21.10 {
     mc.hasShiftDown()
-    //?} else if > 1.8.9 {
-    /*Screen.hasShiftDown()*/
     //?} else {
-    /*Screen.isShiftDown()*/
+    /*Screen.hasShiftDown()*/
     //?}
 
 private fun controlDown(): Boolean =
     //? if >= 1.21.10 {
     mc.hasControlDown()
-    //?} else if > 1.8.9 {
-    /*Screen.hasControlDown()*/
     //?} else {
-    /*Screen.isControlDown()*/
+    /*Screen.hasControlDown()*/
     //?}

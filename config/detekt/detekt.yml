@@ -25,3 +25,5 @@ style:
       - 'java.util.Map'
       - 'java.util.Map.Entry'
       - 'java.util.Set'
+  WildcardImport:
+    active: false

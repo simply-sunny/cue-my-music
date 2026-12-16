@@ -1,15 +1,10 @@
 package mix.cuemymusic.mixins.client;
 
-//? if > 1.8.9 {
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.wrapoperation.*;
 import mix.cuemymusic.client.gui.MusicPage;
 import mix.cuemymusic.client.player.Devices;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.OptionInstance;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.OptionsList;
-import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.*;
+import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.options.SoundOptionsScreen;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,4 +27,3 @@ abstract class Mixin_SoundOptionsScreen_Device {
         list.addSmall(label, name);
     }
 }
-//?}

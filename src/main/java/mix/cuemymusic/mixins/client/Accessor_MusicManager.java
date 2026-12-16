@@ -13,11 +13,6 @@ public interface Accessor_MusicManager {
     @Accessor("currentMusic")
     void setCurrentMusic(SoundInstance sound);
 
-    //? if > 1.8.9 {
     @Accessor("nextSongDelay")
     int getNextSongDelay();
-    //?} else {
-    /*@Accessor("timeUntilNextSong")
-    int getNextSongDelay();*/
-    //?}
 }

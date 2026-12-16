@@ -1,8 +1,5 @@
 package mix.cuemymusic.client.config
 
-/**
- * The portal warp as seven amounts. Picking a style copies its amounts into the settings, and the music's volume is set apart from them.
- */
 object PortalStyles {
     class Style(
         val name: String,

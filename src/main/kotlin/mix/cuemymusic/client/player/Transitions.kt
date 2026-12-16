@@ -1,14 +1,10 @@
 package mix.cuemymusic.client.player
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import com.google.gson.JsonObject
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.Store
+import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.dsp.BeatAnalyzer
-import mix.cuemymusic.client.library.Analysis
-import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.library.*
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -49,7 +45,6 @@ enum class LoopMode(val label: String, val beats: Int) {
     BAR("Loop 1 bar", 4),
 }
 
-/** How one song hands over to the next. Every lane is a mode, drawn and heard from the same curves. */
 data class Transition(
     val preset: Preset,
     val bars: Int,
@@ -76,7 +71,6 @@ data class Transition(
         VolumeMode.CUT -> if (p < 0.5f) 0f else 1f
     }
 
-    /** 0 leaves the bass alone, 1 removes it. */
     fun outBass(p: Float): Float = when (eq) {
         EqMode.NONE -> 0f
         EqMode.CENTER_BASS_SWAP -> smooth((p - 0.42f) / 0.16f)
@@ -90,7 +84,6 @@ data class Transition(
         EqMode.EARLY_BASS_SWAP -> 1f - smooth((p - 0.17f) / 0.16f)
     }
 
-    /** 0 leaves the song open, 1 closes the low pass all the way. */
     fun outLowPass(p: Float): Float = when (filter) {
         FilterMode.LOW_PASS_IN_OUT, FilterMode.LOW_PASS_OUT -> smooth((p - 0.5f) / 0.5f)
         else -> 0f
@@ -113,7 +106,6 @@ data class Transition(
     fun withLoop(next: LoopMode) = copy(loop = next, preset = custom())
     fun withBeatmatch(next: Boolean) = copy(beatmatch = next, preset = custom())
 
-    /** Editing a lane leaves the preset, unless the lanes happen to match another one. */
     private fun custom(): Preset = Preset.entries.firstOrNull { it != Preset.AUTO && it != Preset.CUSTOM && Transitions.preset(it).sameLanes(this) } ?: Preset.CUSTOM
 
     fun sameLanes(o: Transition) = volume == o.volume && eq == o.eq && filter == o.filter && effect == o.effect && loop == o.loop && beatmatch == o.beatmatch
@@ -123,7 +115,6 @@ data class Transition(
     }
 }
 
-/** A transition placed on two songs: where it starts on each, how long it lasts, and how fast the next one plays. */
 class Plan(
     val to: Track,
     val transition: Transition,
@@ -148,7 +139,6 @@ object Transitions {
     private val saved = HashMap<String, Transition>()
     val BARS = listOf(1, 2, 4, 8, 16)
 
-    /** Unsaved edits made while the editor is open, so the preview can hear them. */
     var revision by mutableIntStateOf(0)
         private set
 
@@ -168,14 +158,12 @@ object Transitions {
         Preset.CUT -> Transition(p, 1, VolumeMode.CUT, EqMode.NONE, FilterMode.NONE, EffectMode.NONE, LoopMode.NONE, false)
     }
 
-    /** The mix Auto picks, favouring long ones: tempos and keys that fit get a long bass swap blend, a near miss a long beat-matched fade, anything else a plain fade. */
     fun auto(from: Track, to: Track): Transition {
         val a = Analysis.peek(from)
         val b = Analysis.peek(to)
         val both = a != null && b != null && a.hasBeat && b.hasBeat
         val beat = if (a != null && a.hasBeat) a.beat else NO_BEAT_BEAT
         val room = min(seconds(from, a), seconds(to, b)) * AUTO_SHARE
-        // The longest mix that still leaves most of the shorter song to itself.
         fun fit(bars: Int): Int = BARS.lastOrNull { it <= bars && it * Analysis.BEATS_PER_BAR * beat <= room } ?: BARS.first()
         return when {
             both && Analysis.bpmWithin(a!!.bpm, b!!.bpm, AUTO_MATCH) && BeatAnalyzer.compatible(a.key, b.key) -> preset(Preset.BLEND, fit(16)).copy(preset = Preset.AUTO)
@@ -187,7 +175,6 @@ object Transitions {
 
     private fun seconds(track: Track, info: Analysis.Info?): Double = if (track.seconds.isNaN()) info?.seconds ?: 0.0 else track.seconds
 
-    /** Places a transition on the two songs. Songs not analysed yet get a plain timing from their lengths. */
     fun plan(context: String, from: Track, to: Track, override: Transition? = null): Plan {
         val t = override ?: resolve(context, from, to)
         val a = Analysis.peek(from)

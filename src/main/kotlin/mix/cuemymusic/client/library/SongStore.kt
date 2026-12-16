@@ -1,29 +1,18 @@
 package mix.cuemymusic.client.library
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.Store
+import androidx.compose.runtime.*
+import com.google.gson.*
+import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
 import java.io.File
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
-/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?} else {
-/*import net.minecraft.resource.Identifier*/
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
 
-/**
- * Songs the installed game doesn't have, kept in this instance's config folder. They are fetched from Mojang once the
- * player picks a music formula that includes them, then play like any other song.
- */
 object SongStore {
     enum class Phase { IDLE, CHECKING, READY, DOWNLOADING, DONE, FAILED }
 
@@ -41,7 +30,6 @@ object SongStore {
     @Volatile
     private var cancelled = false
 
-    /** Each lookup or download takes the next number, so a slow answer for a formula the player has since left is dropped. */
     @Volatile
     private var opId = 0
 
@@ -52,7 +40,6 @@ object SongStore {
     var total by mutableLongStateOf(0)
         private set
 
-    /** The window that asks before downloading, or shows progress. Closing it leaves a download running. */
     var popup by mutableStateOf(false)
 
     val working: Boolean get() = phase == Phase.CHECKING || phase == Phase.DOWNLOADING
@@ -69,12 +56,10 @@ object SongStore {
         songs = out
     }
 
-    /** The file for a downloaded song, or null when the game has it itself. */
     fun file(location: Identifier): File? = served[location]
 
     fun has(location: Identifier): Boolean = location in served
 
-    /** Called by the library refresh: [have] is every song the game already offers. Returns the downloaded songs to add. */
     internal fun attach(have: (String) -> Boolean): List<Song> {
         val out = ArrayList<Song>()
         val map = HashMap<Identifier, File>()
@@ -89,13 +74,11 @@ object SongStore {
         return out
     }
 
-    /** Pool membership for downloaded songs: the pools they belong to in the newest game, or the overworld where this game has no such pool. */
     internal fun members(pools: Set<Identifier>, discs: Identifier): Map<Identifier, List<Pools.Member>> {
         val out = LinkedHashMap<Identifier, MutableList<Pools.Member>>()
         for (song in songs.values) {
             val location = mcId(Catalog.canonicalPath(song.path))
             if (location !in served) continue
-            // A song with no event on record is still game music.
             val events = song.events.ifEmpty { listOf(if (song.path.startsWith("records/")) "music_disc." else "music.game") }
             for (event in events) {
                 val target = when {
@@ -121,7 +104,6 @@ object SongStore {
         return MusicLibrary.get(mcId(canonical)) != null || MusicLibrary.get(mcId(Catalog.resolveTrackPath(canonical))) != null
     }
 
-    /** Called when the music formula changes. Opens the window only when that formula plays songs this game lacks. */
     fun offer(preset: String) {
         if (phase == Phase.DOWNLOADING) return
         val lacking = missing(preset)
@@ -145,7 +127,6 @@ object SongStore {
                 save()
                 wanted = lacking.mapNotNull(next::get).filter { !downloader.has(it.asset) }
                 total = wanted.sumOf { it.asset.size }
-                // Nothing offered for paths Mojang's servers no longer list.
                 if (wanted.isEmpty()) {
                     phase = Phase.IDLE
                     return@Thread

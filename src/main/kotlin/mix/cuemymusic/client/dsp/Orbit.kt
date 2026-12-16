@@ -7,10 +7,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * The path the song takes. [x] is right of the listener and [z] in front, both -1 to 1. [code] is what gets saved,
- * so it never changes; 2 was Front Arc.
- */
 enum class OrbitPattern(val label: String, val code: Int) {
     CIRCLE("Circle", 0) {
         override fun x(angle: Double) = sin(angle)
@@ -34,14 +30,12 @@ enum class OrbitPattern(val label: String, val code: Int) {
     }
 }
 
-/** Pulls the song from its path to a fixed spot by [weight], 0 to 1: the game window as heard from where the player is. */
 class Hold(val x: Float, val z: Float, val weight: Float) {
     companion object {
         val NONE = Hold(0f, 0f, 0f)
     }
 }
 
-/** [seconds] is one lap of the [pattern]; [room] is how much reverb, 0 to 1. */
 data class OrbitSettings(
     val on: Boolean,
     val seconds: Float,
@@ -51,7 +45,6 @@ data class OrbitSettings(
 ) {
     fun describe(): String = if (on) "${pattern.label}, %.1f s".format(seconds) else "Off"
 
-    /** How far round the pattern the song is, [at] seconds into it. */
     fun angle(at: Double): Double = (if (reverse) -1 else 1) * (at / seconds % 1) * 2 * PI
 
     companion object {
@@ -59,11 +52,6 @@ data class OrbitSettings(
     }
 }
 
-/**
- * "8D audio": the song travels around the listener's head. The far ear hears it later and quieter, it dulls behind,
- * and a short room reverb puts it outside the head.
- * Only stereo can be moved; anything else passes through untouched.
- */
 class Orbit(private val channels: Int, private val rate: Double) {
     private val ring = Array(2) { FloatArray(RING) }
     private val low = FloatArray(2)
@@ -81,7 +69,6 @@ class Orbit(private val channels: Int, private val rate: Double) {
     private val earDelay = (EAR_DELAY_SECONDS * rate).toFloat()
     private val rooms = Array(2) { Room(rate, it * EAR_SPREAD) }
 
-    /** [start] is how far into the song the first frame is, so the screen can work out where the sound is. */
     fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0, hold: Hold = Hold.NONE) {
         if (channels != 2 || (!settings.on && hold.weight == 0f && mix == 0f)) return
         val target = if (settings.on) 1f else hold.weight
@@ -89,12 +76,10 @@ class Orbit(private val channels: Int, private val rate: Double) {
         for (frame in 0 until frames) {
             mix += (target - mix).coerceIn(-ease, ease)
             val angle = settings.angle(start + frame / rate)
-            // With 8D off, the song starts from straight ahead.
             val fromX = if (settings.on) settings.pattern.x(angle).toFloat() else 0f
             val fromZ = if (settings.on) settings.pattern.z(angle).toFloat() else 1f
             val toX = fromX + (hold.x - fromX) * hold.weight
             val toZ = fromZ + (hold.z - fromZ) * hold.weight
-            // Gliding there keeps a changed pattern from clicking.
             x = if (placed) x + (toX - x) * glide else toX
             z = if (placed) z + (toZ - z) * glide else toZ
             away = if (placed) away + (hold.weight - away) * glide else hold.weight
@@ -103,7 +88,6 @@ class Orbit(private val channels: Int, private val rate: Double) {
             val behind = max(max(0f, -z) * REACH, away * AWAY_DULL)
             val left = samples[frame * 2]
             val right = samples[frame * 2 + 1]
-            // Narrowing the song first lets it read as one source.
             val mid = (left + right) / 2
             val side = (left - right) / 2 * (1 - NARROW * REACH)
             dry[0] = left
@@ -122,7 +106,6 @@ class Orbit(private val channels: Int, private val rate: Double) {
             }
             at = (at + 1) and MASK
         }
-        // Faded out: forget the room, so switching back on doesn't replay an old tail.
         if (mix == 0f) rooms.forEach(Room::clear)
     }
 
@@ -133,24 +116,19 @@ class Orbit(private val channels: Int, private val rate: Double) {
         const val GLIDE_SECONDS = 0.02
         const val BEHIND_HZ = 3500.0
         const val EAR_DELAY_SECONDS = 0.00063
-        /** How far out the sound goes. */
         const val REACH = 0.7f
         const val NARROW = 0.7f
-        /** Held at the game window: fully to one side, much duller and quieter. The room, which both ears share, mostly drops out. */
         const val AWAY_DULL = 1.1f
         const val AWAY_LOSS = 0.45f
         const val AWAY_DRY = 0.7f
         const val FAR_LOSS = 0.85f
         const val BEHIND_LOSS = 0.2f
         const val DIRECT = 0.9f
-        /** The room at full. Past half of it, some held notes' echoes outweigh the side they come from. */
         const val ROOM = 0.05f
-        /** Extra delay on the right ear's room, so the two ears hear different reflections. */
         const val EAR_SPREAD = 23
     }
 }
 
-/** A small Schroeder reverb: four damped echoes side by side, then two all-passes to smear them. */
 private class Room(private val rate: Double, private val spread: Int) {
     private fun line(samples: Int) = FloatArray(((samples + spread) * rate / 44100).toInt())
 

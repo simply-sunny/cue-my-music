@@ -20,7 +20,6 @@ object OggDuration {
         return Double.NaN
     }
 
-    /** Measures an Ogg Vorbis stream without buffering the whole file in memory. */
     fun seconds(input: InputStream): Double {
         val header = ByteArray(HEADER_BYTES)
         val lacing = ByteArray(255)
@@ -42,7 +41,6 @@ object OggDuration {
             return read
         }
 
-        // Fast page-walking path: jumps directly from page header to page header.
         val first = fillFromInput(header, 0, HEADER_BYTES)
         if (first < HEADER_BYTES) return Double.NaN
         if (isOggPage(header, 0)) {
@@ -71,11 +69,9 @@ object OggDuration {
                 val next = fillFromInput(header, 0, HEADER_BYTES)
                 if (next == 0) return if (rate > 0 && lastGranule > 0) lastGranule / rate.toDouble() else Double.NaN
                 if (next < HEADER_BYTES) {
-                    // Partial trailing bytes; nothing more to parse.
                     return if (rate > 0 && lastGranule > 0) lastGranule / rate.toDouble() else Double.NaN
                 }
                 if (!isOggPage(header, 0)) {
-                    // Lost page sync (e.g. padded/chained stream): seed the sliding byte scanner with these bytes.
                     System.arraycopy(header, 0, scratch, 0, HEADER_BYTES)
                     carried = HEADER_BYTES
                     haveHeader = false
@@ -86,7 +82,6 @@ object OggDuration {
             carried = first
         }
 
-        // Fallback sliding-window scanner for streams with leading tags or non-standard framing.
         if (rate <= 0 && carried > 0) {
             val copy = minOf(carried, MAX_HEADER_SEARCH - headLen)
             System.arraycopy(scratch, 0, head, headLen, copy)

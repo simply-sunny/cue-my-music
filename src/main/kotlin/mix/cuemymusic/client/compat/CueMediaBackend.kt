@@ -1,13 +1,8 @@
 package mix.cuemymusic.client.compat
 
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.MEDIA_IN_GAME
-import mix.cuemymusic.client.config.MEDIA_BOTH
-import mix.cuemymusic.client.config.MEDIA_OUTSIDE
+import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.player.CuePlayer
-import org.polyfrost.evergreenhud.client.utils.media.MediaBackend
-import org.polyfrost.evergreenhud.client.utils.media.MediaCommand
-import org.polyfrost.evergreenhud.client.utils.media.MediaInfo
+import org.polyfrost.evergreenhud.client.utils.media.*
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 
 class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
@@ -78,10 +73,8 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
 
         private var checkedAt = 0L
 
-        /** Whether another app is playing audio, asked at most once a second. The widget may not be on screen to poll for us. */
         @JvmStatic
         fun externalPlaying(): Boolean {
-            // The mixin gives us the system backend; nobody else adds the widget for us.
             if (backend == null) runCatching { MediaBackend.get() }
             val source = backend ?: return false
             val now = System.currentTimeMillis()

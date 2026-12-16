@@ -1,11 +1,8 @@
 package mix.cuemymusic.client.player
 
-import org.lwjgl.openal.AL10
-import org.lwjgl.openal.ALC10
-import org.lwjgl.openal.EXTEfx
+import org.lwjgl.openal.*
 import org.slf4j.LoggerFactory
 
-/** A low-pass filter on the music source: it acts at once, unlike the software one that waits behind the queued audio. */
 object Efx {
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
     private var filter = 0
@@ -22,7 +19,6 @@ object Efx {
         val on = highGain < OFF_ABOVE
         try {
             AL10.alGetError() // so another caller's error isn't blamed on the filter
-            // A reloaded sound engine takes the old filter with it.
             if ((filter == 0 || !EXTEfx.alIsFilter(filter)) && !create()) return
             if (!on && source !in attached) return
             if (on) {

@@ -3,23 +3,15 @@
 package mix.cuemymusic.client.gui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.*
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 
 private const val TOAST_MILLIS = 4000L
@@ -40,7 +32,6 @@ internal object Toasts {
     }
 }
 
-/** Ctrl/Cmd+Z brings back the last queue clear, queue removal, playlist deletion or removed songs. */
 internal object Undo {
     private val steps = ArrayList<() -> Unit>()
 

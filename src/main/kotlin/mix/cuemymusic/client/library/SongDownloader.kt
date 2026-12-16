@@ -10,10 +10,6 @@ import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Fetches game music from Mojang's public asset servers into one folder, the way a launcher does: the newest version's
- * asset index says which file is which, and every file is checked against its SHA-1 before it is kept.
- */
 class SongDownloader(
     private val dir: File,
     private val manifestUrl: String = MANIFEST,
@@ -21,15 +17,12 @@ class SongDownloader(
 ) {
     class Asset(val path: String, val hash: String, val size: Long)
 
-    /** Where a song's file is once downloaded, whatever the game version. */
     fun file(asset: Asset): File = File(dir, "${asset.hash}.ogg")
 
     fun has(asset: Asset): Boolean = file(asset).let { it.isFile && it.length() == asset.size }
 
-    /** The songs of the newest version and the sound events that play each one. */
     class Index(val songs: Map<String, Asset>, val events: Map<String, List<String>>)
 
-    /** Every song in the newest version, keyed by its sound path (`music/game/key`, `records/flurry`). */
     fun index(): Map<String, Asset> = fetch().songs
 
     fun fetch(): Index {
@@ -59,11 +52,6 @@ class SongDownloader(
         return Index(out, events)
     }
 
-    /**
-     * Downloads [assets] that aren't here yet, [threads] at a time. [onProgress] gets bytes done and total from any
-     * thread; [cancelled] stops it between reads. A partly fetched file carries on from where it stopped next time.
-     * Returns the assets that failed.
-     */
     fun download(assets: List<Asset>, onProgress: (done: Long, total: Long) -> Unit, cancelled: () -> Boolean = { false }, threads: Int = 3): List<Asset> {
         dir.mkdirs()
         val todo = assets.filter { !has(it) }

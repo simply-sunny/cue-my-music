@@ -8,14 +8,6 @@
     "defaultRequire": 0
   },
   "client": [
-    //? if = 1.8.9
-    //"Mixin_SoundFix_Stream",
-    //? if = 1.8.9
-    //"Mixin_SoundFix_Buffers",
-    //? if = 1.8.9
-    //"Mixin_SoundFix_Focus",
-    //? if = 1.8.9
-    //"Accessor_SoundFix_Channel",
     "Mixin_ConfigRegistry_HideCard",
     "Mixin_LobbyAmbience_Ambience",
     "Mixin_MediaBackend_AddCue",

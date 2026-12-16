@@ -2,15 +2,11 @@ package mix.cuemymusic.client.library
 
 import com.google.gson.JsonParser
 import mix.cuemymusic.client.config.CueConfig
-//? if > 1.8.9 {
 import net.minecraft.SharedConstants
-//?}
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
-/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?} else {
-/*import net.minecraft.resource.Identifier*/
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
 
 object Presets {
@@ -40,10 +36,8 @@ object Presets {
     private fun game(): String {
         //? if >= 1.21.8 {
         return SharedConstants.getCurrentVersion().name()
-        //?} elif > 1.8.9 {
-        /*return SharedConstants.getCurrentVersion().name*/
         //?} else {
-        /*return "1.8.9"*/
+        /*return SharedConstants.getCurrentVersion().name*/
         //?}
     }
 
@@ -54,7 +48,6 @@ object Presets {
 
     private fun version(): Int? = versions.indexOfFirst { it.id == CueConfig.poolPreset }.takeIf { it >= 0 }
 
-    /** Every song path the formula [preset] plays, from music_versions.json. */
     fun wanted(preset: String): List<String> {
         val v = versions.indexOfFirst { it.id == preset }
         return if (v < 0) emptyList() else added.filterValues { it <= v }.keys.toList()

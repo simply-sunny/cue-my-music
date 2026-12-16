@@ -1,8 +1,7 @@
 package mix.cuemymusic.client.config
 
 import androidx.compose.runtime.mutableStateListOf
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
+import com.google.gson.*
 import mix.cuemymusic.client.library.Track
 
 object Dislikes {

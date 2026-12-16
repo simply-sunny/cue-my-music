@@ -1,9 +1,6 @@
 package mix.cuemymusic.client.config
 
-import com.google.gson.GsonBuilder
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.google.gson.*
 import net.fabricmc.loader.api.FabricLoader
 import org.polyfrost.oneconfig.api.notifications.v1.Notifications
 import org.slf4j.LoggerFactory
@@ -36,7 +33,6 @@ object Store {
         }
     }
 
-    /** No number in a save file is NaN, infinite or beyond what any setting could hold, and its version is a whole number. */
     internal fun sane(root: JsonObject): Boolean {
         val version = root.get("version")
         if (version != null && !(version.isJsonPrimitive && version.asJsonPrimitive.isNumber && version.asDouble % 1.0 == 0.0)) return false

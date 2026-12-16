@@ -1,14 +1,12 @@
 package mix.cuemymusic.client.player
 
-import mix.cuemymusic.client.library.masterVolume
-import mix.cuemymusic.client.library.onSoundThread
+import mix.cuemymusic.client.library.*
 import org.lwjgl.BufferUtils
 import org.lwjgl.openal.AL10
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
 import java.util.Random
 
-/** Radio static for the portal warp: hiss that cuts in and out with crackles, played on its own source over the music. */
 object Static {
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
     @Volatile private var source = 0
@@ -17,7 +15,6 @@ object Static {
     private var failed = false
     private var pending = false
 
-    /** Sets how loud the static is, 0 to 1. Called each tick by Focus. */
     fun update(level: Float) {
         if (failed) return
         val want = level > SILENT
@@ -27,7 +24,6 @@ object Static {
         onSoundThread { apply(want, gain) }
     }
 
-    /** The sound engine restarted, so the old source is gone with its context. */
     fun reset() {
         source = 0
         buffer = 0
@@ -62,7 +58,6 @@ object Static {
         var left = 0
         for (i in 0 until RATE * SECONDS) {
             if (left-- <= 0) {
-                // Bursts of 3 to 60 ms, some of them dropouts, like a station being lost.
                 left = RATE * (3 + random.nextInt(57)) / MS
                 gate = if (random.nextFloat() < DROPOUT) 0.08f else 0.35f + 0.65f * random.nextFloat()
             }

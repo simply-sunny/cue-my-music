@@ -10,7 +10,6 @@ object Scheduling {
     private const val MAX_SHOWN_TICKS = 2 * 60 * 60 * TICKS
     private val random = Random()
 
-    /** The wait before the next song: the game's own, or the custom one. */
     fun delay(vanilla: Int): Int {
         if (!CueConfig.customFrequency) return vanilla
         val seconds = if (CueConfig.customRandom) {
@@ -23,7 +22,6 @@ object Scheduling {
         return (seconds.coerceIn(0f, CueConfig.DELAY_MAX) * TICKS).toInt()
     }
 
-    /** The game caps the wait at the place's maximum. A custom wait may be longer, but never unbounded. */
     @JvmStatic
     fun cap(vanillaMax: Int): Int {
         if (!CueConfig.customFrequency) return vanillaMax

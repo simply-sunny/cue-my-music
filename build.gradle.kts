@@ -1,14 +1,10 @@
 import dev.detekt.gradle.Detekt
 import net.ltgt.gradle.errorprone.errorprone
-import net.ornithemc.ploceus.api.PloceusGradleExtensionApi
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("dev.kikugie.loom-back-compat")
-    id("net.fabricmc.fabric-loom-remap") version "1.19-SNAPSHOT" apply false
-    id("ploceus") version "1.17.4" apply false
     id("org.jetbrains.kotlin.jvm") version "2.4.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
     id("org.jetbrains.compose") version "1.11.1"
@@ -26,25 +22,12 @@ val versionrange: String = sc.properties["mod.mc_compat"]
 val loaderversion: String = sc.properties["deps.fabric_loader"]
 val oneconfigversion: String = sc.properties["deps.oneconfig"]
 val polycomposeversion: String = sc.properties["deps.polycompose"]
-val fapiversion: String? = sc.properties.getOrNull("deps.fabric_api")
-val isOrnithe = mcversion == "1.8.9"
-val ploceus = if (isOrnithe) {
-    pluginManager.apply("net.fabricmc.fabric-loom-remap")
-    pluginManager.apply("ploceus")
-    configurations.configureEach { exclude(group = "org.lwjgl.lwjgl") }
-    extensions.getByType<PloceusGradleExtensionApi>().apply { setIntermediaryGeneration(2) }
-} else null
+val fapiversion: String = sc.properties["deps.fabric_api"]
 
 version = "$modversion+$mcversion"
 base.archivesName = modid
 
-val requiredJava: JavaVersion = when {
-    sc.current.parsed >= "26.1" -> JavaVersion.VERSION_25
-    sc.current.parsed >= "1.20.5" -> JavaVersion.VERSION_21
-    sc.current.parsed >= "1.18" -> JavaVersion.VERSION_17
-    sc.current.parsed >= "1.17" -> JavaVersion.VERSION_16
-    else -> JavaVersion.VERSION_25
-}
+val requiredJava: JavaVersion = if (sc.current.parsed >= "26.1") JavaVersion.VERSION_25 else JavaVersion.VERSION_21
 
 repositories {
     fun strictMaven(url: String, alias: String, vararg groups: String) = exclusiveContent {
@@ -52,19 +35,14 @@ repositories {
         filter { groups.forEach(::includeGroup) }
     }
 
-    // CI builds from the remote repositories alone, so nothing depends on a file only one machine has.
     if (System.getenv("CI") == null) mavenLocal()
     mavenCentral()
     google()
-    maven("https://maven.ornithemc.net/releases") { name = "OrnitheMC" }
     maven("https://repo.polyfrost.org/releases") { name = "Polyfrost Releases" }
     maven("https://repo.polyfrost.org/snapshots") { name = "Polyfrost Snapshots" }
     maven("https://central.sonatype.com/repository/maven-snapshots") {
         name = "Sonatype Snapshots"
         content { includeGroup("net.kyori") }
-    }
-    maven("https://maven.cloverclient.com/releases") {
-        content { includeGroup("pl.tomgirl") }
     }
     maven("https://redirector.kotlinlang.org/maven/compose-dev") { name = "Compose Dev" }
     strictMaven("https://maven.deftu.dev/releases", "Deftu", "dev.deftu")
@@ -75,32 +53,13 @@ repositories {
 
 dependencies {
     minecraft("com.mojang:minecraft:$mcDependencyVersion")
-    if (isOrnithe) {
-        mappings(ploceus!!.layeredMappings {
-            mappings(
-                "net.ornithemc:feather-gen2:$mcversion+build.${sc.properties.get<String>("deps.feather_build")}:v2"
-            ) {
-                containsUnpick()
-            }
-            mappings(rootProject.file("mappings/feather-overrides.tiny"))
-        })
-        ploceus.dependOsl(sc.properties.get<String>("deps.osl_version"))
-    } else {
-        loomx.applyMojangMappings()
-    }
+    loomx.applyMojangMappings()
 
     modImplementation("net.fabricmc:fabric-loader:$loaderversion")
-    if (!isOrnithe) modImplementation("net.fabricmc.fabric-api:fabric-api:$fapiversion")
-    val loader = if (isOrnithe) "ornithe" else "fabric"
-    modImplementation("org.polyfrost.oneconfig:$mcversion-$loader:$oneconfigversion")
-    modImplementation("org.polyfrost:polycompose-$mcversion-$loader:$polycomposeversion")
+    modImplementation("net.fabricmc.fabric-api:fabric-api:$fapiversion")
+    modImplementation("org.polyfrost.oneconfig:$mcversion-fabric:$oneconfigversion")
+    modImplementation("org.polyfrost:polycompose-$mcversion-fabric:$polycomposeversion")
     modCompileOnly("maven.modrinth:evergreenhud:${sc.properties.get<String>("deps.evergreenhud")}")
-    if (isOrnithe) modCompileOnly("maven.modrinth:soundfix:1.1.0+mc1.8.9")
-    // OneConfig asks for an older Pylon than players run
-    if (isOrnithe) modImplementation("pl.tomgirl:pylon:${sc.properties.get<String>("deps.pylon")}")
-
-    testImplementation("org.junit.jupiter:junit-jupiter:${sc.properties.get<String>("deps.junit")}")
-    testImplementation("net.fabricmc:fabric-loader-junit:$loaderversion")
 
     errorprone("com.google.errorprone:error_prone_core:${sc.properties.get<String>("deps.errorprone")}")
 }
@@ -112,7 +71,6 @@ tasks.withType<JavaCompile>().configureEach {
     }
 }
 
-// the enabled Detekt rules need type resolution, which only the per-compilation tasks have
 tasks.named<Detekt>("detekt") {
     enabled = false
     dependsOn(tasks.withType<Detekt>().matching { it.name != "detekt" && !it.name.endsWith("SourceSet") })
@@ -120,7 +78,6 @@ tasks.named<Detekt>("detekt") {
 
 loom {
     fabricModJsonPath = rootProject.file("src/main/resources/fabric.mod.json")
-    if (isOrnithe) accessWidenerPath = rootProject.file("src/main/resources/cuemymusic.classtweaker")
 
     decompilerOptions.named("vineflower") {
         options.put("mark-corresponding-synthetics", "1")
@@ -164,17 +121,6 @@ bloom {
 }
 
 tasks {
-    test {
-        useJUnitPlatform()
-        testLogging {
-            showStackTraces = true
-            exceptionFormat = TestExceptionFormat.FULL
-        }
-    }
-
-    // Fabric Loader's JUnit launcher can't locate the 1.8.9 game without this stub; elsewhere it'd just mute test logs
-    if (!isOrnithe) processTestResources { exclude("log4j2.xml") }
-
     processResources {
         val props = mapOf(
             "mod_id" to modid,
@@ -190,15 +136,7 @@ tasks {
 
         filesMatching("fabric.mod.json") {
             expand(props)
-            filter { line ->
-                when {
-                    !isOrnithe && "\"accessWidener\"" in line -> ""
-                    isOrnithe && "\"fabric-command-api-v2\"" in line -> ""
-                    else -> line
-                }
-            }
         }
-        if (!isOrnithe) exclude("cuemymusic.classtweaker")
         filesMatching(listOf("mixins.$modid.json", "mixins.$modid.compat.json")) { expand("java" to "JAVA_${requiredJava.majorVersion}") }
     }
 

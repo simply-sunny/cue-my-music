@@ -89,14 +89,12 @@ object Integrations {
     }
 
     @JvmStatic
-    /** The lobby's own ambience is its music: the game's songs never start there. A song you pick plays as usual. */
     fun silenceGameMusic(): Boolean = inLobby()
 
     fun ambiencePlaying(): Boolean = (!suppressUi() && uiAmbienceOn()) || (!suppressLobby() && lobbyPlaying())
 
     fun externalMedia(): Boolean = CueConfig.pauseWhileMedia && mediaPlaying()
 
-    // Loaded by name: the media backend only exists when EvergreenHUD does.
     private val mediaMethod: Method? by lazy {
         runCatching { Class.forName("mix.cuemymusic.client.compat.CueMediaBackend").getMethod("externalPlaying") }.getOrNull()
     }

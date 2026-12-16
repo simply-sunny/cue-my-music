@@ -4,14 +4,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 
-/** What one output device keeps: its equalizer and volume. */
 data class DeviceProfile(
     val eqEnabled: Boolean = false,
     val eq: List<Float> = List(EqPresets.BANDS) { 0f },
     val volume: Double = 1.0,
 )
 
-/** Output devices' profiles, by the device's name without the game's prefix. */
 object DeviceProfiles {
     private val FILE = Store.file("devices.json")
 

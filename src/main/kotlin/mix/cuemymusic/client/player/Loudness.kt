@@ -2,10 +2,8 @@ package mix.cuemymusic.client.player
 
 import com.google.gson.JsonObject
 import it.unimi.dsi.fastutil.floats.FloatConsumer
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.Store
-import mix.cuemymusic.client.library.MusicLibrary
-import mix.cuemymusic.client.library.Track
+import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.library.*
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -14,7 +12,6 @@ import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.pow
 
-/** Measures how loud each song is once, so Normalize Loudness can bring them to one level. */
 object Loudness {
     private class Entry(val db: Float, val peak: Float)
 
@@ -25,7 +22,6 @@ object Loudness {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "cuemymusic-loudness").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     private var loaded = false
 
-    /** Multiplier for a song, 1 when it is off or not measured yet. */
     fun gain(track: Track): Float {
         if (!CueConfig.normalize) return 1f
         load()
@@ -39,7 +35,6 @@ object Loudness {
         return min(wanted, headroom).coerceIn(MIN_GAIN, MAX_GAIN)
     }
 
-    /** Measured level in dB and peak, for tests. */
     internal fun info(track: Track): Pair<Float, Float>? = cache[track.location.toString()]?.let { it.db to it.peak }
 
     fun warm() {

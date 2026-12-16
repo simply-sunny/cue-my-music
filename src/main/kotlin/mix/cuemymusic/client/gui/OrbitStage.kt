@@ -2,61 +2,26 @@
 
 package mix.cuemymusic.client.gui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.unit.dp
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.TrackSettings
-import mix.cuemymusic.client.dsp.OrbitPattern
-import mix.cuemymusic.client.dsp.OrbitSettings
+import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.dsp.*
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.compose.minecraft.mc.McPlayerFaces
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.components.IconButton
-import org.polyfrost.oneconfig.api.ui.v1.components.TabItem
-import org.polyfrost.oneconfig.api.ui.v1.components.TabRow
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
+import org.polyfrost.oneconfig.api.ui.v1.components.*
 import org.polyfrost.oneconfig.api.ui.v1.page.PageText
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import kotlin.math.PI
@@ -65,6 +30,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -75,6 +41,8 @@ private const val SLIDER = 160
 private const val TILE_HEIGHT = 40
 private const val RADIUS = 0.4f
 private const val DOT_COUNT = 700
+private const val DEPTH_SHADES = 6
+private const val NEAR_SHADES = 4
 private const val PATH_STEPS = 120
 private const val HEAD = 0.24f
 private const val SPHERE = 0.935f
@@ -85,7 +53,6 @@ private const val PITCH_LIMIT = 1.1f
 private const val FASTEST = 4f
 private const val SLOWEST = 30f
 
-/** Evenly spread over a unit sphere, as x, y, z. */
 private val DOTS = Array(DOT_COUNT) { i ->
     val y = 1 - 2 * (i + 0.5f) / DOT_COUNT
     val r = sqrt(1 - y * y)
@@ -93,10 +60,8 @@ private val DOTS = Array(DOT_COUNT) { i ->
     floatArrayOf(cos(a) * r, y, sin(a) * r)
 }
 
-/** One side of the head: its top-left corner, then its across, down and outward directions. */
 private class Side(val corner: IntArray, val across: IntArray, val down: IntArray, val out: IntArray)
 
-/** Front, back, right, left, top and bottom, in the order [skin] gives their pixels. */
 private val SIDES = listOf(
     Side(intArrayOf(-1, 1, 1), intArrayOf(2, 0, 0), intArrayOf(0, -2, 0), intArrayOf(0, 0, 1)),
     Side(intArrayOf(1, 1, -1), intArrayOf(-2, 0, 0), intArrayOf(0, -2, 0), intArrayOf(0, 0, -1)),
@@ -106,14 +71,12 @@ private val SIDES = listOf(
     Side(intArrayOf(-1, -1, 1), intArrayOf(2, 0, 0), intArrayOf(0, 0, -2), intArrayOf(0, -1, 0)),
 )
 
-/** Shown when the game has no face for the player. */
 private val STEVE = listOf("hhhhhhhh", "hhhhhhhh", "hssssssh", "ssssssss", "swessews", "sssnnsss", "ssmssmss", "ssmmmmss")
 private val PALETTE = mapOf(
     'h' to Color(0xFF2F1E0F), 's' to Color(0xFFB5896C), 'w' to Color(0xFFFFFFFF), 'e' to Color(0xFF523D89),
     'n' to Color(0xFF6A4030), 'm' to Color(0xFF45220F),
 )
 
-/** The player's own face, hat included, as a pixel of its 8 by 8. */
 private fun face(): ((Int, Int) -> Color)? {
     val id = McPlayerFaces.localPlayerId() ?: return null
     val face = (McPlayerFaces.layers(id) ?: McPlayerFaces.defaultLayers(id))?.flattened ?: return null
@@ -124,14 +87,9 @@ private fun face(): ((Int, Int) -> Color)? {
     }
 }
 
-/**
- * The head, side by side. Only a face can be read, so the other sides are coloured from it: hair from the top row,
- * cheeks from its edges.
- */
 private fun skin(): List<List<List<Color>>> {
     val at = face() ?: { u, v -> PALETTE.getValue(STEVE[v][u]) }
     fun side(pixel: (Int, Int) -> Color) = List(8) { v -> List(8) { u -> pixel(u, v) } }
-    // [back] is how far from the face a pixel of a side is.
     fun cheek(edge: Int, back: Int, v: Int) = if (v < 2 || (back > 3 && v < 6)) at(back, 0) else at(edge, v)
     return listOf(
         side(at),
@@ -149,6 +107,8 @@ private class StageBuffers {
     val dotZ = FloatArray(DOT_COUNT)
     val dotScale = FloatArray(DOT_COUNT)
     val dotNear = FloatArray(DOT_COUNT)
+    val shades = Array((DEPTH_SHADES + 1) * (NEAR_SHADES + 1)) { ArrayList<Offset>(DOT_COUNT) }
+    val shadeScale = FloatArray(shades.size)
     val pathX = FloatArray(PATH_STEPS + 1)
     val pathY = FloatArray(PATH_STEPS + 1)
     val pathZ = FloatArray(PATH_STEPS + 1)
@@ -156,7 +116,6 @@ private class StageBuffers {
     val path = Path()
 }
 
-/** Turns the scene by [yaw] and [pitch] and flattens it, with a little perspective. */
 private class Camera(yaw: Float, pitch: Float, private val cx: Float, private val cy: Float, private val radius: Float) {
     private val cyy = cos(yaw)
     private val sy = sin(yaw)
@@ -180,17 +139,12 @@ private class Camera(yaw: Float, pitch: Float, private val cx: Float, private va
     }
 }
 
-/**
- * The 8D picture: your head inside a sphere of dots, with the sound's path round it. Left and right are the head's
- * own, so turning the view only changes where you look from.
- */
 @Composable
 internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, done: () -> Unit, track: Track? = null) {
     var frame by remember { mutableLongStateOf(0L) }
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(PITCH) }
     var editing by remember { mutableStateOf(false) }
-    // The sound's time and the rings' time, kept while the song is paused.
     val clock = remember { DoubleArray(2) }
     val buffers = remember { StageBuffers() }
     val skin = remember(McPlayerFaces.revision) { skin() }
@@ -214,7 +168,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                             turn(drag.x * 0.008f, drag.y * 0.006f)
                         }
                     }
-                    // A sideways two-finger swipe turns the view; up and down still scrolls the page.
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -228,7 +181,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                         }
                     },
             ) {
-                // Follow the song when it is moving by these settings, and keep a preview turning otherwise.
                 val song = CuePlayer.nowPlaying
                 val follows = if (track == null) song != null && TrackSettings.of(song)?.orbit == null else song == track
                 val now = frame / 1e9
@@ -238,7 +190,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                 }
                 scene(value, value.angle(clock[0]), yaw, pitch, clock[1], skin, dim, accent, buffers)
             }
-            // In dp from the middle of the stage. The head faces +z, so its left is +x.
             val ears = Camera(yaw, pitch, 0f, 0f, STAGE_HEIGHT * RADIUS)
             ears.project(EAR_LABEL, 0f, 0f)
             Text("L", Modifier.offset(ears.x.dp, ears.y.dp), color = dim, style = OneConfigTheme.typography.caption)
@@ -286,7 +237,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= SIDE_BY_SIDE.dp) {
-            // Every setting beside the picture, so neither side is left blank.
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Stage(Modifier.width(STAGE_WIDTH.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -299,7 +249,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
         } else {
             Column(Modifier.fillMaxWidth().animateContentSize()) {
                 Stage(Modifier.fillMaxWidth())
-                // Read like any other setting, with the rest tucked away until the pencil is pressed.
                 val way = if (value.reverse) "Counterclockwise" else "Clockwise"
                 OptionRow(value.pattern.label, "%.0f s a lap, %s, %.0f%% reverb".format(value.seconds, way.lowercase(), value.room * 100), divider = true) {
                     IconButton(
@@ -324,12 +273,10 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
 private fun Labelled(label: String, control: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small)
-        // One height, so sliders and buttons are spaced alike.
         Box(Modifier.height(36.dp), contentAlignment = Alignment.CenterStart) { control() }
     }
 }
 
-/** One path to pick, shown as its own shape from above. */
 @Composable
 private fun Tile(pattern: OrbitPattern, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val theme = OneConfigTheme.current
@@ -379,7 +326,6 @@ private fun DrawScope.scene(
     val cx = size.width / 2
     val cy = size.height / 2
     val camera = Camera(yaw, pitch, cx, cy, radius)
-    // The pattern's x is to the listener's right, which is the head's -x.
     val sx = -settings.pattern.x(angle).toFloat()
     val sz = settings.pattern.z(angle).toFloat()
     val reach = sqrt(sx * sx + sz * sz)
@@ -396,16 +342,23 @@ private fun DrawScope.scene(
         buf.dotNear[i] = near
     }
     fun dots(front: Boolean) {
+        buf.shades.forEach { it.clear() }
         for (i in DOTS.indices) {
             val z = buf.dotZ[i]
             if ((z >= 0) != front) continue
-            val near = buf.dotNear[i]
-            val depth = (z / SPHERE + 1) / 2
+            val depth = ((z / SPHERE + 1) / 2).coerceIn(0f, 1f)
+            val shade = (buf.dotNear[i] * NEAR_SHADES).roundToInt() * (DEPTH_SHADES + 1) + (depth * DEPTH_SHADES).roundToInt()
+            buf.shades[shade].add(Offset(buf.dotX[i], buf.dotY[i]))
+            buf.shadeScale[shade] = buf.dotScale[i]
+        }
+        for ((shade, points) in buf.shades.withIndex()) {
+            if (points.isEmpty()) continue
+            val near = (shade / (DEPTH_SHADES + 1)) / NEAR_SHADES.toFloat()
+            val depth = (shade % (DEPTH_SHADES + 1)) / DEPTH_SHADES.toFloat()
             val colour = lerp(dim, accent, min(1f, near * 1.6f)).copy(alpha = min(1f, 0.12f + 0.45f * depth + 0.8f * near))
-            drawCircle(colour, (0.9f + 1.1f * depth + 2f * near) * buf.dotScale[i] * density / 2, Offset(buf.dotX[i], buf.dotY[i]))
+            drawPoints(points, PointMode.Points, colour, (0.9f + 1.1f * depth + 2f * near) * buf.shadeScale[shade] * density, StrokeCap.Round)
         }
     }
-    // The whole path, brighter along the stretch just covered.
     val way = if (settings.reverse) -1 else 1
     for (i in 0..PATH_STEPS) {
         val a = angle - way * i * 2 * PI / PATH_STEPS
@@ -442,7 +395,6 @@ private fun DrawScope.scene(
         }
         drawCircle(accent, big, orbAt)
     }
-    // An ear's waves light up as the sound comes round to its side.
     fun waves(front: Boolean) {
         for (side in -1..1 step 2) {
             camera.project(side.toFloat(), 0f, 0f)
@@ -465,7 +417,6 @@ private fun DrawScope.scene(
     dots(false)
     trail(false)
     if (!orbFront) orb()
-    // The head sits level; only the sphere and path are seen from a little above.
     head(Camera(yaw, pitch - PITCH, cx, cy, radius), skin, buf.path)
     dots(true)
     trail(true)
@@ -493,7 +444,6 @@ private fun DrawScope.head(camera: Camera, skin: List<List<List<Color>>>, shape:
             corner(u, v + size); shape.lineTo(camera.x, camera.y)
             shape.close()
         }
-        // The side's colour underneath hides the hairline gaps between pixels.
         quad(0, 0, 8)
         drawPath(shape, pixels[4][4])
         for (v in 0 until 8) for (u in 0 until 8) {

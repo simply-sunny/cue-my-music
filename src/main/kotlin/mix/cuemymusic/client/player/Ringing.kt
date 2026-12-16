@@ -1,8 +1,7 @@
 package mix.cuemymusic.client.player
 
 import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.library.masterVolume
-import mix.cuemymusic.client.library.onSoundThread
+import mix.cuemymusic.client.library.*
 import net.minecraft.world.phys.Vec3
 import org.lwjgl.BufferUtils
 import org.lwjgl.openal.AL10
@@ -12,7 +11,6 @@ import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
 
-/** Ears ringing after a nearby explosion: a high tone that fades out, while the music is muffled. */
 object Ringing {
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
     private var level = 0f
@@ -26,16 +24,11 @@ object Ringing {
     fun onExplosion(x: Double, y: Double, z: Double) {
         if (!CueConfig.ringOnExplosion || !Focus.extrasAllowed()) return
         val player = mc.player ?: return
-        //? if > 1.8.9 {
         val distance = player.eyePosition.distanceTo(Vec3(x, y, z)).toFloat()
-        //?} else {
-        /*val distance = player.getEyePosition(1f).distanceTo(Vec3(x, y, z)).toFloat()*/
-        //?}
         val strength = (1f - (distance - NEAR) / (FAR - NEAR)).coerceIn(0f, 1f)
         if (strength > MIN_TRIGGER) level = max(level, strength)
     }
 
-    /** Called each tick by Focus. Returns how much the music is muffled, 0 to 1. */
     fun update(): Float {
         val now = System.nanoTime()
         val dt = if (last == 0L) 0f else ((now - last) / NANOS).toFloat().coerceIn(0f, MAX_STEP)
@@ -46,7 +39,6 @@ object Ringing {
         return level
     }
 
-    /** The sound engine restarted, so the old source is gone with its context. */
     fun reset() {
         source = 0
         buffer = 0
@@ -55,7 +47,6 @@ object Ringing {
 
     fun status(): String = "level=$level source=$source playing=$playing failed=$failed"
 
-    /** OpenAL only works on the sound thread, so the tone is set there. */
     private fun tone() {
         if (failed) return
         val want = level > SILENT

@@ -3,10 +3,8 @@ package mix.cuemymusic.client.library
 import androidx.compose.runtime.mutableDoubleStateOf
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
-/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?} else {
-/*import net.minecraft.resource.Identifier*/
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
 
 class Track(

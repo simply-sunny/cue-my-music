@@ -3,109 +3,34 @@
 package mix.cuemymusic.client.gui
 
 import mix.cuemymusic.client.dsp.OrbitSettings
-import mix.cuemymusic.client.config.AWAY_EITHER
-import mix.cuemymusic.client.config.AWAY_MENU
-import mix.cuemymusic.client.config.AWAY_TABBED
-import mix.cuemymusic.client.config.WINDOW_ABOVE
-import mix.cuemymusic.client.config.WINDOW_AUTO
-import mix.cuemymusic.client.config.WINDOW_LEFT
-import mix.cuemymusic.client.config.WINDOW_OFF
-import mix.cuemymusic.client.config.WINDOW_RIGHT
-import mix.cuemymusic.client.config.MEDIA_AUTO
-import mix.cuemymusic.client.config.MEDIA_BOTH
-import mix.cuemymusic.client.config.MEDIA_IN_GAME
-import mix.cuemymusic.client.config.MEDIA_OUTSIDE
+import mix.cuemymusic.client.config.*
 import net.fabricmc.loader.api.FabricLoader
-import mix.cuemymusic.client.config.UNFOCUSED_MUFFLE
-import mix.cuemymusic.client.config.UNFOCUSED_MUTE
-import mix.cuemymusic.client.config.UNFOCUSED_PAUSE
-import mix.cuemymusic.client.config.UNFOCUSED_PLAY
-import mix.cuemymusic.client.player.Integrations
-import mix.cuemymusic.client.player.Loudness
-import androidx.compose.foundation.layout.wrapContentWidth
+import mix.cuemymusic.client.player.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import mix.cuemymusic.client.player.CuePlayer
-import mix.cuemymusic.client.library.Presets
-import mix.cuemymusic.client.library.SongStore
-import mix.cuemymusic.client.library.MusicLibrary
-import mix.cuemymusic.client.player.Settling
+import androidx.compose.ui.unit.*
+import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.Settling.Effect
-import org.polyfrost.oneconfig.api.ui.v1.components.TooltipBox
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.LazyListScope
+import org.polyfrost.oneconfig.api.ui.v1.components.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import kotlin.math.log2
 import kotlin.math.pow
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.PortalStyles
-import mix.cuemymusic.client.config.EqPresets
-import mix.cuemymusic.client.config.DeviceProfiles
-import mix.cuemymusic.client.config.FILE
-import mix.cuemymusic.client.player.Devices
-import mix.cuemymusic.client.config.TrackSettings
-import mix.cuemymusic.client.library.Track
-import mix.cuemymusic.client.player.Scheduling
 //? if >= 1.21.8 {
 import net.minecraft.client.sounds.MusicManager
 //?}
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
-import org.polyfrost.oneconfig.api.ui.v1.components.NumberField
-import org.polyfrost.oneconfig.api.ui.v1.components.RangeSlider
-import org.polyfrost.oneconfig.api.ui.v1.components.DropdownMenu
-import org.polyfrost.oneconfig.api.ui.v1.components.MenuAction
-import org.polyfrost.oneconfig.api.ui.v1.components.Select
-import org.polyfrost.oneconfig.api.ui.v1.components.Slider
-import org.polyfrost.oneconfig.api.ui.v1.components.Switch
-import org.polyfrost.oneconfig.api.ui.v1.components.TabItem
-import org.polyfrost.oneconfig.api.ui.v1.components.TabRow
-import org.polyfrost.oneconfig.api.ui.v1.components.Text
-import org.polyfrost.oneconfig.api.ui.v1.components.TextButton
-import org.polyfrost.oneconfig.api.ui.v1.components.ScrollContainer
-import org.polyfrost.oneconfig.api.ui.v1.components.cardSurface
 import org.polyfrost.oneconfig.api.ui.v1.page.PageText
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.internal.ui.screens.ModConfig
@@ -127,10 +52,8 @@ private const val EQ_SNAP = 0.5f
 private val FIXED_RANDOM = listOf(false, true)
 
 private var settingsTab by mutableStateOf(TAB_MUSIC)
-// A row's control reads this itself, or Compose skips it and shows the old value.
 private var revision by mutableIntStateOf(0)
 
-/** Redraws the open tab after something outside it changed a setting. */
 internal fun refreshSettings() {
     revision++
 }
@@ -428,14 +351,12 @@ private fun ReactionSettings() {
                 SwitchRow("Explosion Ringing", "Rings and muffles the music after a nearby explosion.", CueConfig.ringOnExplosion) {
                     CueConfig.ringOnExplosion = it; changed()
                 }
-                //? if > 1.8.9 {
                 SwitchRow("Muffle on Heavy Hit", "Muffles the music briefly when a falling anvil or block hits you.", CueConfig.muffleHit) {
                     CueConfig.muffleHit = it; changed()
                 }
                 if (CueConfig.muffleHit) {
                     PercentRow("Heavy Hit Muffle Amount", "How strongly a hit muffles the music.", CueConfig.hitAmount) { CueConfig.hitAmount = it }
                 }
-                //?}
                 SwitchRow("Warp in Portals", "Warps the music with static and fades it out while a Nether portal swirls, then brings it back.", CueConfig.warpInPortals) {
                     CueConfig.warpInPortals = it; changed()
                 }
@@ -561,7 +482,6 @@ internal fun EqGraph(gains: FloatArray, onChange: (FloatArray) -> Unit, onFinish
     val finish by rememberUpdatedState(onFinish)
     var dragging by remember { mutableIntStateOf(-1) }
     val bands = EqPresets.BANDS
-    // Evenly spaced, each point over the middle of its label's column.
     fun xOf(band: Int, width: Float): Float = (band + 0.5f) / bands * width
     val density = LocalDensity.current
     val inset = with(density) { 8.dp.toPx() }
@@ -656,7 +576,6 @@ internal fun EqGraph(gains: FloatArray, onChange: (FloatArray) -> Unit, onFinish
     }
 }
 
-/** The digits and unit are what gets centred; the sign hangs to their left so it doesn't push them off the dot. */
 @Composable
 private fun Gain(db: Float) {
     val tenths = (db * 10).roundToInt()
@@ -695,7 +614,6 @@ internal fun TrackSoundView(track: Track) {
             item {
                 TrackSettings.revision
                 Card {
-                    // Read again here: Card skips unless its content reads the revision itself.
                     TrackSettings.revision
                     val o = TrackSettings.of(track)
                     val pitch = o?.pitch
@@ -821,7 +739,6 @@ internal fun OptionRow(title: String, description: String?, divider: Boolean = f
 
 private val PITCH_FORMAT: (Float) -> String = { "%+.1f".format(it) }
 
-/** A slider with a number field beside it, as OneConfig's own sliders have, so a value can be typed or stepped. */
 @Composable
 internal fun SliderField(
     value: Float,
@@ -835,13 +752,11 @@ internal fun SliderField(
     onDone: (() -> Unit)? = null,
     deferred: Boolean = false,
 ) {
-    // A deferred slider moves on screen while it is dragged and changes the sound once, where it is let go.
     var draft by remember { mutableStateOf<Float?>(null) }
     val shown = (draft ?: value).coerceIn(range.start, range.endInclusive)
     val slide: (Float) -> Unit = if (deferred) ({ draft = it }) else onChange
     val finish: (() -> Unit)? = if (deferred) ({ draft?.let(onChange); draft = null; onDone?.invoke() }) else onDone
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FIELD_GAP.dp)) {
-        // No width means the slider takes whatever the number leaves.
         Slider(shown, slide, if (width == null) Modifier.weight(1f) else Modifier.width(width.dp), range = range, step = step, onValueChangeFinished = finish, sound = null)
         NumberField(
             shown, onChange, range = range, step = step, roundToDecimals = false, fractionDigits = digits, format = format, unit = unit,
@@ -850,7 +765,6 @@ internal fun SliderField(
     }
 }
 
-/** Speed moves in steps of one octave on the slider, so 0.5x to 1x takes as much room as 1x to 2x. */
 @Composable
 internal fun SpeedField(speed: Float, onChange: (Float) -> Unit, onDone: (() -> Unit)? = null) {
     var draft by remember { mutableStateOf<Float?>(null) }
@@ -871,7 +785,6 @@ internal fun SpeedField(speed: Float, onChange: (Float) -> Unit, onDone: (() -> 
     }
 }
 
-/** The shortest and longest wait, on one range slider with a field for each end. */
 @Composable
 private fun DelayRange(low: Float, high: Float, onChange: (Float, Float) -> Unit, onDone: () -> Unit) {
     val max = CueConfig.DELAY_MAX

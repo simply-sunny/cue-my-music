@@ -1,29 +1,17 @@
 package mix.cuemymusic.client.library
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import mix.cuemymusic.client.config.Dislikes
-import mix.cuemymusic.client.config.Store
+import androidx.compose.runtime.*
+import com.google.gson.*
+import mix.cuemymusic.client.config.*
 import mix.cuemymusic.mixins.client.Accessor_SoundManager
 import net.fabricmc.loader.api.FabricLoader
-//? if > 1.8.9 {
 import net.minecraft.client.sounds.WeighedSoundEvents
 import net.minecraft.server.packs.resources.Resource
-//?} else {
-/*import net.minecraft.client.resource.Resource
-import net.minecraft.client.sound.SoundPool*/
-//?}
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
-//?} else if > 1.8.9 {
-/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?} else {
-/*import net.minecraft.resource.Identifier*/
+/*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
-import mix.cuemymusic.client.config.CueConfig
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import java.util.Random
 
@@ -174,7 +162,6 @@ object Pools {
         val manager = mc.soundManager
         val next = ArrayList<Pool>()
         val discLeaves = LinkedHashMap<Identifier, Int>()
-        //? if > 1.8.9 {
         val soundCache = (manager as Accessor_SoundManager).soundCache
         for (event in manager.availableSounds.sortedBy { it.toString() }) {
             if (CueConfig.musicDiscs && MusicLibrary.isDiscEvent(event)) {
@@ -182,7 +169,6 @@ object Pools {
                 continue
             }
             if (!event.path.startsWith("music.") || event.path.startsWith("music_disc.")) continue
-            // Only the game's own situations are pools. A pack's own music event is a playlist of its songs, not a pool.
             if (event.namespace != "minecraft") continue
             val weighed = manager.getSoundEvent(event) ?: continue
             val leaves = LinkedHashMap<Identifier, Int>()
@@ -191,23 +177,6 @@ object Pools {
             val (title, context) = label(event)
             next.add(Pool(event, title, context, members))
         }
-        //?} else {
-        /*val registry = (manager as Accessor_SoundManager).registry
-        for (event in registry.keySet().sortedBy { it.toString() }) {
-            if (CueConfig.musicDiscs && MusicLibrary.isDiscEvent(event)) {
-                registry.get(event)?.let { flatten189(it, discLeaves, HashSet()) }
-                continue
-            }
-            if (!event.path.startsWith("music.") || event.path.startsWith("records.")) continue
-            if (event.namespace != "minecraft") continue
-            val pool = registry.get(event) ?: continue
-            val leaves = LinkedHashMap<Identifier, Int>()
-            flatten189(pool, leaves, HashSet())
-            val members = leaves.map { (location, weight) -> member189(location, weight, knownSources) }
-            val (title, context) = label(event)
-            next.add(Pool(event, title, context, members))
-        }*/
-        //?}
         if (CueConfig.musicDiscs && discLeaves.isNotEmpty()) {
             val catalogOrder = Catalog.DISC_TRACKS.keys.withIndex().associate { it.value to it.index }
             val ordered = discLeaves.entries.sortedWith(
@@ -216,11 +185,7 @@ object Pools {
                     { it.key.toString() },
                 ),
             )
-            //? if > 1.8.9 {
             val members = ordered.map { (location, weight) -> member(location, weight, knownSources, soundCache) }
-            //?} else {
-            /*val members = ordered.map { (location, weight) -> member189(location, weight, knownSources) }*/
-            //?}
             next.add(Pool(DISCS_POOL, "Music Discs", "Other", members))
         }
         val extra = SongStore.members(next.mapTo(HashSet()) { it.event }, DISCS_POOL)
@@ -230,7 +195,6 @@ object Pools {
         revision++
     }
 
-    //? if > 1.8.9 {
     private fun flatten(events: WeighedSoundEvents, into: MutableMap<Identifier, Int>, seen: MutableSet<WeighedSoundEvents>) {
         MusicLibrary.collectSounds(events, seen) { sound -> into.merge(sound.location, sound.weight, Int::plus) }
     }
@@ -252,25 +216,6 @@ object Pools {
             else -> Member(location, weight, Source.PACK, mc.resourcePackRepository.getPack(pack ?: "")?.title?.string?.let(PackNames::prettify) ?: pack)
         }
     }
-    //?} else {
-    /*private fun flatten189(pool: SoundPool, into: MutableMap<Identifier, Int>, seen: MutableSet<SoundPool>) {
-        MusicLibrary.collectSounds(pool, seen) { sound, weight ->
-            into.merge(MusicLibrary.canonicalTrackId(sound.location), weight, Int::plus)
-        }
-    }
-
-    private fun member189(location: Identifier, weight: Int, knownSources: Map<Identifier, Resource>): Member {
-        val file = MusicLibrary.file(location)
-        val resource = knownSources[location] ?: runCatching {
-            mc.resourceManager.getResource(file).also { it.asStream().close() }
-        }.getOrNull()
-        return when {
-            resource == null -> Member(location, weight, Source.MISSING, null)
-            MusicLibrary.isVanilla189(resource) -> Member(location, weight, Source.VANILLA, null)
-            else -> Member(location, weight, Source.PACK, PackNames.prettify(resource.sourceName))
-        }
-    }*/
-    //?}
 
     private val ART = mapOf(
         "music.menu" to "block/grass_block_side",
@@ -337,7 +282,6 @@ object Pools {
         "music.game.end.credits" to ("End credits" to "Special event"),
     )
 
-    /** Where a pool's music plays, in words, or null when that isn't known. */
     fun place(pool: Pool): String? = when {
         " · " in pool.title -> null
         pool.context == "Menu" -> "Plays on the title screen"

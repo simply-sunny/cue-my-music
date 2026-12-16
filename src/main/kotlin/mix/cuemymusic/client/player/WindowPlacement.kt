@@ -1,33 +1,24 @@
 package mix.cuemymusic.client.player
 
-import mix.cuemymusic.client.config.CueConfig
-import mix.cuemymusic.client.config.WINDOW_ABOVE
-import mix.cuemymusic.client.config.WINDOW_AUTO
-import mix.cuemymusic.client.config.WINDOW_LEFT
-import mix.cuemymusic.client.config.WINDOW_RIGHT
+import mix.cuemymusic.client.config.*
 import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
-//? if >= 26.3 || = 1.8.9 {
+//? if >= 26.3 {
 import org.lwjgl.sdl.SDLVideo
 import org.lwjgl.sdl.SDL_Rect
-//?} else if > 1.8.9 {
+//?} else {
 /*import org.lwjgl.BufferUtils
 import org.lwjgl.glfw.GLFW
 */
 //?}
 import kotlin.math.sqrt
 
-/**
- * Where the game window sits relative to the listener, so 8D audio can hold the music there while the player is away:
- * on the next display to the left, the right, or above. Position 0,0 is straight ahead; z below zero is behind.
- */
 object WindowPlacement {
     private val LOGGER = LoggerFactory.getLogger("cuemymusic")
     private var checkedAt = 0L
     private var found = Pair(0f, 0f)
     private var logged = false
 
-    /** x to the right, z in front, both -1 to 1. */
     fun spot(): Pair<Float, Float> = when (CueConfig.windowPlacement) {
         WINDOW_LEFT -> Pair(-1f, 0f)
         WINDOW_RIGHT -> Pair(1f, 0f)
@@ -40,21 +31,15 @@ object WindowPlacement {
         val now = System.nanoTime()
         if (now - checkedAt > REFRESH_NANOS) {
             checkedAt = now
-            //? if > 1.8.9 {
             Minecraft.getInstance().execute { found = measure() }
-            //?} else {
-            /*// Focus ticks on the game thread here.
-            found = measure()
-            *///?}
         }
         return found
     }
 
     private fun measure(): Pair<Float, Float> {
-        //? if >= 26.3 || = 1.8.9 {
+        //? if >= 26.3 {
         try {
             //? if >= 26.3 {
-            // The game may draw with Vulkan, where SDL has no current GL window.
             val window = Minecraft.getInstance().window.handle()
             //?} else {
             /*val window = SDLVideo.SDL_GL_GetCurrentWindow()
@@ -73,16 +58,14 @@ object WindowPlacement {
         } catch (e: Throwable) {
             LOGGER.info("Couldn't place the window: {}", e.toString())
         }
-        //?} else if > 1.8.9 {
+        //?} else {
         /*try {
             //? if >= 26.2 {
-            // The game may draw with Vulkan, where GLFW has no current context.
             val window = Minecraft.getInstance().window.handle()
             //?} else {
             /^val window = GLFW.glfwGetCurrentContext()
             ^///?}
             if (window == 0L) return Pair(0f, 0f)
-            // Wayland hides window positions and reports an error on every ask; treat it as one display.
             if (GLFW.glfwGetPlatform() == GLFW.GLFW_PLATFORM_WAYLAND) return direction(0.0, 0.0)
             val x = BufferUtils.createIntBuffer(1)
             val y = BufferUtils.createIntBuffer(1)

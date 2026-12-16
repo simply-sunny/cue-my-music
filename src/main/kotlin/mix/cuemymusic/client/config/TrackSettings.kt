@@ -1,20 +1,14 @@
 package mix.cuemymusic.client.config
 
-import mix.cuemymusic.client.dsp.OrbitPattern
-import mix.cuemymusic.client.dsp.OrbitSettings
-import mix.cuemymusic.client.player.CuePlayer
-import mix.cuemymusic.client.player.Settling
+import mix.cuemymusic.client.dsp.*
+import mix.cuemymusic.client.player.*
 import mix.cuemymusic.client.player.Settling.Effect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
+import androidx.compose.runtime.*
+import com.google.gson.*
 import java.util.concurrent.ConcurrentHashMap
 import mix.cuemymusic.client.library.Track
 
 object TrackSettings {
-    /** A stretch of the song, in seconds, that repeats instead of playing on. */
     data class Loop(val start: Double, val end: Double)
 
     class Override(

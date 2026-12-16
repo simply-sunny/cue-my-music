@@ -23,9 +23,7 @@ object Settling {
             }
         ) return
         val now = System.nanoTime()
-        // The buffer deadline ages between refills rather than restarting at each edit.
         val until = sound.bufferedUntilNanos
-        // A change is heard within a fraction of a second, which needs no progress bar.
         if (until == 0L || until - now < MIN_WAIT_NANOS) {
             pending.remove(effect)
         } else {
