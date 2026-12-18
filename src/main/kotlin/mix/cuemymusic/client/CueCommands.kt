@@ -7,6 +7,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.exceptions.CommandSyntaxException
 import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.dsp.NoiseColor
 import mix.cuemymusic.client.gui.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.*
@@ -72,6 +73,7 @@ internal object CueCommands {
                 .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CuePlayer.settleClock(); CueConfig.speed = it })
                 .then(choiceSetting("away", "play" to UNFOCUSED_PLAY, "muffle" to UNFOCUSED_MUFFLE, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE) { CueConfig.unfocused = it })
                 .then(choiceSetting("window-spot", "auto" to WINDOW_AUTO, "left" to WINDOW_LEFT, "right" to WINDOW_RIGHT, "above" to WINDOW_ABOVE, "off" to WINDOW_OFF) { CueConfig.windowPlacement = it })
+                .then(choiceSetting("noise", "off" to -1, *NoiseColor.entries.map { it.label.lowercase() to it.ordinal }.toTypedArray()) { CueConfig.noise = NoiseColor.entries.getOrNull(it)?.name ?: "" })
                 .then(frequency())
                 .then(musicEra())
                 .then(portalStyle())
@@ -81,8 +83,11 @@ internal object CueCommands {
                 "automix" to { CueConfig.automix = it },
                 "8d-audio" to { CueConfig.orbit = it; Settling.mark(Effect.ORBIT) },
                 "normalize-loudness" to { CueConfig.normalize = it; Loudness.warm() },
+                "noise-always" to { CueConfig.noiseAlways = it },
+                "ignore-master" to { CueConfig.ignoreMaster = it; refreshMasterVolume() },
                 "music-discs" to { CueConfig.musicDiscs = it; MusicLibrary.refresh() },
                 "resume-music" to { CueConfig.resumeMusic = it; CuePlayer.clearRememberedPools() },
+                "fade-out" to { CueConfig.smoothCuts = it },
                 "pause-while-media" to { CueConfig.pauseWhileMedia = it },
                 "survival-only" to { CueConfig.extrasSurvivalOnly = it },
                 "muffle-submerged" to { CueConfig.muffleSubmerged = it },
@@ -92,6 +97,7 @@ internal object CueCommands {
             )
             val percents = mutableListOf<Pair<String, (Int) -> Unit>>(
                 "muffle-amount" to { CueConfig.muffleAmount = it },
+                "noise-volume" to { CueConfig.noiseVolume = it },
                 "portal-volume" to { CueConfig.portalVolume = it },
                 "submerged-amount" to { CueConfig.submergedAmount = it },
             )

@@ -28,6 +28,7 @@ const val WINDOW_LEFT = 2
 const val WINDOW_RIGHT = 3
 const val WINDOW_ABOVE = 4
 const val MUFFLE_DEFAULT = 100
+const val NOISE_VOLUME_DEFAULT = 50
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
     const val PITCH_MIN = -12f
@@ -103,6 +104,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var resumeMusic = false
+
+    @Include
+    var smoothCuts = true
 
     @Include
     var resumePerPool = false
@@ -186,7 +190,19 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var normalize = false
 
     @Include
+    var ignoreMaster = false
+
+    @Include
     var automix = false
+
+    @Include
+    var noise = ""
+
+    @Include
+    var noiseAlways = false
+
+    @Include
+    var noiseVolume = NOISE_VOLUME_DEFAULT
 
     @Include
     var mediaSource = MEDIA_AUTO
@@ -254,6 +270,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         maxDelaySeconds = 300f
         resumeMusic = false
         resumePerPool = false
+        smoothCuts = true
         save()
     }
 
@@ -264,6 +281,10 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         eqEnabled = false
         eqGainsRaw = FloatArray(EqPresets.BANDS)
         normalize = false
+        ignoreMaster = false
+        noise = ""
+        noiseAlways = false
+        noiseVolume = NOISE_VOLUME_DEFAULT
         save()
     }
 

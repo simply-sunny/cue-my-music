@@ -2,7 +2,7 @@
 
 package mix.cuemymusic.client.gui
 
-import mix.cuemymusic.client.dsp.OrbitSettings
+import mix.cuemymusic.client.dsp.*
 import mix.cuemymusic.client.config.*
 import net.fabricmc.loader.api.FabricLoader
 import mix.cuemymusic.client.player.*
@@ -144,6 +144,7 @@ private fun MusicSettings() {
         item { Heading("Game music", first = true) }
         item {
             SettingsCard {
+                revision
                 //? if >= 1.21.8 {
                 val vanilla = options.musicFrequency()
                 val choices = MusicManager.MusicFrequency.entries.map { it.serializedName } + FREQ_CUSTOM
@@ -224,17 +225,22 @@ private fun MusicSettings() {
         item { Heading("Resume") }
         item {
             SettingsCard {
+                revision
                 SwitchRow("Resume Music", "Picks up where the music left off when you come back.", CueConfig.resumeMusic, divider = false) {
                     CueConfig.resumeMusic = it; CuePlayer.clearRememberedPools(); changed()
                 }
                 SwitchRow("Set Resume per Game Playlist", "Adds a Resume switch to each game playlist's page.", CueConfig.resumePerPool, enabled = CueConfig.resumeMusic) {
                     CueConfig.resumePerPool = it; CuePlayer.clearRememberedPools(); changed()
                 }
+                SwitchRow("Fade Out on Reload and Travel", "Fades the music out instead of cutting it when packs reload or you join or leave a world.", CueConfig.smoothCuts) {
+                    CueConfig.smoothCuts = it; changed()
+                }
             }
         }
         item { Heading("Reset") }
         item {
             SettingsCard {
+                revision
                 OptionRow("Reset Playback Settings", "Your playlists and game playlist changes are kept.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.MUSIC) })
                 }
@@ -255,6 +261,7 @@ private fun SoundSettings() {
         item { Heading("Every song", first = true) }
         item {
             SettingsCard {
+                revision
                 OptionRow("Pitch", null) {
                     revision
                     SettlingBar(Effect.PITCH)
@@ -279,6 +286,9 @@ private fun SoundSettings() {
                 }
                 SwitchRow("Normalize Loudness", "Brings loud and quiet songs to one level.", CueConfig.normalize, label = null) {
                     CueConfig.normalize = it; Loudness.warm(); changed()
+                }
+                SwitchRow("Ignore Master Volume", "Plays the music as if Master Volume were at 100%.", CueConfig.ignoreMaster) {
+                    CueConfig.ignoreMaster = it; refreshMasterVolume(); changed()
                 }
                 SwitchRow("Automix", "Fades each song into the next.", CueConfig.automix) {
                     CueConfig.automix = it; changed()
@@ -307,9 +317,21 @@ private fun SoundSettings() {
                 }
             }
         }
+        item { Heading("Background noise") }
+        item {
+            SettingsCard {
+                revision
+                ChoiceRow("Noise", "Steady noise under the music or on its own.", CueConfig.noise, NOISE_CHOICES, NOISE_LABELS, divider = false) { CueConfig.noise = it }
+                if (CueConfig.noise.isNotEmpty()) {
+                    ChoiceRow("Play Noise", null, CueConfig.noiseAlways, NOISE_WHEN, NOISE_WHEN_LABELS) { CueConfig.noiseAlways = it }
+                    PercentRow("Noise Volume", null, CueConfig.noiseVolume) { CueConfig.noiseVolume = it }
+                }
+            }
+        }
         item { Heading("Reset") }
         item {
             SettingsCard {
+                revision
                 OptionRow("Reset Sound Settings", "Edited songs keep their own settings.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.SOUND) })
                 }
@@ -324,6 +346,7 @@ private fun ReactionSettings() {
         item { Heading("In the background", first = true) }
         item {
             SettingsCard {
+                revision
                 ChoiceRow("When Away", "What the music does while you're away.", CueConfig.unfocused, UNFOCUSED_CHOICES, UNFOCUSED_LABELS, divider = false) { CueConfig.unfocused = it }
                 if (CueConfig.unfocused == UNFOCUSED_MUFFLE) {
                     PercentRow("Muffle Amount", "How much quieter and duller the music gets.", CueConfig.muffleAmount) { CueConfig.muffleAmount = it }
@@ -339,6 +362,7 @@ private fun ReactionSettings() {
         item { Heading("In the world") }
         item {
             SettingsCard {
+                revision
                 SwitchRow("Only in Survival", "Turns the effects below off in Creative and Spectator.", CueConfig.extrasSurvivalOnly, divider = false) {
                     CueConfig.extrasSurvivalOnly = it; changed()
                 }
@@ -372,6 +396,7 @@ private fun ReactionSettings() {
         item { Heading("Reset") }
         item {
             SettingsCard {
+                revision
                 OptionRow("Reset Effects Settings", "Restores every setting on this tab.") {
                     TextButton("Reset", { MusicPage.dialog = Dialog.ResetSettings(ResetScope.REACTIONS) })
                 }
@@ -387,6 +412,7 @@ private fun ControlSettings() {
         if (FabricLoader.getInstance().isModLoaded("evergreenhud")) {
             Box(Modifier.padding(start = GUTTER.dp, end = GUTTER.dp, bottom = SECTION_GAP.dp)) {
                 SettingsCard {
+                    revision
                     SwitchRow("Pause While Media Plays", "Pauses the music while YouTube, Spotify or another app is playing audio.", CueConfig.pauseWhileMedia, divider = false) {
                         CueConfig.pauseWhileMedia = it; changed()
                     }
@@ -410,6 +436,7 @@ private fun DeviceSettings() {
         item { Heading("Output", first = true) }
         item {
             SettingsCard {
+                revision
                 SwitchRow("Follow System Default", "Plays on the output the system uses.", Devices.followsSystem(), divider = false, label = null) {
                     if (it) Devices.followSystem() else Devices.selected()?.let { name -> Devices.all().firstOrNull { d -> Devices.display(d) == name }?.let(Devices::use) }
                     revision++
@@ -425,6 +452,7 @@ private fun DeviceSettings() {
         item { Heading("Saved profiles") }
         item {
             SettingsCard {
+                revision
                 val names = DeviceProfiles.profiles.keys.sorted()
                 if (names.isEmpty()) OptionRow("None yet", "A device gets a profile once it has played with Device Profiles on.") {}
                 names.forEachIndexed { i, name ->
@@ -436,6 +464,7 @@ private fun DeviceSettings() {
             item { Heading("System") }
             item {
                 SettingsCard {
+                    revision
                     OptionRow("Bluetooth Settings", "Opens the system's Bluetooth settings.") {
                         TextButton("Open", { Devices.openSystemSettings("com.apple.Bluetooth-Settings.extension") })
                     }
@@ -833,6 +862,11 @@ internal var presetRevision by mutableIntStateOf(0)
 
 private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MEDIA_BOTH)
 private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
+
+private val NOISE_CHOICES = listOf("") + NoiseColor.entries.map { it.name }
+private val NOISE_LABELS = mapOf("" to "Off") + NoiseColor.entries.associate { it.name to it.label }
+private val NOISE_WHEN = listOf(false, true)
+private val NOISE_WHEN_LABELS = mapOf(false to "While Music Plays", true to "Always")
 
 private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
 private val AWAY_LABELS = mapOf(AWAY_EITHER to "I Tab Out or Open the Menu", AWAY_TABBED to "I Tab Out", AWAY_MENU to "I Open the Menu")

@@ -431,6 +431,9 @@ object CuePlayer {
         return out
     }
 
+    // an unbound song plays on across worlds, so a world change keeps it instead of restarting it
+    fun continues(track: TrackSound): Boolean = track === sound && bound == null && held.isEmpty()
+
     fun stop() {
         glide = null
         bound = null
@@ -567,6 +570,7 @@ object CuePlayer {
 
     fun endEngineReload() {
         reloadingEngine = false
+        Noise.reset()
         if (!MusicLibrary.reloadingResources) release(Hold.RELOAD)
     }
 
@@ -928,7 +932,9 @@ object CuePlayer {
         return true
     }
 
-    private fun start(track: Track, from: Double) {
+    private fun start(track: Track, at: Double) {
+        // a looped song starts inside its loop, not at the intro
+        val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.end > it.start }?.start ?: 0.0 else at
         playbackGen++
         glide = null
         stopSound()

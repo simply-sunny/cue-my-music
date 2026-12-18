@@ -143,9 +143,8 @@ private fun RowScope.Volume(compact: MutableState<Boolean>) {
     }
     AnchoredPopupButton(GlyphPainter(speaker, Color.White), "Volume", placement = Placement.AboveCenter, gap = 24.dp) {
         MenuSurface(Modifier.width(40.dp)) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                slider(Modifier.padding(top = 12.dp, bottom = 2.dp).height(120.dp).vertical())
-                GlyphButton(speaker, mute, false) { CuePlayer.toggleMute() }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                slider(Modifier.padding(vertical = 12.dp).height(120.dp).vertical())
             }
         }
     }

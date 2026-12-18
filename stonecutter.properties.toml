@@ -68,8 +68,9 @@ deps.evergreenhud = "GCzZq5ZN"
 ["26.4"]
 mod.mc_compat = "~26.4"
 
-deps.fabric_loader = "0.19.5"
-deps.fabric_api = "0.169.4+26.4"
-deps.oneconfig = "1.12.0"
+deps.minecraft = "26.4.1"
+deps.fabric_loader = "0.20.1"
+deps.fabric_api = "0.169.5+26.4.1"
+deps.oneconfig = "1.12.1"
 deps.polycompose = "3.2.1"
 deps.evergreenhud = "GCzZq5ZN"

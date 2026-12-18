@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.TrackSound
 import mix.cuemymusic.mixins.client.*
 import net.minecraft.client.resources.sounds.Sound
 import net.minecraft.client.sounds.WeighedSoundEvents
@@ -75,7 +76,7 @@ object MusicLibrary {
         reloadingResources = true
         measureGeneration.incrementAndGet()
         Art.clearTextures()
-        CuePlayer.hold(CuePlayer.Hold.RELOAD)
+        TrackSound.fadingStops { CuePlayer.hold(CuePlayer.Hold.RELOAD) }
         return reloadToken
     }
 

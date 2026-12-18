@@ -64,6 +64,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     override fun getFormat(): AudioFormat = output
 
     override fun readChunk(consumer: FloatConsumer): Boolean {
+        if (sound.stopped) return false
         while (true) {
             processor.setParams(PitchTempoProcessor.semitonesToRatio(TrackSettings.pitch(song).toDouble()), TrackSettings.speed(song).toDouble())
             val songEq = TrackSettings.of(song)?.eq

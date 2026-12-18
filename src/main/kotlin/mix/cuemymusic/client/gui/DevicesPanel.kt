@@ -36,13 +36,13 @@ internal fun DevicesPanel() {
         }
     }
     val others = available.map { Devices.display(it) }.distinct().filter { it != NO_DEVICE && it != current }
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Output Device", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
             GlyphButton(Glyphs.CLOSE, "Hide devices", false) { MusicPage.devicesOpen = false }
         }
         ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
-            LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 4.dp)) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 item { Spacer(Modifier.height(8.dp)) }
                 if (current != null) {
                     item { DeviceRow(current!!, true, available) { current = it } }
@@ -121,7 +121,7 @@ private fun deviceGlyph(name: String): Glyph = when {
 private fun PanelLabel(text: String) {
     Text(
         text,
-        Modifier.padding(top = 16.dp, bottom = 8.dp, start = 4.dp),
+        Modifier.padding(top = 16.dp, bottom = 8.dp),
         color = OneConfigTheme.current.textColorSecondary,
         style = OneConfigTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
     )

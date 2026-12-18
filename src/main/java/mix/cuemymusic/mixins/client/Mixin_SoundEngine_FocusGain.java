@@ -23,8 +23,10 @@ abstract class Mixin_SoundEngine_FocusGain {
         float highGain = Focus.INSTANCE.getHighGain();
         float pitch = Focus.INSTANCE.getPitch();
         instanceToChannel.forEach((sound, handle) -> {
-            if (sound instanceof TrackSound) {
-                float volume = cuemymusic$volume(sound);
+            if (sound instanceof TrackSound track) {
+                TrackSound.keepFed(track, handle);
+                track.engineVolume = cuemymusic$volume(sound);
+                float volume = track.engineVolume * track.fadeGain();
                 handle.execute(channel -> {
                     channel.setVolume(volume);
                     channel.setPitch(pitch);

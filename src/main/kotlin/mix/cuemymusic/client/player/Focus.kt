@@ -210,6 +210,7 @@ object Focus {
         envProfile?.let { muffleWith(it, smooth(envLevel) * strength) }
         muffleWith(STUN, smooth(stunLevel) * CueConfig.hitAmount / PERCENT)
         muffleWith(STUN, sqrt(Ringing.update()))
+        Noise.update()
     }
 
     private var pausedByFocus = false

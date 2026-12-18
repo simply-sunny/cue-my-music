@@ -1,10 +1,16 @@
 package mix.cuemymusic.client.player
 
+import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.library.*
 import net.minecraft.client.resources.sounds.*
 import net.minecraft.client.sounds.*
 import net.minecraft.sounds.SoundSource
+import com.mojang.blaze3d.audio.Channel
 import net.minecraft.util.valueproviders.ConstantFloat
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
 //?} else {
@@ -19,6 +25,23 @@ class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUS
 
     @Volatile
     internal var bufferedUntilNanos = 0L
+
+    @Volatile
+    @JvmField
+    var stopped = false
+
+    @Volatile
+    @JvmField
+    var engineVolume = 1f
+
+    @Volatile
+    private var fadeFrom = 0L
+
+    @Volatile
+    private var fadeNanos = 1f
+
+    fun fadeGain(): Float =
+        if (fadeFrom == 0L) 1f else (1f - (System.nanoTime() - fadeFrom) / fadeNanos).coerceAtLeast(0f)
 
     init {
         relative = true
@@ -66,5 +89,62 @@ class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUS
 
     companion object {
         val MUSIC: Identifier = mcId("music.game")
+        private const val PUMP_MS = 100L
+        // a pack reload cuts every sound once its files load, often well under a second
+        const val RELOAD_FADE_NS = 0.5e9f
+        const val TRAVEL_FADE_NS = 1.2e9f
+        private val live = ConcurrentHashMap<TrackSound, ChannelAccess.ChannelHandle>()
+        private val fading = ConcurrentHashMap<TrackSound, ChannelAccess.ChannelHandle>()
+        private val pump = AtomicBoolean()
+
+        // set on the main thread while a stop should fade instead of cut
+        @JvmField
+        var fadeStops = false
+
+        @JvmField
+        var keepThroughStopAll = false
+
+        inline fun <T> fadingStops(block: () -> T): T {
+            fadeStops = CueConfig.smoothCuts
+            try {
+                return block()
+            } finally {
+                fadeStops = false
+            }
+        }
+
+        @JvmStatic
+        fun fadeOut(sound: TrackSound, handle: ChannelAccess.ChannelHandle, nanos: Float) {
+            if (sound.fadeFrom == 0L) {
+                sound.fadeNanos = nanos
+                sound.fadeFrom = System.nanoTime()
+            }
+            fading[sound] = handle
+            keepFed(sound, handle)
+        }
+
+        // vanilla refills streams once a main-thread tick, so a stall longer than our short buffers cuts the song
+        @JvmStatic
+        fun keepFed(sound: TrackSound, handle: ChannelAccess.ChannelHandle) {
+            live[sound] = handle
+            if (!pump.compareAndSet(false, true)) return
+            Executors.newSingleThreadScheduledExecutor { Thread(it, "Cue My Music stream").apply { isDaemon = true } }
+                .scheduleAtFixedRate({ runCatching { pumpOnce() } }, PUMP_MS, PUMP_MS, TimeUnit.MILLISECONDS)
+        }
+
+        private fun pumpOnce() {
+            fading.entries.removeIf { (s, h) ->
+                val gain = s.fadeGain()
+                if (gain <= 0f) {
+                    s.stopped = true
+                    h.execute(Channel::stop)
+                } else {
+                    h.execute { it.setVolume(s.engineVolume * gain) }
+                }
+                gain <= 0f || h.isStopped
+            }
+            live.entries.removeIf { (s, h) -> s.stopped || h.isStopped }
+            live.values.forEach { it.execute(Channel::updateStream) }
+        }
     }
 }

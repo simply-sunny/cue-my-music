@@ -11,6 +11,7 @@
     "client.Mixin_MusicManager_YieldToPlayer",
     "client.Mixin_SoundEngine_StartAtPosition",
     "client.Mixin_SoundEngine_FocusGain",
+    "client.Mixin_SoundEngine_IgnoreMaster",
     "client.Mixin_MusicManager_Pools",
     //? if >= 1.21.8
     "client.Mixin_MusicFrequency_Custom",
@@ -29,7 +30,10 @@
     "client.Mixin_SoundEngine_ServerMusic",
     "client.Accessor_SoundEngine",
     "client.Mixin_SoundEngine_DeviceLost",
-    "client.Mixin_SoundEngine_Reload"
+    "client.Mixin_SoundEngine_Reload",
+    "client.Mixin_SoundEngine_SmoothCuts",
+    "client.Mixin_SoundManager_SmoothCuts",
+    "client.Accessor_ChannelAccess"
   ],
   "mixins": []
 }
