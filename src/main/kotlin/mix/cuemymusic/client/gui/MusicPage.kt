@@ -140,7 +140,6 @@ internal sealed interface Dialog {
     class ResetPool(val pool: Pools.Pool) : Dialog
     class ResetSettings(val scope: ResetScope) : Dialog
     class ConfirmDislike(val track: Track) : Dialog
-    data object Tour : Dialog
 }
 
 object MusicPage : OneConfigPage(
@@ -263,7 +262,6 @@ object MusicPage : OneConfigPage(
         DisposableEffect(Unit) {
             showing = true
             loadPrefs()
-            if (!toured) dialog = Dialog.Tour
             onDispose {
                 showing = false
                 savePrefs()
@@ -606,8 +604,6 @@ object MusicPage : OneConfigPage(
         return Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
     }
 
-    internal var toured = false
-
     private fun loadPrefs() {
         if (prefsLoaded) return
         prefsLoaded = true
@@ -615,7 +611,6 @@ object MusicPage : OneConfigPage(
         libraryWidth = root["libraryWidth"]?.asFloat?.coerceIn(LIBRARY_MIN, LIBRARY_MAX) ?: LIBRARY_DEFAULT
         collapsed = root["libraryCollapsed"]?.asBoolean ?: false
         compact = root["compact"]?.asBoolean ?: false
-        toured = root["toured"]?.asBoolean ?: false
         queueOpen = root["queueOpen"]?.asBoolean ?: false
         queueWidth = root["queueWidth"]?.asFloat?.coerceIn(QUEUE_MIN, QUEUE_MAX) ?: QUEUE_DEFAULT
         root.getAsJsonArray("open")?.let { saved ->
@@ -629,7 +624,6 @@ object MusicPage : OneConfigPage(
             addProperty("libraryWidth", libraryWidth)
             addProperty("libraryCollapsed", collapsed)
             addProperty("compact", compact)
-            addProperty("toured", toured)
             addProperty("queueOpen", queueOpen)
             addProperty("queueWidth", queueWidth)
             add("open", JsonArray().apply { open.forEach { add(it.name) } })

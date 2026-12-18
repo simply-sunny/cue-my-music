@@ -105,7 +105,6 @@ internal fun Dialogs() {
             "Reset",
         ) { Pools.reset(shown.pool) }
         is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
-        Dialog.Tour -> TourDialog()
         is Dialog.ConfirmDislike -> Confirm(
             "Stop playing this on its own?",
             "\"${shown.track.title}\" won't come on by itself anymore. You can still play it yourself.",
@@ -155,37 +154,6 @@ private fun Confirm(title: String, text: String, action: String, onConfirm: () -
         },
     ) {
         Text(text, color = OneConfigTheme.current.textColorSecondary)
-    }
-}
-
-private val TOUR = listOf(
-    "Your library" to "Playlists, albums and resource packs are on the left. Game playlists choose what plays in each place, like the title screen or the Nether.",
-    "Search" to "Find any song from the box at the top right.",
-    "The player" to "Play, skip, like a song and choose where it plays from the bar at the bottom. Settings is under the library.",
-    "Open it anytime" to "Type /cmm, or set an Open Player key in Settings, under Controls.",
-)
-
-@Composable
-private fun TourDialog() {
-    var step by remember { mutableStateOf(0) }
-    val done = {
-        MusicPage.toured = true
-        MusicPage.savePrefs()
-        close()
-    }
-    val last = step == TOUR.lastIndex
-    ModalDialog(
-        onDismiss = done,
-        title = { DialogTitle(TOUR[step].first) },
-        buttons = {
-            if (!last) TextButton("Skip", done)
-            TextButton(if (last) "Done" else "Next", { if (last) done() else step++ }, style = ControlStyle.Primary)
-        },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(TOUR[step].second, color = OneConfigTheme.current.textColorSecondary)
-            Text("${step + 1} of ${TOUR.size}", color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.small)
-        }
     }
 }
 
