@@ -49,7 +49,11 @@ internal fun setMusicVolume(volume: Double) {
 internal fun isSoundActive(sound: SoundInstance): Boolean =
     mc.soundManager.isActive(sound)
 
+internal fun soundEngineLoaded(): Boolean =
+    runCatching { ((mc.soundManager as Accessor_SoundManager).soundEngine as Accessor_SoundEngine).isLoaded }.getOrDefault(false)
+
 internal fun onSoundThread(block: () -> Unit) {
     val engine = runCatching { (mc.soundManager as Accessor_SoundManager).soundEngine as Accessor_SoundEngine }.getOrNull() ?: return
-    engine.executor.execute(block)
+    if (!engine.isLoaded) return
+    engine.executor.execute { if (engine.isLoaded) block() }
 }

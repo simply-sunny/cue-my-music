@@ -28,7 +28,7 @@ object Presets {
     val active: Boolean get() = CueConfig.poolPreset != CURRENT
 
     fun label(id: String): String = when (id) {
-        CURRENT -> game().let { name -> versions.firstOrNull { it.id == name }?.label ?: name }
+        CURRENT -> game().let { name -> base(name)?.let { it.label.replaceFirst(it.id, name) } ?: name }
         C418 -> "C418 only"
         else -> versions.firstOrNull { it.id == id }?.label ?: label(CURRENT)
     }
@@ -43,7 +43,21 @@ object Presets {
 
     val choices: List<String> get() {
         val game = runCatching { game() }.getOrNull()
-        return listOf(CURRENT) + versions.map { it.id }.filter { it != game }.reversed() + C418
+        val same = game?.let(::base)?.id
+        return listOf(CURRENT) + versions.map { it.id }.filter { it != same }.reversed() + C418
+    }
+
+    // the newest music update at or before this game version, since point releases like 26.4.1 bring no new songs
+    private fun base(game: String): Version? = versions.lastOrNull { atOrBefore(it.id, game) }
+
+    private fun atOrBefore(id: String, game: String): Boolean {
+        val a = id.split('.').map { it.toIntOrNull() ?: return false }
+        val b = game.split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val diff = a.getOrElse(i) { 0 } - b.getOrElse(i) { 0 }
+            if (diff != 0) return diff < 0
+        }
+        return true
     }
 
     private fun version(): Int? = versions.indexOfFirst { it.id == CueConfig.poolPreset }.takeIf { it >= 0 }

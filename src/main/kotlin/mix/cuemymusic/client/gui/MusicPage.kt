@@ -127,10 +127,9 @@ internal sealed interface Detail {
     data object Settings : Detail
     class TrackSound(val track: Track) : Detail
     data object EditedSongs : Detail
-    class Mix(val context: String, val from: Track, val to: Track) : Detail
 }
 
-internal enum class ResetScope { MUSIC, SOUND, REACTIONS }
+internal enum class ResetScope { MUSIC, SOUND }
 
 internal sealed interface Dialog {
     class Create(val adding: List<Track>) : Dialog
@@ -161,7 +160,6 @@ object MusicPage : OneConfigPage(
     private var narrow = false
     internal var dialog: Dialog? by mutableStateOf(null)
     internal var queueOpen by mutableStateOf(false)
-    internal var devicesOpen by mutableStateOf(false)
     internal val clock = mutableIntStateOf(0)
     internal var compact by mutableStateOf(false)
     private var libraryWidth by mutableFloatStateOf(LIBRARY_DEFAULT)
@@ -184,13 +182,6 @@ object MusicPage : OneConfigPage(
         open()
     }
 
-    fun openDevices() {
-        if (!Devices.supported) return
-        queueOpen = false
-        devicesOpen = true
-        open()
-    }
-
     fun toggle() {
         if (showing && OneConfigScreens.current() != null) OneConfigScreens.display(null) else open()
     }
@@ -203,6 +194,13 @@ object MusicPage : OneConfigPage(
         detail?.let { history.add(it) }
         ahead.clear()
         detail = next
+    }
+
+    internal val canGoBack: Boolean get() = history.isNotEmpty()
+
+    @Composable
+    internal fun BackButton() {
+        if (canGoBack) GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
     }
 
     internal fun goBack(): Boolean {
@@ -239,7 +237,6 @@ object MusicPage : OneConfigPage(
                 is Collection.Artist -> if (MusicLibrary.all.any { it.primaryArtist == c.name }) entry else null
             }
             is Detail.TrackSound -> MusicLibrary.get(entry.track.location)?.let { Detail.TrackSound(it) }
-            is Detail.Mix -> if (MusicLibrary.get(entry.from.location) != null && MusicLibrary.get(entry.to.location) != null) entry else null
             Detail.Settings, Detail.EditedSongs -> entry
         }
         val keptHistory = history.mapNotNull(::reconcile)
@@ -298,8 +295,7 @@ object MusicPage : OneConfigPage(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
-            val showDevices = devicesOpen && Devices.supported
-            val side = queueOpen || showDevices
+            val side = queueOpen
             var queue = if (side) queueWidth else 0f
             var over = lib + queue + DETAIL_MIN - available
             if (over > 0 && side) {
@@ -321,12 +317,6 @@ object MusicPage : OneConfigPage(
                 Library(collections, shown, lib)
                 ResizeHandle()
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    val inner = shown is Detail.TrackSound || shown is Detail.Mix || shown == Detail.Settings
-                    if (inner && history.isNotEmpty() && !(query.isNotEmpty() && query != leftSearch)) {
-                        Row(Modifier.padding(start = 16.dp, top = 8.dp)) {
-                            GlyphButton(Glyphs.CHEVRON_LEFT, "Back", false) { goBack() }
-                        }
-                    }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (query.isNotEmpty() && query != leftSearch) {
                         SearchResults(query)
@@ -334,14 +324,13 @@ object MusicPage : OneConfigPage(
                         is Detail.Open -> CollectionView(shown.collection)
                         Detail.Settings -> SettingsView()
                         is Detail.TrackSound -> TrackSoundView(shown.track)
-                        is Detail.Mix -> TransitionEditor(shown.context, shown.from, shown.to)
                         Detail.EditedSongs -> EditedSongsView()
                     }
                     }
                 }
                 if (side) {
                     QueueHandle()
-                    Box(Modifier.width(queue.dp).fillMaxHeight()) { if (showDevices) DevicesPanel() else QueuePanel() }
+                    Box(Modifier.width(queue.dp).fillMaxHeight()) { QueuePanel() }
                 }
             }
             ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
@@ -372,7 +361,6 @@ object MusicPage : OneConfigPage(
     ) { raw ->
         if (raw < QUEUE_MIN - COLLAPSE_SNAP) {
             queueOpen = false
-            devicesOpen = false
             savePrefs()
         } else {
             val beside = if (collapsed) LIBRARY_COLLAPSED else LIBRARY_MIN
@@ -416,7 +404,7 @@ object MusicPage : OneConfigPage(
     private val folded: Boolean get() = collapsed || narrow
 
     private fun shelfItems(shelf: Shelf, collections: List<Collection>): List<Collection> = when (shelf) {
-        Shelf.PLAYLISTS -> collections.filter { it == Collection.Liked || it == Collection.Disliked || it is Collection.Playlist || (it is Collection.Listed && !it.list.album) }
+        Shelf.PLAYLISTS -> collections.filter { it == Collection.Disliked || it is Collection.Playlist || (it is Collection.Listed && !it.list.album) }
         Shelf.ALBUMS -> collections.filter { it is Collection.Album || (it is Collection.Listed && it.list.album) }
         Shelf.PACKS -> collections.filterIsInstance<Collection.Pack>()
         Shelf.POOLS -> Pools.all.map { Collection.Pool(it) }
@@ -456,6 +444,14 @@ object MusicPage : OneConfigPage(
             }
             ScrollContainer(list, Modifier.weight(1f).clipToBounds(), scrollbar = false) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(top = if (folded) 0.dp else 4.dp)) {
+                    if (Collection.Liked in collections) {
+                        item(key = "pinned:liked") {
+                            val selected = shown is Detail.Open && shown.collection == Collection.Liked
+                            LibraryRow(Art.NONE, Glyphs.HEART_FILLED, Collection.Liked.title, Collection.Liked.byline(), selected, Collection.Liked.kind(), false, menu = { collectionMenu(Collection.Liked) }) {
+                                go(Detail.Open(Collection.Liked))
+                            }
+                        }
+                    }
                     for (shelf in Shelf.entries) {
                         val items = shelfItems(shelf, collections)
                         if (items.isEmpty()) continue

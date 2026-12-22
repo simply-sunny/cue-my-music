@@ -1,5 +1,8 @@
 package mix.cuemymusic.api
 
+import mix.cuemymusic.client.config.CueConfig
+import mix.cuemymusic.client.gui.MusicPage
+import mix.cuemymusic.client.library.MusicLibrary
 import mix.cuemymusic.client.library.Track
 import mix.cuemymusic.client.player.CuePlayer
 import java.util.concurrent.CopyOnWriteArrayList
@@ -19,6 +22,35 @@ object CueMusicApi {
         listeners.add(listener)
         return { listeners.remove(listener) }
     }
+
+    val tracks: List<Track> get() = MusicLibrary.all
+
+    var pitch: Float
+        get() = CueConfig.pitch
+        set(value) {
+            CueConfig.pitch = value.coerceIn(CueConfig.PITCH_MIN, CueConfig.PITCH_MAX)
+            CueConfig.save()
+        }
+
+    var speed: Float
+        get() = CueConfig.speed
+        set(value) {
+            CuePlayer.settleClock()
+            CueConfig.speed = value.coerceIn(CueConfig.SPEED_MIN, CueConfig.SPEED_MAX)
+            CueConfig.save()
+        }
+
+    fun play(track: Track) = CuePlayer.playOne(track)
+
+    fun toggle() = CuePlayer.toggle()
+
+    fun next() = CuePlayer.next()
+
+    fun previous() = CuePlayer.previous()
+
+    fun seek(seconds: Double) = CuePlayer.seek(seconds)
+
+    fun openPlayer() = MusicPage.open()
 
     internal fun tick() {
         if (listeners.isEmpty()) return

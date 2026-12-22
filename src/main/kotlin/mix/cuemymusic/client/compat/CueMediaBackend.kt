@@ -1,6 +1,7 @@
 package mix.cuemymusic.client.compat
 
 import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.media.SystemMedia
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.evergreenhud.client.utils.media.*
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
@@ -11,7 +12,7 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
 
     override fun poll(): MediaInfo? {
         val ours = if (CueConfig.mediaSource == MEDIA_OUTSIDE) null else current()
-        val other = if (CueConfig.mediaSource == MEDIA_IN_GAME) null else system?.let { runCatching { it.poll() }.getOrNull() }
+        val other = if (CueConfig.mediaSource == MEDIA_IN_GAME) null else system?.let { runCatching { it.poll() }.getOrNull() }?.takeUnless(::ours)
         other?.takeIf { it.player != PLAYER }?.let { outside = it.player }
         if (ours?.playing == true) return ours
         return when {
@@ -80,10 +81,13 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
             val now = System.currentTimeMillis()
             if (now - checkedAt >= CHECK_MS) {
                 checkedAt = now
-                playing = runCatching { source.poll() }.getOrNull()?.let { outsidePlays(it.playing, it.player) } == true
+                playing = runCatching { source.poll() }.getOrNull()?.takeUnless(::ours)?.let { outsidePlays(it.playing, it.player) } == true
             }
             return playing
         }
+
+        // CMM's own system media entry would otherwise read as outside media and pause itself.
+        private fun ours(info: MediaInfo) = SystemMedia.publishes(info.title, info.artist)
 
         @JvmStatic
         fun wrap(system: MediaBackend?): MediaBackend {

@@ -88,8 +88,28 @@ object Integrations {
         return runCatching { scene.method?.invoke(scene.target) == true }.getOrDefault(false)
     }
 
+    private fun keyframe(name: String, getter: String): Handle? = runCatching {
+        val c = Class.forName("org.polyfrost.keyframe.$name")
+        Handle(c.getField("INSTANCE").get(null), c.getMethod(getter), null)
+    }.getOrNull()
+
+    private fun Handle?.isTrue(): Boolean = this != null && runCatching { method?.invoke(target) == true }.getOrDefault(false)
+
+    private val replay: Handle? by lazy { keyframe("playback.Keyframe", "getActive") }
+    private val export: Handle? by lazy { keyframe("export.Export", "getActive") }
+    private val capture: Handle? by lazy { keyframe("export.AudioCapture", "getArmed") }
+    private val editorOpen: Field? by lazy {
+        runCatching { Class.forName("org.polyfrost.keyframe.editor.Editor").getDeclaredField("opened").apply { isAccessible = true } }.getOrNull()
+    }
+
+    fun inReplay(): Boolean =
+        replay.isTrue() || export.isTrue() || runCatching { editorOpen?.getBoolean(null) == true }.getOrDefault(false)
+
+    // An export records whatever the sound engine plays, at its own speed
+    fun capturingAudio(): Boolean = capture.isTrue()
+
     @JvmStatic
-    fun silenceGameMusic(): Boolean = inLobby()
+    fun silenceGameMusic(): Boolean = inLobby() || inReplay()
 
     fun ambiencePlaying(): Boolean = (!suppressUi() && uiAmbienceOn()) || (!suppressLobby() && lobbyPlaying())
 

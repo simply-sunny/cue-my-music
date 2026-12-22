@@ -16,18 +16,11 @@ const val MEDIA_IN_GAME = 1
 const val MEDIA_OUTSIDE = 2
 const val MEDIA_BOTH = 3
 const val UNFOCUSED_PLAY = 0
-const val UNFOCUSED_MUFFLE = 1
 const val UNFOCUSED_MUTE = 2
 const val UNFOCUSED_PAUSE = 3
 const val AWAY_EITHER = 0
 const val AWAY_TABBED = 1
 const val AWAY_MENU = 2
-const val WINDOW_OFF = 0
-const val WINDOW_AUTO = 1
-const val WINDOW_LEFT = 2
-const val WINDOW_RIGHT = 3
-const val WINDOW_ABOVE = 4
-const val MUFFLE_DEFAULT = 100
 const val NOISE_VOLUME_DEFAULT = 50
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
@@ -50,6 +43,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
 
     @Include
     var repeat = REPEAT_OFF
+
+    @Include
+    var shuffle = false
 
     @Include
     var pitch = 0f
@@ -133,67 +129,13 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var awayWhen = AWAY_EITHER
 
     @Include
-    var windowPlacement = WINDOW_AUTO
-
-    @Include
-    var muffleAmount = MUFFLE_DEFAULT
-
-    @Include
     var pauseWhileMedia = false
-
-    @Include
-    var extrasSurvivalOnly = true
-
-    @Include
-    var muffleSubmerged = false
-
-    @Include
-    var submergedAmount = 100
-
-    @Include
-    var warpInPortals = false
-
-    @Include
-    var portalDrop = 70
-
-    @Include
-    var portalWobble = 20
-
-    @Include
-    var portalWobbleHz = 0.4f
-
-    @Include
-    var portalStutter = 0
-
-    @Include
-    var portalStatic = 0
-
-    @Include
-    var portalFade = 40
-
-    @Include
-    var portalMuffle = 100
-
-    @Include
-    var portalVolume = 100
-
-    @Include
-    var muffleHit = false
-
-    @Include
-    var hitAmount = 100
-
-    @Include
-    var ringOnExplosion = false
 
     @Include
     var normalize = false
 
     @Include
     var ignoreMaster = false
-
-    @Include
-    var automix = false
 
     @Include
     var noise = ""
@@ -208,13 +150,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var mediaSource = MEDIA_AUTO
 
     @Include
-    var outputDevice = ""
-
-    @Include
-    var pauseOnDeviceLoss = false
-
-    @Include
-    var deviceProfiles = false
+    var systemMedia = false
 
     @Keybind(title = "Open Player", category = "Keybinds", subcategory = "Player")
     var openKey: OneConfigKeybind = bind { MusicPage.toggle() }
@@ -262,7 +198,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         poolPreset = ""
         musicDiscs = false
         showAlbums = false
-        automix = false
         customFrequency = false
         customRandom = true
         delaySeconds = 60f
@@ -271,6 +206,8 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         resumeMusic = false
         resumePerPool = false
         smoothCuts = true
+        unfocused = UNFOCUSED_PLAY
+        awayWhen = AWAY_EITHER
         save()
     }
 
@@ -285,23 +222,6 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         noise = ""
         noiseAlways = false
         noiseVolume = NOISE_VOLUME_DEFAULT
-        save()
-    }
-
-    fun resetReactions() {
-        unfocused = UNFOCUSED_PLAY
-        muffleAmount = MUFFLE_DEFAULT
-        awayWhen = AWAY_EITHER
-        windowPlacement = WINDOW_AUTO
-        extrasSurvivalOnly = true
-        muffleSubmerged = false
-        submergedAmount = 100
-        ringOnExplosion = false
-        muffleHit = false
-        hitAmount = 100
-        warpInPortals = false
-        PortalStyles.apply("Underwater")
-        portalVolume = 100
         save()
     }
 

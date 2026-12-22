@@ -20,18 +20,12 @@ abstract class Mixin_SoundEngine_FocusGain {
     @Inject(method = "tick", at = @At("TAIL"))
     private void cuemymusic$updateFocusGain(boolean paused, CallbackInfo ci) {
         Focus.INSTANCE.tick();
-        float highGain = Focus.INSTANCE.getHighGain();
-        float pitch = Focus.INSTANCE.getPitch();
         instanceToChannel.forEach((sound, handle) -> {
             if (sound instanceof TrackSound track) {
                 TrackSound.keepFed(track, handle);
                 track.engineVolume = cuemymusic$volume(sound);
                 float volume = track.engineVolume * track.fadeGain();
-                handle.execute(channel -> {
-                    channel.setVolume(volume);
-                    channel.setPitch(pitch);
-                    Efx.apply(((Accessor_Channel) channel).cuemymusic$source(), highGain);
-                });
+                handle.execute(channel -> channel.setVolume(volume));
             }
         });
     }

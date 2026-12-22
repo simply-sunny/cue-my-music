@@ -11,7 +11,7 @@ internal fun decodeTrack(track: Track, begin: (rate: Int, channels: Int) -> Floa
     (opened ?: return false).use { input ->
         val stream = JOrbisAudioStream(input)
         val sink = begin(stream.format.sampleRate.toInt(), stream.format.channels)
-        while (stream.readChunk(sink)) Unit
+        while (stream.readChunk(sink)) { }
     }
     return true
 }

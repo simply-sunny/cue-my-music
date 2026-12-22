@@ -1,7 +1,6 @@
 package mix.cuemymusic.client.player
 
 import it.unimi.dsi.fastutil.floats.FloatConsumer
-import mix.cuemymusic.client.dsp.*
 import net.minecraft.client.sounds.*
 import java.nio.ByteOrder
 
@@ -17,14 +16,6 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
 
     var position = 0L
         private set
-
-    private var resampler: Resampler? = null
-    private val raw = FloatFifo(channels)
-    private val resampled = FloatFifo(channels)
-
-    fun resample(ratio: Double) {
-        if (ratio != 1.0) resampler = Resampler(channels).also { it.rate = ratio }
-    }
 
     private var loopStart = -1L
     private var loopEnd = -1L
@@ -105,7 +96,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         var filled = 0
         while (filled < wanted.size) {
             if (offset >= buffered.size) {
-                val block = if (done) null else next()
+                val block = if (done) null else decode()
                 if (block == null) {
                     done = true
                     break
@@ -124,23 +115,6 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         if (loopEnd >= 0) capture(chunk, position)
         position += filled / channels
         return chunk
-    }
-
-    private fun next(): FloatArray? {
-        val r = resampler ?: return decode()
-        while (resampled.frames == 0) {
-            val block = decode()
-            if (block == null) {
-                r.finish(raw, resampled)
-                break
-            }
-            raw.put(block, 0, block.size / channels)
-            r.process(raw, resampled)
-        }
-        if (resampled.frames == 0) return null
-        val out = FloatArray(resampled.frames * channels)
-        resampled.take(out, 0, resampled.frames)
-        return out
     }
 
     fun skip(frames: Long): Long {
@@ -178,52 +152,5 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
             if (size == data.size) data = data.copyOf(size * 2)
             data[size++] = value
         }
-    }
-}
-
-internal class Feed(val reader: Reader, private val sourceChannels: Int, private val channels: Int, rate: Float, private val ratio: Double, private val glideFrames: Long) {
-    private val stretcher: TimeStretcher? = if (ratio == 1.0) null else TimeStretcher(channels, rate)
-    private val input = FloatFifo(channels)
-    private val output = FloatFifo(channels)
-    private var produced = 0L
-    private var holdFrames = 0L
-    private var finished = false
-
-    fun hold(frames: Long) {
-        holdFrames = frames
-    }
-
-    val position: Long get() = reader.position
-
-    private fun pull(frames: Int): FloatArray? = reader.read(frames)?.let { if (sourceChannels == channels) it else Upmix.stereo(it) }
-
-    fun read(frames: Int): FloatArray? {
-        val st = stretcher ?: return pull(frames)
-        while (output.frames < frames && !finished) {
-            st.tempo = tempoNow()
-            val chunk = pull(CHUNK_FRAMES)
-            if (chunk == null) {
-                st.finish(input, output)
-                finished = true
-            } else {
-                input.put(chunk, 0, chunk.size / channels)
-                st.process(input, output)
-            }
-        }
-        if (output.frames == 0) return null
-        val out = FloatArray(minOf(frames, output.frames) * channels)
-        val n = output.take(out, 0, out.size / channels)
-        produced += n
-        return if (n * channels == out.size) out else out.copyOf(n * channels)
-    }
-
-    private fun tempoNow(): Double {
-        if (produced <= holdFrames || glideFrames <= 0) return ratio
-        val progress = ((produced - holdFrames).toDouble() / glideFrames).coerceIn(0.0, 1.0)
-        return ratio + (1.0 - ratio) * progress
-    }
-
-    fun close() {
-        reader.close()
     }
 }

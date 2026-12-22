@@ -22,11 +22,12 @@ Download the latest release for your Minecraft version and drop it into your `mo
 
 - Full in-game music player with queue, playlists, and search
 - Real-time pitch, speed, 6-band EQ, loudness normalization, and 8D audio
-- Automix transitions and visual transition editor
-- Time Travel, tab-out muffle, looping, and lots of extras
+- Works with Keyframe: no game music over your replays, and your songs stay in reach while you edit
+- Time Travel, looping, and lots of extras
 - Music fades out on pack reloads and world changes instead of cutting off
 - Background noise under the music or all the time: white, pink, brown, black, green, blue or violet
 - Optionally ignores Master Volume, so the music has its own level
+- Optionally shows the song to your computer, so headphones and media keys can play, pause and skip it
 
 What are you doing here without [OneClient](https://polyfrost.org/projects/oneclient)?
 

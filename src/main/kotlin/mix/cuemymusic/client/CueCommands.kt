@@ -68,19 +68,17 @@ internal object CueCommands {
                     feedback(ctx.source, if (CuePlayer.muted) "muted" else "unmuted")
                 })
                 .then(repeat())
+                .then(shuffle())
                 .then(volume())
                 .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
                 .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CuePlayer.settleClock(); CueConfig.speed = it })
-                .then(choiceSetting("away", "play" to UNFOCUSED_PLAY, "muffle" to UNFOCUSED_MUFFLE, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE) { CueConfig.unfocused = it })
-                .then(choiceSetting("window-spot", "auto" to WINDOW_AUTO, "left" to WINDOW_LEFT, "right" to WINDOW_RIGHT, "above" to WINDOW_ABOVE, "off" to WINDOW_OFF) { CueConfig.windowPlacement = it })
+                .then(choiceSetting("away", "play" to UNFOCUSED_PLAY, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE) { CueConfig.unfocused = it })
                 .then(choiceSetting("noise", "off" to -1, *NoiseColor.entries.map { it.label.lowercase() to it.ordinal }.toTypedArray()) { CueConfig.noise = NoiseColor.entries.getOrNull(it)?.name ?: "" })
                 .then(frequency())
                 .then(musicEra())
-                .then(portalStyle())
 
             val booleans = mutableListOf<Pair<String, (Boolean) -> Unit>>(
                 "equalizer" to { CueConfig.eqEnabled = it },
-                "automix" to { CueConfig.automix = it },
                 "8d-audio" to { CueConfig.orbit = it; Settling.mark(Effect.ORBIT) },
                 "normalize-loudness" to { CueConfig.normalize = it; Loudness.warm() },
                 "noise-always" to { CueConfig.noiseAlways = it },
@@ -89,25 +87,12 @@ internal object CueCommands {
                 "resume-music" to { CueConfig.resumeMusic = it; CuePlayer.clearRememberedPools() },
                 "fade-out" to { CueConfig.smoothCuts = it },
                 "pause-while-media" to { CueConfig.pauseWhileMedia = it },
-                "survival-only" to { CueConfig.extrasSurvivalOnly = it },
-                "muffle-submerged" to { CueConfig.muffleSubmerged = it },
-                "warp-in-portals" to { CueConfig.warpInPortals = it },
+                "system-media" to { CueConfig.systemMedia = it },
                 "show-albums" to { CueConfig.showAlbums = it; MusicLibrary.relist() },
-                "ears-ringing" to { CueConfig.ringOnExplosion = it },
             )
             val percents = mutableListOf<Pair<String, (Int) -> Unit>>(
-                "muffle-amount" to { CueConfig.muffleAmount = it },
                 "noise-volume" to { CueConfig.noiseVolume = it },
-                "portal-volume" to { CueConfig.portalVolume = it },
-                "submerged-amount" to { CueConfig.submergedAmount = it },
             )
-            booleans += "muffle-on-hit" to { CueConfig.muffleHit = it }
-            percents += "hit-amount" to { CueConfig.hitAmount = it }
-            if (Devices.supported) {
-                root.then(device())
-                booleans += "pause-on-disconnect" to { CueConfig.pauseOnDeviceLoss = it }
-                booleans += "device-profiles" to { CueConfig.deviceProfiles = it }
-            }
             booleans.forEach { (n, set) -> root.then(booleanSetting(n, set)) }
             percents.forEach { (n, set) -> root.then(percentSetting(n, set)) }
             dispatcher.register(root)
@@ -121,41 +106,6 @@ internal object CueCommands {
         openPage = action
         return 1
     }
-
-    private fun deviceNames() = Devices.all().map { Devices.display(it) }.distinct().filter { it != "(None)" }
-
-    private fun device(): LiteralArgumentBuilder<FabricClientCommandSource> =
-        literal("device")
-            .executes { ctx ->
-                val now = Devices.selected() ?: return@executes error(ctx.source, "device.none")
-                feedback(ctx.source, "device.current", now)
-            }
-            .then(literal("list").executes { ctx ->
-                val now = Devices.selected()
-                val names = deviceNames()
-                if (names.isEmpty()) return@executes error(ctx.source, "device.none")
-                names.forEach { ctx.source.sendFeedback(Component.literal((if (it == now) "> " else "  ") + it + (Devices.batteries[it]?.let { b -> " ($b%)" } ?: ""))) }
-                1
-            })
-            .then(literal("system").executes { ctx -> Devices.followSystem(); feedback(ctx.source, "device.system") })
-            .then(literal("panel").executes { open { MusicPage.openDevices() } })
-            .then(literal("forget").executes { ctx ->
-                val name = Devices.selected() ?: return@executes error(ctx.source, "device.none")
-                DeviceProfiles.forget(name)
-                feedback(ctx.source, "device.forgot", name)
-            })
-            .then(literal("use").then(argument("name", StringArgumentType.greedyString()).suggests { _, b ->
-                deviceNames().forEach { b.suggest(StringArgumentType.escapeIfRequired(it)) }
-                b.buildFuture()
-            }.executes { ctx ->
-                val query = StringArgumentType.getString(ctx, "name").trim().trim('"')
-                val devices = Devices.all()
-                val match = devices.firstOrNull { Devices.display(it).equals(query, ignoreCase = true) }
-                    ?: devices.filter { Devices.display(it).contains(query, ignoreCase = true) }.singleOrNull()
-                    ?: return@executes error(ctx.source, "device.no-match", query)
-                Devices.use(match)
-                feedback(ctx.source, "device.switched", Devices.display(match))
-            }))
 
     private fun volume(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("volume").then(argument(VALUE, StringArgumentType.word()).executes { ctx ->
@@ -177,6 +127,17 @@ internal object CueCommands {
             }
             executes { ctx -> select(ctx, (CueConfig.repeat + 1) % modes.size) }
             modes.forEach { (mode, name) -> then(literal(name).executes { ctx -> select(ctx, mode) }) }
+        }
+
+    private fun shuffle(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("shuffle").apply {
+            fun select(ctx: CommandContext<FabricClientCommandSource>, on: Boolean): Int {
+                if (CueConfig.shuffle != on) CuePlayer.toggleShuffle()
+                return saved(ctx, "shuffle", text(if (on) "shuffle.on" else "shuffle.off"))
+            }
+            executes { ctx -> select(ctx, !CueConfig.shuffle) }
+            then(literal("on").executes { ctx -> select(ctx, true) })
+            then(literal("off").executes { ctx -> select(ctx, false) })
         }
 
     private fun setCustomFrequency(ctx: CommandContext<FabricClientCommandSource>, random: Boolean, label: String): Int {
@@ -223,18 +184,6 @@ internal object CueCommands {
             })*/
             //?}
         }
-
-    private fun portalStyle(): LiteralArgumentBuilder<FabricClientCommandSource> =
-        literal("portal-style").then(argument(VALUE, StringArgumentType.greedyString()).suggests { _, b ->
-            PortalStyles.names.filter { it.startsWith(b.remaining, ignoreCase = true) }.forEach(b::suggest)
-            b.buildFuture()
-        }.executes { ctx ->
-            val input = StringArgumentType.getString(ctx, VALUE)
-            val style = PortalStyles.ALL.firstOrNull { it.name.equals(input, ignoreCase = true) }
-                ?: return@executes error(ctx.source, "invalid-portal-style")
-            PortalStyles.apply(style.name)
-            saved(ctx, "portal-style", style.name)
-        })
 
     private fun musicEra(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("music-era").then(argument(VALUE, StringArgumentType.word()).suggests { _, b ->

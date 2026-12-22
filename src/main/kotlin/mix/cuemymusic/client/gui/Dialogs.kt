@@ -25,11 +25,11 @@ private const val DESCRIPTION_MAX = 300
 private const val NAME_MAX = 100
 
 internal fun songStatus(): String = when (SongStore.phase) {
-    SongStore.Phase.CHECKING -> "Looking up songs"
-    SongStore.Phase.READY -> "${SongStore.count} songs to download, ${megabytes(SongStore.total)}"
+    SongStore.Phase.CHECKING -> "Checking for missing songs…"
+    SongStore.Phase.READY -> "${SongStore.count} songs (${megabytes(SongStore.total)}) ready to download"
     SongStore.Phase.DOWNLOADING -> "Downloading ${percent()}%"
-    SongStore.Phase.DONE -> "Songs downloaded"
-    SongStore.Phase.FAILED -> "Some songs didn't download"
+    SongStore.Phase.DONE -> "Download complete"
+    SongStore.Phase.FAILED -> "Download incomplete"
     SongStore.Phase.IDLE -> ""
 }
 
@@ -44,8 +44,8 @@ private fun SongDialog() {
     val title = when (phase) {
         SongStore.Phase.READY -> "Download missing songs?"
         SongStore.Phase.DOWNLOADING -> "Downloading songs"
-        SongStore.Phase.DONE -> "Songs downloaded"
-        else -> "Some songs didn't download"
+        SongStore.Phase.DONE -> "Download complete"
+        else -> "Download incomplete"
     }
     ModalDialog(
         onDismiss = dismiss,
@@ -70,15 +70,15 @@ private fun SongDialog() {
     ) {
         val secondary = OneConfigTheme.current.textColorSecondary
         when (phase) {
-            SongStore.Phase.READY -> Text("${Presets.label(CueConfig.poolPreset)} plays songs this version of Minecraft doesn't have. ${SongStore.count} songs (${megabytes(SongStore.total)}) will be downloaded from Mojang and kept in this instance.", color = secondary)
+            SongStore.Phase.READY -> Text("${Presets.label(CueConfig.poolPreset)} uses songs not included in this version of Minecraft. Download ${SongStore.count} songs (${megabytes(SongStore.total)}) from Mojang into this instance.", color = secondary)
             SongStore.Phase.DOWNLOADING -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${percent()}% of ${megabytes(SongStore.total)}. Closing this keeps the download going.", color = secondary)
+                Text("${percent()}% of ${megabytes(SongStore.total)}. Closing this keeps the download running.", color = secondary)
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(OneConfigTheme.current.textColorSecondary.copy(alpha = 0.25f))) {
                     Box(Modifier.fillMaxWidth(percent() / 100f).height(6.dp).background(OneConfigTheme.current.textColor))
                 }
             }
-            SongStore.Phase.DONE -> Text("The songs are in your library and the game playlists.", color = secondary)
-            else -> Text("Check the connection and try again. Songs already downloaded are kept.", color = secondary)
+            SongStore.Phase.DONE -> Text("Downloaded songs are now in your library and game playlists.", color = secondary)
+            else -> Text("Check your connection and try again. Songs that finished downloading are kept.", color = secondary)
         }
     }
 }
@@ -106,8 +106,8 @@ internal fun Dialogs() {
         ) { Pools.reset(shown.pool) }
         is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
         is Dialog.ConfirmDislike -> Confirm(
-            "Stop playing this on its own?",
-            "\"${shown.track.title}\" won't come on by itself anymore. You can still play it yourself.",
+            "Dislike \"${shown.track.title}\"?",
+            "It won't play automatically, but you can still play it manually.",
             "Dislike",
         ) { confirmDislike(shown.track) }
     }
@@ -116,9 +116,8 @@ internal fun Dialogs() {
 @Composable
 private fun ResetSettingsDialog(scope: ResetScope) {
     val (name, restored) = when (scope) {
-        ResetScope.MUSIC -> "playback" to "Music Frequency, Soundtrack Version, Music Discs and Resume"
-        ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness, the Equalizer and Background Noise"
-        ResetScope.REACTIONS -> "effects" to "every setting on the Effects tab"
+        ResetScope.MUSIC -> "playback" to "Music Frequency, Soundtrack Version, Show Albums, Music Discs, Resume, Fade Out, and When Away"
+        ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness, Ignore Master Volume, Equalizer, and Background Noise"
     }
     Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {
         when (scope) {
@@ -130,7 +129,6 @@ private fun ResetSettingsDialog(scope: ResetScope) {
                 CuePlayer.refreshGame()
             }
             ResetScope.SOUND -> CueConfig.resetSound()
-            ResetScope.REACTIONS -> CueConfig.resetReactions()
         }
         refreshSettings()
     }
@@ -226,7 +224,7 @@ private fun DetailsDialog(playlist: Playlists.Playlist) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextField(name, { name = it.take(NAME_MAX) }, Modifier.fillMaxWidth(), label = "Name")
-                TextField(description, { description = it.take(DESCRIPTION_MAX) }, Modifier.fillMaxWidth(), label = "Description", placeholder = "Add an optional description", singleLine = false)
+                TextField(description, { description = it.take(DESCRIPTION_MAX) }, Modifier.fillMaxWidth(), label = "Description", placeholder = "Optional description", singleLine = false)
                 Text("${description.length}/$DESCRIPTION_MAX", color = OneConfigTheme.current.textColorSecondary, style = OneConfigTheme.typography.caption)
             }
         }

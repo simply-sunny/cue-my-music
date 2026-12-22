@@ -52,10 +52,12 @@ internal fun NowPlaying() {
     ) {
         Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (track != null) {
-                Cover(track.art, 40.dp, Glyphs.NOTE)
+                val openAlbum = { MusicPage.go(Detail.Open(albumFor(track) ?: Collection.Artist(track.primaryArtist))) }
+                val openArtist = { MusicPage.go(Detail.Open(Collection.Artist(track.primaryArtist))) }
+                Cover(track.art, 40.dp, Glyphs.NOTE, Modifier.clickable(onClick = openAlbum))
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(status() ?: track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.title, Modifier.clickable(onClick = openAlbum), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(status() ?: track.artist, Modifier.clickable(onClick = openArtist), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val liked = Likes.ids.contains(track.id)
@@ -70,17 +72,19 @@ internal fun NowPlaying() {
         Box(Modifier.weight(1.6f).fillMaxHeight(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(TRANSPORT))
+                CuePlayer.shuffleRevision
+                GlyphButton(Glyphs.SHUFFLE, if (CueConfig.shuffle) "Shuffle on" else "Shuffle off", CueConfig.shuffle, TRANSPORT) { CuePlayer.toggleShuffle() }
                 SkipButton(Glyphs.PREVIOUS, "Previous", -1.0) { CuePlayer.previous() }
                 PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
                 SkipButton(Glyphs.NEXT, "Next", 1.0) { CuePlayer.next() }
                 CuePlayer.repeatRevision
-                val repeatLabel = when (CueConfig.repeat) {
+                val repeat = CueConfig.repeat
+                val repeatLabel = when (repeat) {
                     REPEAT_OFF -> "Repeat off"
                     REPEAT_ONE -> "Repeat one"
                     else -> "Repeat all"
                 }
-                GlyphButton(if (CueConfig.repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, CueConfig.repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
+                GlyphButton(if (repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
             }
             Progress(track)
         }
@@ -91,15 +95,7 @@ internal fun NowPlaying() {
             if (CuePlayer.fromLibrary) TextButton("Back to game music", { Undo.act("Back to game music") { CuePlayer.returnToGame() } }, size = ControlSize.Compact)
             GlyphButton(Glyphs.QUEUE, if (MusicPage.queueOpen) "Hide queue" else "Show queue", MusicPage.queueOpen) {
                 MusicPage.queueOpen = !MusicPage.queueOpen
-                if (MusicPage.queueOpen) MusicPage.devicesOpen = false
                 MusicPage.savePrefs()
-            }
-            if (Devices.supported) {
-                GlyphButton(Glyphs.CONNECT, if (MusicPage.devicesOpen) "Hide output devices" else "Output device", MusicPage.devicesOpen) {
-                    MusicPage.devicesOpen = !MusicPage.devicesOpen
-                    if (MusicPage.devicesOpen) MusicPage.queueOpen = false
-                    MusicPage.savePrefs()
-                }
             }
             Volume(compact)
         }
@@ -196,8 +192,8 @@ private fun status(): String? = when {
     CuePlayer.Hold.RELOAD in CuePlayer.held -> "Reloading resources…"
     CuePlayer.Hold.AMBIENCE in CuePlayer.held && CuePlayer.playing -> "Paused for menu sounds"
     CuePlayer.Hold.MEDIA in CuePlayer.held && CuePlayer.playing -> "Paused while other audio plays"
-    CuePlayer.Hold.FOCUS in CuePlayer.held && CuePlayer.playing -> "Paused while Minecraft is in the background"
-    CuePlayer.Hold.DEVICE_LOST in CuePlayer.held && CuePlayer.playing -> "Paused, output device disconnected"
+    CuePlayer.Hold.FOCUS in CuePlayer.held && CuePlayer.playing -> "Paused while in background"
+    CuePlayer.Hold.EXPORT in CuePlayer.held && CuePlayer.playing -> "Paused while Keyframe exports"
     else -> null
 }
 
@@ -211,28 +207,6 @@ internal fun dislike(track: Track) {
 
 internal fun confirmDislike(track: Track) {
     if (Dislikes.toggle(track)) CuePlayer.refreshGame()
-}
-
-@Composable
-internal fun MixChip(context: String, from: Track, to: Track) {
-    if (!Transitions.enabled || from == to) return
-    Transitions.revision
-    Analysis.revision
-    val theme = OneConfigTheme.current
-    val t = Transitions.resolve(context, from, to)
-    val open = {
-        MusicPage.queueOpen = true
-        MusicPage.go(Detail.Mix(context, from, to))
-    }
-    Row(
-        Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = open).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Image(GlyphPainter(Glyphs.MIX, theme.textColorSecondary), null, Modifier.size(12.dp))
-        Text("Transition · ${t.preset.label} · ${transitionLength(t.bars, from)}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
-        TextButton("Edit", open, size = ControlSize.Compact)
-    }
 }
 
 @Composable
@@ -274,18 +248,13 @@ internal fun QueuePanel() {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }
                     item(key = "now") { QueueRow(now, true, null, null, null) }
-                    upcoming.firstOrNull()?.let { next -> item(key = "mix:now") { MixChip(CuePlayer.transitionContext(next.track), now, next.track) } }
                 }
                 if (queued.isNotEmpty()) {
                     item(key = "q:h") { Label("Next in queue") }
                     for ((i, item) in queued.withIndex()) {
                         item(key = "q:${item.queued!!.key}") {
-                            val following = queued.getOrNull(i + 1)?.track ?: fromList.firstOrNull()?.track
                             Box(Modifier.reorderItem(reorder, item.queued.key, i, false)) {
-                                Column {
-                                    QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
-                                    if (following != null) MixChip(CuePlayer.transitionContext(following), item.track, following)
-                                }
+                                QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
                             }
                         }
                     }
@@ -300,10 +269,7 @@ internal fun QueuePanel() {
                         val key = listKeys[i]
                         item(key = key) {
                             Box(Modifier.reorderItem(reorderList, key, i, false)) {
-                                Column {
-                                    QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
-                                    shownList.getOrNull(i + 1)?.let { following -> MixChip(CuePlayer.listKey ?: Transitions.CONTEXT_QUEUE, item.track, following.track) }
-                                }
+                                QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
                             }
                         }
                     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
@@ -38,7 +39,6 @@ private const val STAGE_HEIGHT = 260
 private const val STAGE_WIDTH = 320
 private const val SIDE_BY_SIDE = 680
 private const val SLIDER = 160
-private const val TILE_HEIGHT = 40
 private const val RADIUS = 0.4f
 private const val DOT_COUNT = 700
 private const val DEPTH_SHADES = 6
@@ -144,7 +144,6 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
     var frame by remember { mutableLongStateOf(0L) }
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(PITCH) }
-    var editing by remember { mutableStateOf(false) }
     val clock = remember { DoubleArray(2) }
     val buffers = remember { StageBuffers() }
     val skin = remember(McPlayerFaces.revision) { skin() }
@@ -158,8 +157,8 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
         pitch = (pitch + y).coerceIn(-PITCH_LIMIT, PITCH_LIMIT)
     }
     @Composable
-    fun Stage(modifier: Modifier) {
-        Box(modifier.height(STAGE_HEIGHT.dp), contentAlignment = Alignment.Center) {
+    fun Stage(modifier: Modifier, height: Dp = STAGE_HEIGHT.dp) {
+        Box(modifier.height(height), contentAlignment = Alignment.Center) {
             Canvas(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -190,7 +189,7 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
                 }
                 scene(value, value.angle(clock[0]), yaw, pitch, clock[1], skin, dim, accent, buffers)
             }
-            val ears = Camera(yaw, pitch, 0f, 0f, STAGE_HEIGHT * RADIUS)
+            val ears = Camera(yaw, pitch, 0f, 0f, height.value * RADIUS)
             ears.project(EAR_LABEL, 0f, 0f)
             Text("L", Modifier.offset(ears.x.dp, ears.y.dp), color = dim, style = OneConfigTheme.typography.caption)
             ears.project(-EAR_LABEL, 0f, 0f)
@@ -248,22 +247,12 @@ internal fun OrbitStage(value: OrbitSettings, change: (OrbitSettings) -> Unit, d
             }
         } else {
             Column(Modifier.fillMaxWidth().animateContentSize()) {
-                Stage(Modifier.fillMaxWidth())
-                val way = if (value.reverse) "Counterclockwise" else "Clockwise"
-                OptionRow(value.pattern.label, "%.0f s a lap, %s, %.0f%% reverb".format(value.seconds, way.lowercase(), value.room * 100), divider = true) {
-                    IconButton(
-                        painter = GlyphPainter(if (editing) Glyphs.CHECK else Glyphs.PENCIL, OneConfigTheme.current.textColor),
-                        contentDescription = if (editing) "Done" else "Edit",
-                        onClick = { editing = !editing },
-                    )
-                }
-                if (editing) {
-                    Divider()
-                    Paths(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
-                    OptionRow("Lap Time", null, divider = true) { LapTime(SLIDER) }
-                    OptionRow("Direction", null, divider = true) { Direction() }
-                    OptionRow("Reverb", null, divider = true) { Reverb(SLIDER) }
-                }
+                Stage(Modifier.fillMaxWidth(), height = 180.dp)
+                Divider()
+                Paths(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
+                OptionRow("Lap Time", null, divider = true) { LapTime(SLIDER) }
+                OptionRow("Reverb", null, divider = true) { Reverb(SLIDER) }
+                OptionRow("Direction", null, divider = true) { Direction() }
             }
         }
     }
@@ -281,12 +270,11 @@ private fun Labelled(label: String, control: @Composable () -> Unit) {
 private fun Tile(pattern: OrbitPattern, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val theme = OneConfigTheme.current
     val accent = OneConfigTheme.accent
-    val corners = RoundedCornerShape(10.dp)
+    val corners = RoundedCornerShape(8.dp)
     val ink = if (selected) theme.textColor else theme.textColorSecondary
     Row(
-        modifier.height(TILE_HEIGHT.dp).clip(corners)
-            .background(if (selected) accent.copy(alpha = 0.18f) else theme.componentBackground)
-            .border(1.dp, if (selected) accent else theme.borderColor, corners)
+        modifier.height(34.dp).clip(corners)
+            .background(if (selected) accent.copy(alpha = 0.2f) else theme.componentBackground)
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

@@ -30,12 +30,6 @@ enum class OrbitPattern(val label: String, val code: Int) {
     }
 }
 
-class Hold(val x: Float, val z: Float, val weight: Float) {
-    companion object {
-        val NONE = Hold(0f, 0f, 0f)
-    }
-}
-
 data class OrbitSettings(
     val on: Boolean,
     val seconds: Float,
@@ -55,54 +49,41 @@ data class OrbitSettings(
 class Orbit(private val channels: Int, private val rate: Double) {
     private val ring = Array(2) { FloatArray(RING) }
     private val low = FloatArray(2)
-    private val dry = FloatArray(2)
     private var at = 0
     private var mix = 0f
-    private var x = 0f
-    private var z = 0f
-    private var away = 0f
-    private var placed = false
-    private val glide = (1 / (GLIDE_SECONDS * rate)).toFloat()
 
     private val ease = (1 / (EASE_SECONDS * rate)).toFloat()
     private val behindCut = (1 - exp(-2 * PI * BEHIND_HZ / rate)).toFloat()
     private val earDelay = (EAR_DELAY_SECONDS * rate).toFloat()
     private val rooms = Array(2) { Room(rate, it * EAR_SPREAD) }
 
-    fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0, hold: Hold = Hold.NONE) {
-        if (channels != 2 || (!settings.on && hold.weight == 0f && mix == 0f)) return
-        val target = if (settings.on) 1f else hold.weight
+    fun process(samples: FloatArray, frames: Int, settings: OrbitSettings, start: Double = 0.0) {
+        if (channels != 2 || (!settings.on && mix == 0f)) return
+        val target = if (settings.on) 1f else 0f
         val room = settings.room.coerceIn(0f, 1f) * ROOM
+        val invRate = 1.0 / rate
         for (frame in 0 until frames) {
             mix += (target - mix).coerceIn(-ease, ease)
-            val angle = settings.angle(start + frame / rate)
-            val fromX = if (settings.on) settings.pattern.x(angle).toFloat() else 0f
-            val fromZ = if (settings.on) settings.pattern.z(angle).toFloat() else 1f
-            val toX = fromX + (hold.x - fromX) * hold.weight
-            val toZ = fromZ + (hold.z - fromZ) * hold.weight
-            x = if (placed) x + (toX - x) * glide else toX
-            z = if (placed) z + (toZ - z) * glide else toZ
-            away = if (placed) away + (hold.weight - away) * glide else hold.weight
-            placed = true
-            val pan = x * (REACH + (1 - REACH) * away)
-            val behind = max(max(0f, -z) * REACH, away * AWAY_DULL)
-            val left = samples[frame * 2]
-            val right = samples[frame * 2 + 1]
-            val mid = (left + right) / 2
-            val side = (left - right) / 2 * (1 - NARROW * REACH)
-            dry[0] = left
-            dry[1] = right
+            val angle = settings.angle(start + frame * invRate)
+            val pan = settings.pattern.x(angle).toFloat() * REACH
+            val behind = max(0f, -settings.pattern.z(angle).toFloat()) * REACH
+            val i0 = frame * 2
+            val left = samples[i0]
+            val right = samples[i0 + 1]
+            val mid = (left + right) * 0.5f
+            val side = (left - right) * 0.5f * (1 - NARROW * REACH)
             for (ear in 0..1) {
+                val dry = if (ear == 0) left else right
                 ring[ear][at] = if (ear == 0) mid + side else mid - side
                 val far = max(0f, if (ear == 0) pan else -pan)
                 val delay = min(far * earDelay, (RING - 2).toFloat())
                 val whole = delay.toInt()
                 val part = delay - whole
-                val x = ring[ear][(at - whole) and MASK] * (1 - part) + ring[ear][(at - whole - 1) and MASK] * part
-                low[ear] += behindCut * (x - low[ear])
-                val direct = (x + (low[ear] - x) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind) * (1 - AWAY_LOSS * away)
-                val wet = direct * DIRECT + rooms[ear].next(mid) * room * (1 - AWAY_DRY * away)
-                samples[frame * 2 + ear] = dry[ear] + (wet - dry[ear]) * mix
+                val delayed = ring[ear][(at - whole) and MASK] * (1 - part) + ring[ear][(at - whole - 1) and MASK] * part
+                low[ear] += behindCut * (delayed - low[ear])
+                val direct = (delayed + (low[ear] - delayed) * behind) * (1 - FAR_LOSS * far) * (1 - BEHIND_LOSS * behind)
+                val wet = direct * DIRECT + rooms[ear].next(mid) * room
+                samples[i0 + ear] = dry + (wet - dry) * mix
             }
             at = (at + 1) and MASK
         }
@@ -113,14 +94,10 @@ class Orbit(private val channels: Int, private val rate: Double) {
         const val RING = 128
         const val MASK = RING - 1
         const val EASE_SECONDS = 0.05
-        const val GLIDE_SECONDS = 0.02
         const val BEHIND_HZ = 3500.0
         const val EAR_DELAY_SECONDS = 0.00063
         const val REACH = 0.7f
         const val NARROW = 0.7f
-        const val AWAY_DULL = 1.1f
-        const val AWAY_LOSS = 0.45f
-        const val AWAY_DRY = 0.7f
         const val FAR_LOSS = 0.85f
         const val BEHIND_LOSS = 0.2f
         const val DIRECT = 0.9f

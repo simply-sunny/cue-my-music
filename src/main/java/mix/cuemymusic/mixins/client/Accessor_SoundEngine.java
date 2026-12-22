@@ -13,6 +13,9 @@ public interface Accessor_SoundEngine {
     @Accessor("executor")
     SoundEngineExecutor getExecutor();
 
+    @Accessor("loaded")
+    boolean isLoaded();
+
     @Invoker("reload")
     void reloadEngine();
 }

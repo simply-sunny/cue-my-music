@@ -26,6 +26,7 @@ import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.a11y.Motion
+import org.polyfrost.oneconfig.api.ui.v1.page.PageText
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import kotlin.math.sin
@@ -63,18 +64,47 @@ internal class Selection {
 
 internal val selection = Selection()
 
+private enum class SortCol { TITLE, ALBUM, TIME }
+
 @Composable
 internal fun CollectionView(collection: Collection) {
     Playlists.all.size
     TrackSettings.revision
     Dislikes.ids.size
-    val tracks = collection.tracks()
+    val rawTracks = collection.tracks()
+    var sortCol by remember(collection.key) { mutableStateOf<SortCol?>(null) }
+    var sortAsc by remember(collection.key) { mutableStateOf(true) }
+    var filter by remember(collection.key) { mutableStateOf("") }
+    val pool = (collection as? Collection.Pool)?.pool
+    val sortedRows = remember(rawTracks, filter, sortCol, sortAsc, pool) {
+        val words = MusicPage.fold(filter).split(' ').filter { it.isNotEmpty() }
+        val base = rawTracks.withIndex().filter { (_, track) ->
+            words.isEmpty() || MusicPage.fold("${track.title} ${track.artist} ${track.album}").let { text -> words.all { it in text } }
+        }
+        when (sortCol) {
+            null -> base
+            SortCol.TITLE -> base.sortedWith(compareBy<IndexedValue<Track>, String>(String.CASE_INSENSITIVE_ORDER) { it.value.title }.let { if (sortAsc) it else it.reversed() })
+            SortCol.ALBUM -> base.sortedWith(compareBy<IndexedValue<Track>, String>(String.CASE_INSENSITIVE_ORDER) {
+                pool?.let { p -> Pools.visibleMembers(p).firstOrNull { m -> m.location == it.value.location }?.let(::provenance) } ?: it.value.album
+            }.let { if (sortAsc) it else it.reversed() })
+            SortCol.TIME -> base.sortedWith(compareBy<IndexedValue<Track>> { it.value.seconds }.let { if (sortAsc) it else it.reversed() })
+        }
+    }
+    val tracks = remember(sortedRows) { sortedRows.map { it.value } }
+    fun sortBy(col: SortCol) {
+        selection.picked = emptySet()
+        when {
+            sortCol != col -> { sortCol = col; sortAsc = true }
+            sortAsc -> sortAsc = false
+            else -> { sortCol = null; sortAsc = true }
+        }
+    }
+    fun originalPicked(): Set<Int> = selection.picked.mapNotNull { sortedRows.getOrNull(it)?.index }.toSet()
     selection.reset(collection.key)
     val list = rememberLazyListState()
     val theme = OneConfigTheme.current
     val focus = remember { FocusRequester() }
     val playlist = (collection as? Collection.Playlist)?.playlist
-    val pool = (collection as? Collection.Pool)?.pool
     val hidden = pool?.let(Pools::hiddenMembers).orEmpty()
     var showHidden by remember(collection.key, CueConfig.poolPreset) { mutableStateOf(false) }
     val reorder = rememberReorderState { from, to -> playlist?.let { Playlists.move(it, from, to) } }
@@ -109,14 +139,17 @@ internal fun CollectionView(collection: Collection) {
                     true
                 }
                 (event.key == Key.Delete || event.key == Key.Backspace) && selection.picked.isNotEmpty() && collection.editable -> {
-                    removeSelected(collection, tracks)
+                    removeSelected(collection, tracks, originalPicked())
                     true
                 }
                 else -> false
             }
         },
     ) {
-        Header(collection, tracks)
+        Header(collection, tracks, if (rawTracks.size > FILTER_MIN) filter else null) {
+            filter = it
+            selection.picked = emptySet()
+        }
         if (pool != null && Presets.active) {
             val label = Presets.label(CueConfig.poolPreset)
             val text = when {
@@ -151,6 +184,9 @@ internal fun CollectionView(collection: Collection) {
                 } }
             }
         } else {
+            if (collection !is Collection.Artist && tracks.size > 1) {
+                SortHeader(collection, sortCol, sortAsc, ::sortBy)
+            }
             ScrollContainer(list, Modifier.weight(1f), scrollbar = false) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(end = 12.dp)) {
                     if (showHidden && hidden.isNotEmpty()) {
@@ -181,7 +217,7 @@ internal fun CollectionView(collection: Collection) {
                         }
                     } else {
                         for ((index, track) in tracks.withIndex()) {
-                            trackItem(collection, tracks, index, track, if (playlist != null) reorder else null)
+                            trackItem(collection, tracks, index, track, if (playlist != null && sortCol == null && filter.isBlank()) reorder else null, sortedRows[index].index)
                         }
                     }
                     if (collection.editable) item(key = "find") { FindSongs(collection) }
@@ -194,19 +230,52 @@ internal fun CollectionView(collection: Collection) {
             TextButton("Play next", { CuePlayer.playNext(picked, collection.key) })
             TextButton("Add to queue", { CuePlayer.enqueueAll(picked, collection.key) })
             MoreButton(addToEntries(picked), size = ControlSize.Regular)
-            if (collection.editable) TextButton("Remove", { removeSelected(collection, tracks) })
+            if (collection.editable) TextButton("Remove", { removeSelected(collection, tracks, originalPicked()) })
         }
     }
 }
 
-private fun removeSelected(collection: Collection, tracks: List<Track>) {
+private fun removeSelected(collection: Collection, tracks: List<Track>, originalIndices: Set<Int>) {
     val picked = selection.picked
     when (collection) {
-        is Collection.Playlist -> Undo.act("Removed ${picked.size} from playlist") { Playlists.removeAll(collection.playlist, picked) }
+        is Collection.Playlist -> Undo.act("Removed ${originalIndices.size} from playlist") { Playlists.removeAll(collection.playlist, originalIndices) }
         is Collection.Pool -> picked.mapNotNull { tracks.getOrNull(it) }.forEach { Pools.remove(collection.pool, it.location) }
         else -> return
     }
     selection.picked = emptySet()
+}
+
+@Composable
+private fun SortHeader(collection: Collection, sortCol: SortCol?, sortAsc: Boolean, onSort: (SortCol) -> Unit) {
+    val theme = OneConfigTheme.current
+    val accent = OneConfigTheme.accent
+    val roomy = !MusicPage.queueOpen
+    val showAlbum = roomy && (collection is Collection.Pool || collection.kind() != "Album")
+    fun label(base: String, col: SortCol): String = if (sortCol == col) "$base ${if (sortAsc) "↑" else "↓"}" else base
+    fun color(col: SortCol) = if (sortCol == col) accent else theme.textColorSecondary
+    val style = OneConfigTheme.typography.small
+    Column(Modifier.fillMaxWidth().padding(end = 12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("#", Modifier.width(28.dp), textAlign = TextAlign.Center, color = theme.textColorSecondary, style = style)
+            if (!MusicPage.compact) Spacer(Modifier.width(40.dp))
+            Text(label("Title", SortCol.TITLE), Modifier.weight(1f).clickable { onSort(SortCol.TITLE) }, color = color(SortCol.TITLE), style = style, maxLines = 1)
+            if (showAlbum) {
+                val mid = if (collection is Collection.Pool) "Source" else "Album"
+                Text(label(mid, SortCol.ALBUM), Modifier.weight(0.6f).clickable { onSort(SortCol.ALBUM) }, color = color(SortCol.ALBUM), style = style, maxLines = 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Spacer(Modifier.width(ACTION_COLUMN))
+                Spacer(Modifier.width(ACTION_COLUMN))
+                Text(label("Time", SortCol.TIME), Modifier.width(TIME_COLUMN).clickable { onSort(SortCol.TIME) }, textAlign = TextAlign.End, color = color(SortCol.TIME), style = style, maxLines = 1)
+                Spacer(Modifier.width(ACTION_COLUMN))
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(theme.borderColor.copy(alpha = theme.borderColor.alpha * 0.5f)))
+    }
 }
 
 private fun LazyListScope.trackItem(
@@ -215,22 +284,21 @@ private fun LazyListScope.trackItem(
     index: Int,
     track: Track,
     reorder: ReorderState?,
+    removeIndex: Int = index,
 ) {
     val key = "${track.id}#${if (reorder != null) tracks.take(index).count { it.id == track.id } else index}"
     item(key = key) {
         val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, key, index) else Modifier
         Box(rowModifier) {
-            Column {
-                val before = tracks.getOrNull(index - 1)
-                if (before != null) MixChip(collection.key, before, track)
-                TrackRow(index, track, collection, tracks, reorder, key)
-            }
+            TrackRow(index, track, collection, tracks, reorder, key, removeIndex)
         }
     }
 }
 
+private const val FILTER_MIN = 8
+
 @Composable
-private fun Header(collection: Collection, tracks: List<Track>) {
+private fun Header(collection: Collection, tracks: List<Track>, filter: String?, onFilter: (String) -> Unit) {
     val theme = OneConfigTheme.current
     val playlist = (collection as? Collection.Playlist)?.playlist
     val pool = (collection as? Collection.Pool)?.pool
@@ -244,8 +312,8 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             Text(
                 collection.title,
                 modifier = if (playlist != null) Modifier.clickable { edit() } else Modifier,
-                style = if (MusicPage.queueOpen || MusicPage.devicesOpen) OneConfigTheme.typography.titleLarge else OneConfigTheme.typography.display,
-                maxLines = if (MusicPage.queueOpen || MusicPage.devicesOpen) 2 else 1,
+                style = if (MusicPage.queueOpen) OneConfigTheme.typography.titleLarge else OneConfigTheme.typography.display,
+                maxLines = if (MusicPage.queueOpen) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             playlist?.description?.takeIf { it.isNotBlank() }?.let { Text(it, color = theme.textColorSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -253,6 +321,9 @@ private fun Header(collection: Collection, tracks: List<Track>) {
             Text(collection.byline(), style = OneConfigTheme.typography.small, color = theme.textColorSecondary)
         }
         Row(Modifier.padding(end = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (filter != null && !MusicPage.queueOpen) {
+                TextField(filter, onFilter, Modifier.width(164.dp), placeholder = "Filter", leadingIcon = "search")
+            }
             if (pool != null && CueConfig.resumeMusic && CueConfig.resumePerPool) {
                 Pools.revision
                 TooltipBox("Picks up where this game playlist left off when you come back to it.") {
@@ -263,6 +334,14 @@ private fun Header(collection: Collection, tracks: List<Track>) {
                 }
             }
             val mine = CuePlayer.listKey == collection.key && CuePlayer.current != null
+            if (tracks.size > 1) {
+                CuePlayer.shuffleRevision
+                Slot(ACTION_COLUMN) {
+                    GlyphButton(Glyphs.SHUFFLE, "Shuffle play", CueConfig.shuffle && mine) {
+                        CuePlayer.playShuffled(collection.key, tracks)
+                    }
+                }
+            }
             Slot(ACTION_COLUMN) {
                 PlayButton(mine && CuePlayer.sounding, 44.dp, enabled = tracks.isNotEmpty() || mine) {
                     if (mine) CuePlayer.toggle() else CuePlayer.playAll(collection.key, tracks)
@@ -295,18 +374,25 @@ private fun Notice(glyph: Glyph, text: String, action: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?, key: String = "") {
+private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: List<Track>, reorder: ReorderState?, key: String = "", removeIndex: Int = index) {
     val theme = OneConfigTheme.current
     val current = CuePlayer.nowPlaying == track
     val playing = current && CuePlayer.sounding
     val picked = collection != null && index in selection.picked
+    val joinTop = picked && adjacentPicked(index, index - 1, collection, tracks)
+    val joinBot = picked && adjacentPicked(index, index + 1, collection, tracks)
     val compact = MusicPage.compact
     val height: Dp = if (compact) 36.dp else 56.dp
     val accent = OneConfigTheme.accent
+    val rowShape = RoundedCornerShape(
+        topStart = if (joinTop) 0.dp else 8.dp,
+        topEnd = if (joinTop) 0.dp else 8.dp,
+        bottomEnd = if (joinBot) 0.dp else 8.dp,
+        bottomStart = if (joinBot) 0.dp else 8.dp,
+    )
     Row(
-        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))
-            .background(if (picked) accent.copy(alpha = 0.6f) else Color.Transparent)
-            .drawBehind { if (picked) drawRect(accent, size = Size(6.dp.toPx(), size.height)) }
+        Modifier.fillMaxWidth().height(height).clip(rowShape)
+            .background(if (picked) accent.copy(alpha = 0.16f) else Color.Transparent)
             .clickable {
                 if (collection != null && (shiftDown() || controlDown())) {
                     selection.click(index, tracks.size)
@@ -316,12 +402,12 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
                     CuePlayer.play(collection?.key ?: CuePlayer.SEARCH, tracks, index)
                 }
             }
-            .contextMenu(entries = { trackMenu(track, collection, index) })
+            .contextMenu(entries = { trackMenu(track, collection, removeIndex) })
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
             if (reorder != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(GlyphPainter(Glyphs.GRIP, theme.textColorSecondary), "Drag to reorder", Modifier.size(14.dp).reorderHandle(reorder, key))
@@ -334,14 +420,14 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
         if (!compact) Cover(track.art, 40.dp, Glyphs.NOTE)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(track.title, Modifier.weight(1f, fill = false), color = if (picked) Color.White else if (current) accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, Modifier.weight(1f, fill = false), color = if (current) accent else if (Dislikes.has(track)) theme.textColorSecondary else theme.textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (Dislikes.has(track)) Image(GlyphPainter(Glyphs.DISLIKE, theme.textColorSecondary), "Disliked", Modifier.size(12.dp))
-                if (TrackSettings.hasOverrides(track)) Image(GlyphPainter(Glyphs.SLIDERS, theme.textColorSecondary), "Custom Song Settings", Modifier.size(12.dp))
+                if (TrackSettings.hasOverrides(track)) Image(GlyphPainter(Glyphs.SLIDERS, theme.textColorSecondary), "Custom audio settings", Modifier.size(12.dp))
             }
             if (!compact) Text(track.artist, color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val pool = (collection as? Collection.Pool)?.pool
-        val roomy = !MusicPage.queueOpen && !MusicPage.devicesOpen
+        val roomy = !MusicPage.queueOpen
         if (pool != null && roomy) {
             val member = Pools.visibleMembers(pool).firstOrNull { it.location == track.location }
             Text(member?.let(::provenance) ?: "", modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -349,15 +435,24 @@ private fun TrackRow(index: Int, track: Track, collection: Collection?, tracks: 
             Text(track.album, modifier = Modifier.weight(0.6f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val liked = Likes.ids.contains(track.id)
-        Slot(ACTION_COLUMN) {
-            GlyphButton(Glyphs.SLIDERS, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Slot(ACTION_COLUMN) {
+                GlyphButton(Glyphs.SLIDERS, "Song settings", TrackSettings.hasOverrides(track)) { MusicPage.go(Detail.TrackSound(track)) }
+            }
+            Slot(ACTION_COLUMN) {
+                GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
+            }
+            Timestamp(track.seconds, Modifier.width(TIME_COLUMN), TextAlign.End)
+            Slot(ACTION_COLUMN) { MoreButton(trackMenu(track, collection, removeIndex), size = ControlSize.Regular) }
         }
-        Slot(ACTION_COLUMN) {
-            GlyphButton(if (liked) Glyphs.HEART_FILLED else Glyphs.HEART, if (liked) "Remove from Liked Songs" else "Add to Liked Songs", liked) { Likes.toggle(track) }
-        }
-        Timestamp(track.seconds, Modifier.width(TIME_COLUMN), TextAlign.End)
-        Slot(ACTION_COLUMN) { MoreButton(trackMenu(track, collection, index), size = ControlSize.Regular) }
     }
+}
+
+private fun adjacentPicked(index: Int, other: Int, collection: Collection, tracks: List<Track>): Boolean {
+    if (other !in selection.picked) return false
+    val a = tracks.getOrNull(index) ?: return false
+    val b = tracks.getOrNull(other) ?: return false
+    return collection !is Collection.Artist || a.album == b.album
 }
 
 private val ACTION_COLUMN = 32.dp
@@ -390,7 +485,7 @@ private fun TrackIndex(index: Int, current: Boolean, picked: Boolean, playing: B
     val theme = OneConfigTheme.current
     Text(
         "${index + 1}",
-        color = if (picked) theme.textColor else if (current) OneConfigTheme.accent else theme.textColorSecondary,
+        color = if (picked || current) OneConfigTheme.accent else theme.textColorSecondary,
         style = OneConfigTheme.typography.small.copy(fontFeatureSettings = "tnum"),
     )
 }
@@ -442,6 +537,12 @@ internal fun addToEntries(tracks: List<Track>): List<MenuEntry> {
     )
 }
 
+internal fun albumFor(track: Track): Collection? = MusicPage.collections().firstOrNull {
+    it is Collection.Album && track.packId == null && it.title == track.album ||
+        it is Collection.Listed && it.list.album && track.id in it.list.ids ||
+        it is Collection.Pack && it.title == track.album
+}
+
 internal fun trackMenu(track: Track, collection: Collection?, index: Int): List<MenuEntry> {
     val entries = mutableListOf<MenuEntry>(
         MenuAction("Play next", { CuePlayer.playNext(listOf(track), collection?.key) }),
@@ -450,11 +551,7 @@ internal fun trackMenu(track: Track, collection: Collection?, index: Int): List<
     entries += addToEntries(listOf(track))
     entries += MenuSeparator
     entries += MenuAction("Go to artist", { MusicPage.go(Detail.Open(Collection.Artist(track.primaryArtist))) })
-    MusicPage.collections().firstOrNull {
-        it is Collection.Album && track.packId == null && it.title == track.album ||
-            it is Collection.Listed && it.list.album && track.id in it.list.ids ||
-            it is Collection.Pack && it.title == track.album
-    }?.let { album ->
+    albumFor(track)?.let { album ->
         entries += MenuAction("Go to album", { MusicPage.go(Detail.Open(album)) })
     }
     entries += MenuAction("Song settings", { MusicPage.go(Detail.TrackSound(track)) })
@@ -525,8 +622,8 @@ internal fun SearchResults(query: String) {
     fun hit(text: String) = MusicPage.fold(text).let { t -> words.all { it in t } }
     fun named(track: Track) = hit("${track.title} ${track.id.replace('_', ' ')}")
     val tracks = MusicLibrary.all.filter { hit("${it.title} ${it.artist} ${it.album} ${it.id.replace('_', ' ')}") }
-    val small = MusicPage.artists().filter(::hit).take(SEARCH_LIMIT).map { Collection.Artist(it) } +
-        Pools.all.filter { hit(it.title + " " + it.context) }.take(SEARCH_LIMIT).map { Collection.Pool(it) }
+    val artistHits = MusicPage.artists().filter(::hit).take(SEARCH_LIMIT).map { Collection.Artist(it) }
+    val poolHits = Pools.all.filter { hit(it.title + " " + it.context) }.take(SEARCH_LIMIT).map { Collection.Pool(it) }
     val albums = MusicPage.collections().filter {
         (it is Collection.Album || it is Collection.Pack || it is Collection.Listed || it is Collection.Playlist) &&
             (hit(it.title) || (it is Collection.Pack && (hit(it.pack.id) || it.tracks().any(::named))))
@@ -538,17 +635,35 @@ internal fun SearchResults(query: String) {
     val covered = albums.flatMapTo(HashSet()) { it.tracks }
     val others = tracks.filter { it !in shown && (it !in covered || named(it)) }
     val list = rememberLazyListState()
-    if (small.isEmpty() && albums.isEmpty() && others.isEmpty()) {
+    var tab by remember(query) { mutableStateOf("all") }
+    if (artistHits.isEmpty() && poolHits.isEmpty() && albums.isEmpty() && tracks.isEmpty()) {
         EmptyState("Nothing matches \"$query\"", icon = "search")
         return
     }
-    ScrollContainer(list, Modifier.fillMaxSize(), scrollbar = false) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp)) {
-            for (c in small) item(key = "c:${c.key}") { SmallResult(c) }
-            for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
-            if (others.isNotEmpty()) {
-                item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
-                for ((index, track) in others.withIndex()) item(key = "s:${track.id}") { SearchSong(index, track, null) }
+    val tabs = buildList {
+        add(TabItem("all", PageText.literal("All")))
+        if (tracks.isNotEmpty()) add(TabItem("songs", PageText.literal("Songs")))
+        if (albums.isNotEmpty()) add(TabItem("albums", PageText.literal("Collections")))
+        if (artistHits.isNotEmpty()) add(TabItem("artists", PageText.literal("Artists")))
+        if (poolHits.isNotEmpty()) add(TabItem("pools", PageText.literal("Game playlists")))
+    }
+    val active = if (tabs.any { it.value == tab }) tab else "all"
+    Column(Modifier.fillMaxSize()) {
+        if (tabs.size > 2) {
+            TabRow(tabs, active, { tab = it }, Modifier.padding(start = 24.dp, top = 8.dp, end = 12.dp, bottom = 4.dp), fill = false)
+        }
+        ScrollContainer(list, Modifier.weight(1f).fillMaxWidth(), scrollbar = false) {
+            LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(start = 24.dp, end = 12.dp)) {
+                if (active == "all" || active == "artists") for (c in artistHits) item(key = "c:${c.key}") { SmallResult(c) }
+                if (active == "all" || active == "pools") for (c in poolHits) item(key = "c:${c.key}") { SmallResult(c) }
+                if (active == "all" || active == "albums") for (found in albums) item(key = "c:${found.collection.key}") { AlbumResult(found) }
+                val songs = if (active == "songs") tracks else if (active == "all") others else emptyList()
+                if (songs.isNotEmpty()) {
+                    if (active == "all") {
+                        item(key = "h:songs") { Text(if (albums.isEmpty()) "Songs" else "Other songs", Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp), style = OneConfigTheme.typography.titleSmall) }
+                    }
+                    for ((index, track) in songs.withIndex()) item(key = "s:${track.id}:$index") { SearchSong(index, track, null) }
+                }
             }
         }
     }
@@ -642,8 +757,11 @@ internal fun EditedSongsView() {
     val tracks = MusicLibrary.all.filter { TrackSettings.hasOverrides(it) }
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize().padding(start = 24.dp, top = 8.dp, end = 12.dp)) {
-        Text("Edited Songs", style = OneConfigTheme.typography.titleLarge)
-        Text("Songs with their own pitch, speed or equalizer.", color = theme.textColorSecondary, modifier = Modifier.padding(bottom = 12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicPage.BackButton()
+            Text("Edited Songs", style = OneConfigTheme.typography.titleLarge)
+        }
+        Text("Songs with custom audio settings.", color = theme.textColorSecondary, modifier = Modifier.padding(bottom = 12.dp))
         if (tracks.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyState("No edited songs", icon = "info", text = "Open a song's menu and choose Song settings.")
@@ -673,7 +791,7 @@ internal fun EditedSongsView() {
     }
 }
 
-private fun shiftDown(): Boolean =
+internal fun shiftDown(): Boolean =
     //? if >= 1.21.10 {
     mc.hasShiftDown()
     //?} else {
