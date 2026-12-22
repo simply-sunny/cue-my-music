@@ -22,6 +22,7 @@ Download the latest release for your Minecraft version and drop it into your `mo
 
 - Full in-game music player with queue, playlists, and search
 - Real-time pitch, speed, 6-band EQ, loudness normalization, and 8D audio
+- Rave: listen together with your [PolyPlus](https://modrinth.com/mod/polyplus) party, in sync
 - Works with Keyframe: no game music over your replays, and your songs stay in reach while you edit
 - Time Travel, looping, and lots of extras
 - Music fades out on pack reloads and world changes instead of cutting off

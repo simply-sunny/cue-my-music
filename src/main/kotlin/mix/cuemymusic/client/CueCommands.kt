@@ -12,6 +12,7 @@ import mix.cuemymusic.client.gui.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.*
 import mix.cuemymusic.client.player.Settling.Effect
+import mix.cuemymusic.client.rave.RaveManager
 import net.fabricmc.fabric.api.client.command.v2.*
 //? if >= 26.1 {
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
@@ -68,6 +69,7 @@ internal object CueCommands {
                     feedback(ctx.source, if (CuePlayer.muted) "muted" else "unmuted")
                 })
                 .then(repeat())
+                .then(rave())
                 .then(shuffle())
                 .then(volume())
                 .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
@@ -122,12 +124,30 @@ internal object CueCommands {
         literal("repeat").apply {
             val modes = mapOf(REPEAT_OFF to "off", REPEAT_ALL to "all", REPEAT_ONE to "one")
             fun select(ctx: CommandContext<FabricClientCommandSource>, mode: Int): Int {
-                while (CueConfig.repeat != mode) CuePlayer.cycleRepeat()
+                if (RaveManager.active) {
+                    if (!RaveManager.submitRepeat(mode)) return error(ctx.source, "rave.host-only")
+                } else while (CueConfig.repeat != mode) CuePlayer.cycleRepeat()
                 return saved(ctx, "repeat", text("repeat.${modes.getValue(mode)}"))
             }
-            executes { ctx -> select(ctx, (CueConfig.repeat + 1) % modes.size) }
+            executes { ctx -> select(ctx, ((if (RaveManager.active) RaveManager.sharedRepeat else CueConfig.repeat) + 1) % modes.size) }
             modes.forEach { (mode, name) -> then(literal(name).executes { ctx -> select(ctx, mode) }) }
         }
+
+    private fun rave(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("rave").executes { open { MusicPage.openRave() } }
+            .then(literal("start").executes { ctx ->
+                if (RaveManager.startRave()) feedback(ctx.source, "rave.started") else error(ctx.source, if (RaveManager.party == null) "rave.no-party" else "rave.already")
+            })
+            .then(literal("join").executes { ctx ->
+                if (RaveManager.pendingInvite == null) return@executes error(ctx.source, "rave.no-invite")
+                RaveManager.joinRave()
+                feedback(ctx.source, "rave.joining")
+            })
+            .then(literal("leave").executes { ctx ->
+                if (!RaveManager.active) return@executes error(ctx.source, "rave.none")
+                if (RaveManager.isHost) RaveManager.endRave() else RaveManager.leaveRave()
+                feedback(ctx.source, "rave.left")
+            })
 
     private fun shuffle(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("shuffle").apply {

@@ -11,6 +11,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.Settling.Effect
+import mix.cuemymusic.client.rave.RaveManager
 import org.polyfrost.oneconfig.api.ui.v1.components.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -268,6 +269,10 @@ private fun SoundSettings() {
         item {
             SettingsCard {
                 revision
+                if (RaveManager.isGuest) {
+                    OptionRow("Pitch & speed", "${RaveManager.hostName} sets these during the Rave.") {}
+                    return@SettingsCard
+                }
                 OptionRow("Pitch", null) {
                     revision
                     SettlingBar(Effect.PITCH)

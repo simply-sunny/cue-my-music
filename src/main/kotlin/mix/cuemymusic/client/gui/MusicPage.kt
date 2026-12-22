@@ -160,6 +160,7 @@ object MusicPage : OneConfigPage(
     private var narrow = false
     internal var dialog: Dialog? by mutableStateOf(null)
     internal var queueOpen by mutableStateOf(false)
+    internal var raveOpen by mutableStateOf(false)
     internal val clock = mutableIntStateOf(0)
     internal var compact by mutableStateOf(false)
     private var libraryWidth by mutableFloatStateOf(LIBRARY_DEFAULT)
@@ -179,6 +180,17 @@ object MusicPage : OneConfigPage(
 
     fun openSettings() {
         if (detail != Detail.Settings) go(Detail.Settings)
+        open()
+    }
+
+    internal fun toggleRave() {
+        raveOpen = !raveOpen
+        if (raveOpen) queueOpen = false
+        savePrefs()
+    }
+
+    fun openRave() {
+        if (!raveOpen) toggleRave()
         open()
     }
 
@@ -295,7 +307,7 @@ object MusicPage : OneConfigPage(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val available = maxWidth.value - HANDLES
             var lib = if (collapsed) LIBRARY_COLLAPSED else libraryWidth
-            val side = queueOpen
+            val side = queueOpen || raveOpen
             var queue = if (side) queueWidth else 0f
             var over = lib + queue + DETAIL_MIN - available
             if (over > 0 && side) {
@@ -330,7 +342,7 @@ object MusicPage : OneConfigPage(
                 }
                 if (side) {
                     QueueHandle()
-                    Box(Modifier.width(queue.dp).fillMaxHeight()) { QueuePanel() }
+                    Box(Modifier.width(queue.dp).fillMaxHeight()) { if (raveOpen) RavePanel() else QueuePanel() }
                 }
             }
             ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
@@ -361,6 +373,7 @@ object MusicPage : OneConfigPage(
     ) { raw ->
         if (raw < QUEUE_MIN - COLLAPSE_SNAP) {
             queueOpen = false
+            raveOpen = false
             savePrefs()
         } else {
             val beside = if (collapsed) LIBRARY_COLLAPSED else LIBRARY_MIN

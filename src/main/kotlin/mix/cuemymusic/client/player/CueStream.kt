@@ -4,6 +4,7 @@ import mix.cuemymusic.client.dsp.*
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.library.*
+import mix.cuemymusic.client.rave.RaveManager
 import net.minecraft.client.sounds.*
 import java.io.IOException
 import org.slf4j.LoggerFactory
@@ -31,7 +32,7 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     private var levelSet = false
 
     init {
-        TrackSettings.loop(sound.track)?.let { loop ->
+        TrackSettings.loop(sound.track)?.takeUnless { RaveManager.active }?.let { loop ->
             val start = (loop.start * rate).toLong()
             val end = (loop.end * rate).toLong()
             val fade = (LOOP_FADE_SECONDS * rate).toInt()
@@ -50,10 +51,10 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     override fun readChunk(consumer: FloatConsumer): Boolean {
         if (sound.stopped) return false
         while (true) {
-            val pitch = TrackSettings.pitch(song)
-            val speed = TrackSettings.speed(song)
+            val pitch = RaveManager.effectivePitch(TrackSettings.pitch(song))
+            val speed = RaveManager.effectiveSpeed(TrackSettings.speed(song))
             processor.setParams(PitchTempoProcessor.semitonesToRatio(pitch.toDouble()), speed.toDouble())
-            val songEq = TrackSettings.of(song)?.eq
+            val songEq = RaveManager.hostEq ?: TrackSettings.of(song)?.eq
             if (songEq != null) eq.setGains(songEq) else { CueConfig.readEq(eqScratch); eq.setGains(eqScratch) }
             if (processor.available > 0) {
                 emit(consumer, out, processor.take(out, 0, CHUNK_FRAMES))

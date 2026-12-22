@@ -5,6 +5,7 @@ import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.player.CuePlayer
 import mix.cuemymusic.client.player.TrackSound
+import mix.cuemymusic.client.rave.RaveManager
 import mix.cuemymusic.mixins.client.*
 import net.minecraft.client.resources.sounds.Sound
 import net.minecraft.client.sounds.WeighedSoundEvents
@@ -17,6 +18,10 @@ import net.minecraft.resources.Identifier
 //?}
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import org.slf4j.LoggerFactory
+import java.io.OutputStream
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -32,6 +37,7 @@ object MusicLibrary {
     private var tracks: Map<Identifier, Track> = emptyMap()
     private var sounds: Map<Identifier, Sound> = emptyMap()
     private val measured = ConcurrentHashMap<PackTrack, Double>()
+    private val audioHashes = HashMap<Identifier, String>()
     private val packCache = HashMap<String, CachedPack>()
     private val measureGeneration = AtomicInteger(0)
     private val measureExecutor = Executors.newSingleThreadExecutor { r ->
@@ -108,6 +114,15 @@ object MusicLibrary {
     fun file(location: Identifier): Identifier =
         location.withPath { "sounds/$it.ogg" }
 
+    fun audioHash(location: Identifier): String? = audioHashes[location] ?: runCatching {
+        val input = SongStore.file(location)?.inputStream()
+            ?: mc.resourceManager.getResource(file(location)).orElse(null)?.open()
+            ?: return null
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestInputStream(input, digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+        HexFormat.of().formatHex(digest.digest()).also { audioHashes[location] = it }
+    }.getOrNull()
+
     internal fun isDiscEvent(event: Identifier): Boolean =
         event.path.startsWith("music_disc.")
 
@@ -138,6 +153,7 @@ object MusicLibrary {
     fun refresh() {
         if (refreshing) return
         refreshing = true
+        audioHashes.clear()
         try {
             val gen = measureGeneration.incrementAndGet()
             Art.clearTextures()
@@ -245,6 +261,7 @@ object MusicLibrary {
         MusicPage.reconcileLibrary()
         revision++
         CuePlayer.release(CuePlayer.Hold.RELOAD)
+        RaveManager.onResourceReloadCompleted()
     }
 
     private fun addDownloaded(next: MutableMap<Identifier, Track>, game: Set<Identifier>) {

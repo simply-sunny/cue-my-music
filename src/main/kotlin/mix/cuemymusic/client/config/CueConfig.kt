@@ -152,6 +152,27 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     @Include
     var systemMedia = false
 
+    @Include
+    var raveInvitations = true
+
+    @Include
+    var raveAllowPlayback = true
+
+    @Include
+    var raveAllowReorder = true
+
+    @Include
+    var raveAllowDeleteOthers = true
+
+    @Include
+    var raveAllowRepeat = false
+
+    @Include
+    var raveAdoptHostEq = false
+
+    @Include
+    var raveRetainPacks = false
+
     @Keybind(title = "Open Player", category = "Keybinds", subcategory = "Player")
     var openKey: OneConfigKeybind = bind { MusicPage.toggle() }
 

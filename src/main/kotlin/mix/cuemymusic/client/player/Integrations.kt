@@ -5,6 +5,7 @@ package mix.cuemymusic.client.player
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.gui.MusicPage
 import mix.cuemymusic.client.library.isSoundActive
+import mix.cuemymusic.client.rave.RaveManager
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.resources.sounds.SoundInstance
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
@@ -109,7 +110,7 @@ object Integrations {
     fun capturingAudio(): Boolean = capture.isTrue()
 
     @JvmStatic
-    fun silenceGameMusic(): Boolean = inLobby() || inReplay()
+    fun silenceGameMusic(): Boolean = RaveManager.active || inLobby() || inReplay()
 
     fun ambiencePlaying(): Boolean = (!suppressUi() && uiAmbienceOn()) || (!suppressLobby() && lobbyPlaying())
 

@@ -8,6 +8,8 @@ import mix.cuemymusic.api.CueMusicApi
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.media.SystemMedia
+import mix.cuemymusic.client.rave.RaveManager
+import mix.cuemymusic.client.rave.SoloSnapshot
 import mix.cuemymusic.mixins.client.Accessor_MusicManager
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.sounds.SoundSource
@@ -48,6 +50,8 @@ object CuePlayer {
     private const val END_MARGIN = 1.0
     private const val VOLUME_STEP = 0.04
     private const val START_TIMEOUT_NS = 3_000_000_000L
+    private const val LATENCY_SMOOTHING = 0.4
+    private const val MAX_LATENCY = 1.5
     private const val SAVE_EVERY_TICKS = 100
     private val MENU_EVENT = mcId("music.menu")
     private val SESSION = Store.file("session.json")
@@ -79,6 +83,11 @@ object CuePlayer {
     private var index = -1
     private var sound: TrackSound? = null
     private var heard = false
+
+    internal val isSoundHeard: Boolean get() = heard && sound != null
+
+    internal var estimatedStartupLatencySec = 0.12
+        private set
 
     private var startedAt = 0L
     private var offset = 0.0
@@ -142,7 +151,7 @@ object CuePlayer {
     val streamSeconds: Double
         get() {
             val start = sound?.startSeconds ?: 0.0
-            return start + (position - start) / TrackSettings.speed(nowPlaying)
+            return start + (position - start) / RaveManager.effectiveSpeed(TrackSettings.speed(nowPlaying))
         }
 
     val position: Double
@@ -150,7 +159,7 @@ object CuePlayer {
             val track = nowPlaying ?: return 0.0
             val raw = when {
                 current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
-                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
+                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * RaveManager.effectiveSpeed(TrackSettings.speed(current))
                 sound != null -> offset
                 else -> pausedAt
             }
@@ -165,7 +174,7 @@ object CuePlayer {
     }
 
     private fun loopedAt(raw: Double, track: Track, from: Double): Double {
-        val loop = TrackSettings.loop(track) ?: return raw
+        val loop = TrackSettings.loop(track)?.takeUnless { RaveManager.active } ?: return raw
         if (from >= loop.end || raw <= loop.end) return raw
         return loop.start + (raw - loop.start) % (loop.end - loop.start)
     }
@@ -174,7 +183,8 @@ object CuePlayer {
         if (current == track && playing && sound != null) start(track, position)
     }
 
-    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || Hold.MEDIA in held || Hold.EXPORT in held
+    val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || Hold.MEDIA in held || Hold.EXPORT in held ||
+        RaveManager.active
 
     fun initialize() {
         eventHandler { _: TickEvent.End -> tick() }
@@ -182,6 +192,7 @@ object CuePlayer {
 
     fun play(key: String, tracks: List<Track>, at: Int, from: Double = 0.0) {
         if (at !in tracks.indices) return
+        if (RaveManager.active) return raveNow(tracks[at])
         unshuffled = tracks
         if (CueConfig.shuffle && key != GAME && tracks.size > 1) {
             val rest = tracks.toMutableList().apply { removeAt(at); shuffle() }
@@ -201,6 +212,13 @@ object CuePlayer {
         start(tracks[at], from)
     }
 
+    private fun raveNow(track: Track) {
+        if (!RaveManager.canControlPlayback) return
+        val skips = RaveManager.currentEntry != null
+        RaveManager.submitEnqueue(listOf(track), playNext = true)
+        if (skips) RaveManager.submitNext()
+    }
+
     fun playAll(key: String, tracks: List<Track>) {
         if (tracks.isEmpty()) return
         play(key, tracks, 0)
@@ -208,6 +226,7 @@ object CuePlayer {
 
     fun playShuffled(key: String, tracks: List<Track>) {
         if (tracks.isEmpty()) return
+        if (RaveManager.active) return raveNow(tracks.random())
         if (!CueConfig.shuffle) {
             CueConfig.shuffle = true
             CueConfig.save()
@@ -217,6 +236,7 @@ object CuePlayer {
     }
 
     fun toggle() {
+        if (RaveManager.submitPlayPause(!playing) || RaveManager.active) return
         if (Hold.MEDIA in held || Hold.FOCUS in held || (Hold.AMBIENCE in held && manual)) {
             val resumes = (current != null && playing) || gameHeld != null
             overrideMedia = Hold.MEDIA in held
@@ -237,6 +257,7 @@ object CuePlayer {
     }
 
     fun pause() {
+        if (RaveManager.submitPlayPause(false) || RaveManager.active) return
         if (current == null) return
         pausedAt = position
         stopSound()
@@ -251,6 +272,7 @@ object CuePlayer {
     }
 
     fun next() {
+        if (RaveManager.submitNext() || RaveManager.active) return
         if (current == null || (idle && gameSong != null)) {
             if (gameSong != null) return skipGame()
             return startGameMusic()
@@ -282,6 +304,7 @@ object CuePlayer {
     }
 
     fun returnToGame(): () -> Unit {
+        if (RaveManager.active) return {}
         val key = listKey
         val oldList = list
         val oldIndex = index
@@ -298,19 +321,19 @@ object CuePlayer {
     val fromLibrary: Boolean get() = current != null && listKey != GAME
 
     fun playQueued(item: QueueItem) {
-        if (!queue.remove(item)) return
+        if (RaveManager.active || !queue.remove(item)) return
         explicit()
         start(item.track, 0.0)
     }
 
     fun playOne(track: Track) {
-        if (current == null || listKey == GAME) return play(SEARCH, listOf(track), 0)
+        if (RaveManager.active || current == null || listKey == GAME) return play(SEARCH, listOf(track), 0)
         explicit()
         start(track, 0.0)
     }
 
     fun playListIndex(at: Int) {
-        if (at !in list.indices) return
+        if (RaveManager.active || at !in list.indices) return
         index = at
         explicit()
         start(list[at], 0.0)
@@ -331,6 +354,7 @@ object CuePlayer {
     }
 
     fun playGameTrack(at: Int) {
+        if (RaveManager.active) return
         val event = planEvent ?: return
         val track = plan.getOrNull(at) ?: return
         if (event != situation() || !Pools.playableIn(event, track)) return
@@ -346,12 +370,14 @@ object CuePlayer {
     }
 
     fun cycleRepeat() {
+        if (RaveManager.submitRepeat((RaveManager.sharedRepeat + 1) % 3) || RaveManager.active) return
         CueConfig.repeat = (CueConfig.repeat + 1) % 3
         CueConfig.save()
         repeatRevision++
     }
 
     fun toggleShuffle() {
+        if (RaveManager.active) return
         CueConfig.shuffle = !CueConfig.shuffle
         CueConfig.save()
         shuffleRevision++
@@ -374,6 +400,7 @@ object CuePlayer {
     }
 
     fun previous() {
+        if (RaveManager.submitPrevious() || RaveManager.active) return
         if (current == null && !adoptGameSong()) return
         explicit()
         if (position > RESTART_SECONDS) return seek(0.0)
@@ -400,6 +427,7 @@ object CuePlayer {
     }
 
     fun seek(seconds: Double) {
+        if (RaveManager.submitSeek(seconds) || RaveManager.active) return
         val followingGame = current == null || (idle && gameSong != null)
         if (followingGame && !adoptGameSong()) return
         val track = current ?: return
@@ -416,6 +444,7 @@ object CuePlayer {
     fun enqueue(track: Track, source: String? = null) = enqueueAll(listOf(track), source)
 
     fun enqueueAll(tracks: List<Track>, source: String? = null) {
+        if (RaveManager.submitEnqueue(tracks)) return
         queue.addAll(tracks.map { QueueItem(it, source) })
         if (current == null) {
             explicit()
@@ -424,6 +453,7 @@ object CuePlayer {
     }
 
     fun playNext(tracks: List<Track>, source: String? = null) {
+        if (RaveManager.submitEnqueue(tracks, playNext = true)) return
         queue.addAll(0, tracks.map { QueueItem(it, source) })
         if (current == null) {
             explicit()
@@ -692,6 +722,10 @@ object CuePlayer {
     }
 
     private fun advance(ended: Boolean) {
+        if (RaveManager.active) {
+            if (ended) RaveManager.onHostTrackEnded()
+            return
+        }
         if (ended && CueConfig.repeat == REPEAT_ONE) {
             val active = current
             if (active != null && MusicLibrary.get(active.location) != null) return start(active, 0.0)
@@ -792,6 +826,7 @@ object CuePlayer {
     }
 
     private fun skipGame() {
+        if (RaveManager.active) return
         val ext = externalSound
         if (ext != null) {
             val packNext = ext.track.packId
@@ -881,7 +916,7 @@ object CuePlayer {
 
     private fun start(track: Track, at: Double) {
         // a looped song starts inside its loop, not at the intro
-        val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.end > it.start }?.start ?: 0.0 else at
+        val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.end > it.start && !RaveManager.active }?.start ?: 0.0 else at
         stopSound()
         stopExternal()
         idle = false
@@ -927,17 +962,20 @@ object CuePlayer {
         CueMusicApi.tick()
         Integrations.tick()
         SystemMedia.tick()
+        RaveManager.tick()
         if (Integrations.ambiencePlaying()) hold(Hold.AMBIENCE) else release(Hold.AMBIENCE)
         val media = Integrations.externalMedia()
         if (!media) overrideMedia = false
-        if (media && !overrideMedia) hold(Hold.MEDIA) else release(Hold.MEDIA)
+        if (media && !overrideMedia && !RaveManager.active) hold(Hold.MEDIA) else release(Hold.MEDIA)
         if (Integrations.capturingAudio()) hold(Hold.EXPORT) else release(Hold.EXPORT)
-        if (!Integrations.inReplay()) rememberPools()
+        if (!RaveManager.active && !Integrations.inReplay()) rememberPools()
         val active = sound
         if (active != null && held.isEmpty()) {
             if (isSoundActive(active)) {
                 if (!heard) {
                     heard = true
+                    val took = ((System.nanoTime() - startedAt) / NANOS).coerceAtMost(MAX_LATENCY)
+                    estimatedStartupLatencySec += (took - estimatedStartupLatencySec) * LATENCY_SMOOTHING
                     startedAt = System.nanoTime()
                 }
             } else if (musicVolume() <= 0f || masterVolume() <= 0f) {
@@ -951,10 +989,10 @@ object CuePlayer {
                 if (heard && track != null && !track.seconds.isNaN() && at < track.seconds - END_MARGIN) start(track, at) else advance(true)
             }
         }
-        followContext()
-        if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
+        if (!RaveManager.active) followContext()
+        if ((current == null || idle || RaveManager.active) && Integrations.silenceGameMusic()) silenceGame()
         if (current == null || idle) followGame()
-        if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
+        if (++ticks % SAVE_EVERY_TICKS == 0 && !RaveManager.active) saveSession()
     }
 
     private fun silenceGame() {
@@ -1144,6 +1182,52 @@ object CuePlayer {
         externalSound = null
         externalSource = null
         externalHeard = false
+    }
+
+    internal fun captureSoloSnapshot() = SoloSnapshot(
+        currentTrackId = current?.id,
+        positionSeconds = if (current == null || (idle && gameSong != null)) pausedAt else position,
+        wasPlaying = playing,
+        idle = idle,
+        listKey = listKey,
+        listTrackIds = list.map { it.id },
+        listIndex = index,
+        queue = queue.map { it.track.id to it.source },
+    )
+
+    internal fun restoreSoloSnapshot(snapshot: SoloSnapshot) {
+        stop()
+        replaceQueue(snapshot.queue.mapNotNull { (id, source) -> parseId(id)?.let(MusicLibrary::get)?.let { QueueItem(it, source) } })
+        val track = snapshot.currentTrackId?.let(::parseId)?.let(MusicLibrary::get) ?: return
+        list = MusicLibrary.tracks(snapshot.listTrackIds)
+        listKey = snapshot.listKey
+        index = snapshot.listIndex.coerceAtMost(list.lastIndex)
+        if (snapshot.wasPlaying) {
+            explicit()
+            start(track, snapshot.positionSeconds)
+        } else {
+            current = track
+            pausedAt = snapshot.positionSeconds
+            idle = snapshot.idle
+        }
+    }
+
+    internal fun replaceQueue(items: List<QueueItem>) {
+        queue.clear()
+        queue.addAll(items)
+    }
+
+    internal fun applyRavePlayback(track: Track?, positionSeconds: Double, shouldPlay: Boolean) {
+        bound = null
+        if (track != null && shouldPlay) {
+            explicit()
+            return start(track, positionSeconds)
+        }
+        stopSound()
+        current = track
+        pausedAt = positionSeconds
+        playing = false
+        idle = false
     }
 
     fun saveSession() {

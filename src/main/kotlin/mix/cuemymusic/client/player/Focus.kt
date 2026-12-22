@@ -1,6 +1,7 @@
 package mix.cuemymusic.client.player
 
 import mix.cuemymusic.client.config.*
+import mix.cuemymusic.client.rave.RaveManager
 import net.minecraft.client.gui.screens.PauseScreen
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.platform.OneConfigScreens
@@ -43,7 +44,7 @@ object Focus {
     }
 
     private fun pauseWhileAway(mode: Int, away: Boolean, eased: Float) {
-        if (mode == UNFOCUSED_PAUSE && away) {
+        if (mode == UNFOCUSED_PAUSE && away && !RaveManager.active) {
             if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.holdFor(CuePlayer.Hold.FOCUS)) pausedByFocus = true
         } else if (pausedByFocus) {
             pausedByFocus = false
