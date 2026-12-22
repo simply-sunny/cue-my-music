@@ -210,6 +210,28 @@ internal fun confirmDislike(track: Track) {
 }
 
 @Composable
+internal fun MixChip(context: String, from: Track, to: Track) {
+    if (!Transitions.enabled || from == to) return
+    Transitions.revision
+    Analysis.revision
+    val theme = OneConfigTheme.current
+    val t = Transitions.resolve(context, from, to)
+    val open = {
+        MusicPage.queueOpen = true
+        MusicPage.go(Detail.Mix(context, from, to))
+    }
+    Row(
+        Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = open).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Image(GlyphPainter(Glyphs.MIX, theme.textColorSecondary), null, Modifier.size(12.dp))
+        Text("Transition · ${t.preset.label} · ${transitionLength(t.bars, from)}", Modifier.weight(1f), color = theme.textColorSecondary, style = OneConfigTheme.typography.small, maxLines = 1)
+        TextButton("Edit", open, size = ControlSize.Compact)
+    }
+}
+
+@Composable
 internal fun QueuePanel() {
     MusicPage.clock.intValue
     CuePlayer.repeatRevision
@@ -248,13 +270,18 @@ internal fun QueuePanel() {
                 if (now != null) {
                     item(key = "now:h") { Label("Now playing") }
                     item(key = "now") { QueueRow(now, true, null, null, null) }
+                    upcoming.firstOrNull()?.let { next -> item(key = "mix:now") { MixChip(CuePlayer.transitionContext(next.track), now, next.track) } }
                 }
                 if (queued.isNotEmpty()) {
                     item(key = "q:h") { Label("Next in queue") }
                     for ((i, item) in queued.withIndex()) {
                         item(key = "q:${item.queued!!.key}") {
+                            val following = queued.getOrNull(i + 1)?.track ?: fromList.firstOrNull()?.track
                             Box(Modifier.reorderItem(reorder, item.queued.key, i, false)) {
-                                QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
+                                Column {
+                                    QueueRow(item.track, false, item.queued, Modifier.reorderHandle(reorder, item.queued.key)) { CuePlayer.playQueued(item.queued) }
+                                    if (following != null) MixChip(CuePlayer.transitionContext(following), item.track, following)
+                                }
                             }
                         }
                     }
@@ -269,7 +296,10 @@ internal fun QueuePanel() {
                         val key = listKeys[i]
                         item(key = key) {
                             Box(Modifier.reorderItem(reorderList, key, i, false)) {
-                                QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
+                                Column {
+                                    QueueRow(item.track, false, null, Modifier.reorderHandle(reorderList, key)) { CuePlayer.playListIndex(item.listIndex) }
+                                    shownList.getOrNull(i + 1)?.let { following -> MixChip(CuePlayer.listKey ?: Transitions.CONTEXT_QUEUE, item.track, following.track) }
+                                }
                             }
                         }
                     }

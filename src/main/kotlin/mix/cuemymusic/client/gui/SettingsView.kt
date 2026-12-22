@@ -312,6 +312,9 @@ private fun SoundSettings() {
                 SwitchRow("Ignore Master Volume", "Separate from Minecraft's Master Volume.", CueConfig.ignoreMaster) {
                     CueConfig.ignoreMaster = it; refreshMasterVolume(); changed()
                 }
+                SwitchRow("Automix", "Blends songs smoothly into each other.", CueConfig.automix) {
+                    CueConfig.automix = it; changed()
+                }
                 TrackSettings.revision
                 val edited = MusicLibrary.all.count { TrackSettings.hasOverrides(it) }
                 OptionRow("Edited Songs", if (edited == 1) "1 song has custom settings." else "$edited songs have custom settings.", divider = true) {

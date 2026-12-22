@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.Transitions
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.a11y.Motion
 import org.polyfrost.oneconfig.api.ui.v1.page.PageText
@@ -290,7 +291,11 @@ private fun LazyListScope.trackItem(
     item(key = key) {
         val rowModifier = if (reorder != null) Modifier.reorderItem(reorder, key, index) else Modifier
         Box(rowModifier) {
-            TrackRow(index, track, collection, tracks, reorder, key, removeIndex)
+            Column {
+                val before = tracks.getOrNull(index - 1)
+                if (before != null) MixChip(collection.key, before, track)
+                TrackRow(index, track, collection, tracks, reorder, key, removeIndex)
+            }
         }
     }
 }
@@ -452,6 +457,7 @@ private fun adjacentPicked(index: Int, other: Int, collection: Collection, track
     if (other !in selection.picked) return false
     val a = tracks.getOrNull(index) ?: return false
     val b = tracks.getOrNull(other) ?: return false
+    if (Transitions.enabled && a != b) return false
     return collection !is Collection.Artist || a.album == b.album
 }
 

@@ -29,6 +29,7 @@ object CuePlayer {
     const val SEARCH = "search"
     const val GAME_PLAN = 10
     const val GAME = "game"
+    const val PREVIEW = "preview"
 
     enum class Hold { RELOAD, AMBIENCE, MEDIA, FOCUS, EXPORT }
 
@@ -42,8 +43,22 @@ object CuePlayer {
 
     private class Remembered(val track: Track, val event: Identifier, val at: Double)
 
+    private class Preview(val context: String, val from: Track, val to: Track, val transition: Transition)
+
+    private class Resume(val key: String?, val list: List<Track>, val index: Int, val at: Double, val playing: Boolean)
+
+    private class Glide(val ratio: Double, val hold: Double, val over: Double) {
+        fun advance(u: Double): Double {
+            if (u <= hold) return u * ratio
+            val w = (u - hold).coerceAtMost(over)
+            val eased = ratio * w + (1.0 - ratio) * w * w / (2 * over)
+            return hold * ratio + eased + (u - hold - w)
+        }
+    }
+
     private const val NANOS = 1_000_000_000.0
     private const val RESTART_SECONDS = 3.0
+    private const val PREVIEW_TAIL = 4.0
     private const val HISTORY = 50
     private const val END_MARGIN = 1.0
     private const val VOLUME_STEP = 0.04
@@ -74,6 +89,10 @@ object CuePlayer {
     var overrideAmbience by mutableStateOf(false)
         private set
 
+    @Volatile
+    var playbackGen = 0
+        private set
+
     private var gameSongSince = 0L
     private var list: List<Track> = emptyList()
     private var index = -1
@@ -92,6 +111,9 @@ object CuePlayer {
     private var externalHeard = false
     private var externalPending: Remembered? = null
     private var externalPendingSource: SoundSource? = null
+    private var preview: Preview? = null
+    private var resume: Resume? = null
+    private var glide: Glide? = null
     private var planEvent: Identifier? = null
     private val plan = ArrayList<Track>()
     private var bound: Identifier? = null
@@ -150,7 +172,7 @@ object CuePlayer {
             val track = nowPlaying ?: return 0.0
             val raw = when {
                 current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
-                sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
+                sound != null && heard -> offset + glided((System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current))
                 sound != null -> offset
                 else -> pausedAt
             }
@@ -159,10 +181,12 @@ object CuePlayer {
         }
 
     fun settleClock() {
-        if (sound == null || !heard) return
+        if (sound == null || !heard || glide != null) return
         offset = position
         startedAt = System.nanoTime()
     }
+
+    private fun glided(u: Double): Double = glide?.advance(u) ?: u
 
     private fun loopedAt(raw: Double, track: Track, from: Double): Double {
         val loop = TrackSettings.loop(track) ?: return raw
@@ -183,7 +207,7 @@ object CuePlayer {
     fun play(key: String, tracks: List<Track>, at: Int, from: Double = 0.0) {
         if (at !in tracks.indices) return
         unshuffled = tracks
-        if (CueConfig.shuffle && key != GAME && tracks.size > 1) {
+        if (CueConfig.shuffle && key != GAME && key != PREVIEW && tracks.size > 1) {
             val rest = tracks.toMutableList().apply { removeAt(at); shuffle() }
             list = listOf(tracks[at]) + rest
             index = 0
@@ -197,6 +221,7 @@ object CuePlayer {
             key.startsWith(POOL_PREFIX) -> parseId(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
             else -> null
         }
+        if (key != PREVIEW) preview = null
         explicit()
         start(tracks[at], from)
     }
@@ -304,7 +329,7 @@ object CuePlayer {
     }
 
     fun playOne(track: Track) {
-        if (current == null || listKey == GAME) return play(SEARCH, listOf(track), 0)
+        if (current == null || listKey == GAME || listKey == PREVIEW) return play(SEARCH, listOf(track), 0)
         explicit()
         start(track, 0.0)
     }
@@ -355,7 +380,7 @@ object CuePlayer {
         CueConfig.shuffle = !CueConfig.shuffle
         CueConfig.save()
         shuffleRevision++
-        if (listKey == GAME || list.size <= 1) return
+        if (listKey == GAME || listKey == PREVIEW || list.size <= 1) return
         if (CueConfig.shuffle) {
             unshuffled = list
             if (index in list.indices) {
@@ -456,6 +481,7 @@ object CuePlayer {
     fun continues(track: TrackSound): Boolean = track === sound && bound == null && held.isEmpty()
 
     fun stop() {
+        glide = null
         bound = null
         stopSound()
         current = null
@@ -466,6 +492,79 @@ object CuePlayer {
         unshuffled = emptyList()
         index = -1
         overrideAmbience = false
+    }
+
+    fun upNext(): Track? {
+        if (listKey == PREVIEW) return preview?.takeIf { current == it.from }?.to
+        if (CueConfig.repeat == REPEAT_ONE) return null
+        queue.firstOrNull()?.let { return it.track }
+        if (list.isEmpty() || listKey == GAME) return null
+        return when {
+            index + 1 < list.size -> list[index + 1]
+            CueConfig.repeat == REPEAT_ALL -> list.firstOrNull()
+            else -> null
+        }
+    }
+
+    fun mixes(from: Track): Boolean {
+        preview?.let { if (listKey == PREVIEW) return it.from == from }
+        return Transitions.enabled && current == from && listKey != GAME
+    }
+
+    fun transitionContext(to: Track): String {
+        val head = queue.firstOrNull()
+        if (head != null && head.track == to) return head.source ?: Transitions.CONTEXT_QUEUE
+        return listKey ?: Transitions.CONTEXT_QUEUE
+    }
+
+    fun mixPlan(from: Track): Plan? {
+        if (!mixes(from)) return null
+        val to = upNext() ?: return null
+        if (to == from) return null
+        Analysis.request(from)
+        Analysis.request(to)
+        preview?.let { if (listKey == PREVIEW && it.from == from && it.to == to) return Transitions.plan(it.context, from, to, it.transition) }
+        return Transitions.plan(transitionContext(to), from, to)
+    }
+
+    fun preview(context: String, from: Track, to: Track, transition: Transition, at: Double) {
+        if (listKey != PREVIEW) resume = current?.let { Resume(listKey, list, index, position, playing) }
+        preview = Preview(context, from, to, transition)
+        play(PREVIEW, listOf(from, to), 0, at)
+    }
+
+    fun updatePreview(transition: Transition) {
+        preview = preview?.let { Preview(it.context, it.from, it.to, transition) }
+    }
+
+    fun stopPreview() {
+        val back = resume
+        resume = null
+        if (listKey == PREVIEW) {
+            stop()
+            preview = null
+            if (back != null && back.index in back.list.indices) {
+                play(back.key ?: Transitions.CONTEXT_QUEUE, back.list, back.index, back.at)
+                if (!back.playing) pause()
+            }
+        }
+        preview = null
+    }
+
+    val previewing: Boolean get() = preview != null && listKey == PREVIEW
+
+    fun blendedInto(track: Track, at: Double, ratio: Double, overlap: Double) {
+        if (sound == null) return
+        if (listKey != PREVIEW) {
+            if (queue.firstOrNull()?.track == track) queue.removeAt(0)
+            else if (list.getOrNull(index + 1) == track) index++
+            else if (track != current) index = list.indexOf(track)
+        }
+        current = track
+        offset = at
+        startedAt = System.nanoTime()
+        heard = true
+        glide = if (ratio == 1.0) null else Glide(ratio, overlap, Transitions.GLIDE)
     }
 
     fun nudgeVolume(by: Float) {
@@ -882,6 +981,8 @@ object CuePlayer {
     private fun start(track: Track, at: Double) {
         // a looped song starts inside its loop, not at the intro
         val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.end > it.start }?.start ?: 0.0 else at
+        playbackGen++
+        glide = null
         stopSound()
         stopExternal()
         idle = false
@@ -903,6 +1004,7 @@ object CuePlayer {
     }
 
     private fun stopSound() {
+        playbackGen++
         sound?.let { mc.soundManager.stop(it) }
         sound = null
         heard = false
@@ -951,10 +1053,18 @@ object CuePlayer {
                 if (heard && track != null && !track.seconds.isNaN() && at < track.seconds - END_MARGIN) start(track, at) else advance(true)
             }
         }
+        endPreview()
         followContext()
         if ((current == null || idle) && Integrations.silenceGameMusic()) silenceGame()
         if (current == null || idle) followGame()
         if (++ticks % SAVE_EVERY_TICKS == 0) saveSession()
+    }
+
+    private fun endPreview() {
+        val p = preview ?: return
+        if (listKey != PREVIEW || current != p.to || !heard) return
+        val plan = Transitions.plan(p.context, p.from, p.to, p.transition)
+        if (position > plan.inStart + (plan.length + plan.tail) * plan.ratio + PREVIEW_TAIL) stopPreview()
     }
 
     private fun silenceGame() {

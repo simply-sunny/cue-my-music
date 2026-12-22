@@ -26,6 +26,7 @@
     "cuemymusic.command.setting.pause-while-media": "Pause While Media Plays",
     "cuemymusic.command.setting.music-era": "Soundtrack Version",
     "cuemymusic.command.setting.away": "When Away",
+    "cuemymusic.command.setting.automix": "Automix",
     "cuemymusic.command.setting.equalizer": "Equalizer",
     "cuemymusic.command.setting.noise": "Background Noise",
     "cuemymusic.command.setting.noise-always": "Always Play Noise",

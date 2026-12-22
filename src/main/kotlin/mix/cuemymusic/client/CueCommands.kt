@@ -79,6 +79,7 @@ internal object CueCommands {
 
             val booleans = mutableListOf<Pair<String, (Boolean) -> Unit>>(
                 "equalizer" to { CueConfig.eqEnabled = it },
+                "automix" to { CueConfig.automix = it },
                 "8d-audio" to { CueConfig.orbit = it; Settling.mark(Effect.ORBIT) },
                 "normalize-loudness" to { CueConfig.normalize = it; Loudness.warm() },
                 "noise-always" to { CueConfig.noiseAlways = it },

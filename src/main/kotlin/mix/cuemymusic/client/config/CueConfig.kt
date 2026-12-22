@@ -138,6 +138,9 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var ignoreMaster = false
 
     @Include
+    var automix = false
+
+    @Include
     var noise = ""
 
     @Include
@@ -198,6 +201,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         poolPreset = ""
         musicDiscs = false
         showAlbums = false
+        automix = false
         customFrequency = false
         customRandom = true
         delaySeconds = 60f

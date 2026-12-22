@@ -19,6 +19,7 @@ object CueMyMusicClient : ClientModInitializer {
         Pools.load()
         SongStore.load()
         TrackSettings.load()
+        Transitions.load()
         MusicLibrary.initialize()
         CuePlayer.initialize()
         OneConfigPages.registerIfAbsent(MusicPage)

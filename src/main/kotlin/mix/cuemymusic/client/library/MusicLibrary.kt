@@ -138,6 +138,7 @@ object MusicLibrary {
     fun refresh() {
         if (refreshing) return
         refreshing = true
+        Analysis.clear()
         try {
             val gen = measureGeneration.incrementAndGet()
             Art.clearTextures()
