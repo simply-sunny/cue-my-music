@@ -3,7 +3,6 @@ package mix.cuemymusic.client.library
 import androidx.compose.runtime.*
 import com.google.gson.*
 import mix.cuemymusic.client.config.*
-import mix.cuemymusic.mixins.client.Accessor_SoundManager
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.sounds.WeighedSoundEvents
 import net.minecraft.server.packs.resources.Resource
@@ -132,18 +131,25 @@ object Pools {
 
     fun contains(pool: Pool, track: Track): Boolean = members(pool).any { it.location == track.location }
 
-    fun add(pool: Pool, track: Track) {
-        val edit = edits.getOrPut(pool.key, ::Edit)
-        val id = track.id
-        if (!edit.removed.remove(id) && pool.baseline.none { it.location == track.location } && id !in edit.added) edit.added.add(id)
-        changed()
+    fun addAll(pool: Pool, tracks: List<Track>): () -> Unit = edit(pool) { edit ->
+        for (track in tracks) {
+            val id = track.id
+            if (!edit.removed.remove(id) && pool.baseline.none { it.location == track.location } && id !in edit.added) edit.added.add(id)
+        }
     }
 
-    fun remove(pool: Pool, location: Identifier) {
-        val edit = edits.getOrPut(pool.key, ::Edit)
-        val id = location.toString()
-        if (!edit.added.remove(id)) edit.removed.add(id)
+    fun removeAll(pool: Pool, tracks: List<Track>): () -> Unit = edit(pool) { edit ->
+        for (track in tracks) if (!edit.added.remove(track.id)) edit.removed.add(track.id)
+    }
+
+    private fun edit(pool: Pool, change: (Edit) -> Unit): () -> Unit {
+        val before = edits[pool.key]?.let { Edit(LinkedHashSet(it.removed), it.added.toMutableList()) }
+        change(edits.getOrPut(pool.key, ::Edit))
         changed()
+        return {
+            if (before == null) edits.remove(pool.key) else edits[pool.key] = before
+            changed()
+        }
     }
 
     fun reset(pool: Pool) {
@@ -162,18 +168,17 @@ object Pools {
         val manager = mc.soundManager
         val next = ArrayList<Pool>()
         val discLeaves = LinkedHashMap<Identifier, Int>()
-        val soundCache = (manager as Accessor_SoundManager).soundCache
-        for (event in manager.availableSounds.sortedBy { it.toString() }) {
+        for (event in MusicLibrary.soundEvents().sortedBy { it.toString() }) {
             if (CueConfig.musicDiscs && MusicLibrary.isDiscEvent(event)) {
                 manager.getSoundEvent(event)?.let { flatten(it, discLeaves, HashSet()) }
                 continue
             }
-            if (!event.path.startsWith("music.") || event.path.startsWith("music_disc.")) continue
+            if (!event.path.startsWith("music.")) continue
             if (event.namespace != "minecraft") continue
             val weighed = manager.getSoundEvent(event) ?: continue
             val leaves = LinkedHashMap<Identifier, Int>()
             flatten(weighed, leaves, HashSet())
-            val members = leaves.map { (location, weight) -> member(location, weight, knownSources, soundCache) }
+            val members = leaves.map { (location, weight) -> member(location, weight, knownSources) }
             val (title, context) = label(event)
             next.add(Pool(event, title, context, members))
         }
@@ -185,7 +190,7 @@ object Pools {
                     { it.key.toString() },
                 ),
             )
-            val members = ordered.map { (location, weight) -> member(location, weight, knownSources, soundCache) }
+            val members = ordered.map { (location, weight) -> member(location, weight, knownSources) }
             next.add(Pool(DISCS_POOL, "Music Discs", "Other", members))
         }
         val extra = SongStore.members(next.mapTo(HashSet()) { it.event }, DISCS_POOL)
@@ -196,26 +201,29 @@ object Pools {
     }
 
     private fun flatten(events: WeighedSoundEvents, into: MutableMap<Identifier, Int>, seen: MutableSet<WeighedSoundEvents>) {
-        MusicLibrary.collectSounds(events, seen) { sound -> into.merge(sound.location, sound.weight, Int::plus) }
+        MusicLibrary.collectSounds(events, seen) { location, _, weight -> into.merge(location, weight, Int::plus) }
     }
 
-    private fun member(
-        location: Identifier,
-        weight: Int,
-        knownSources: Map<Identifier, Resource>,
-        soundCache: Map<Identifier, Resource>,
-    ): Member {
-        val file = MusicLibrary.file(location)
-        val resource = knownSources[location] ?: soundCache[file] ?: mc.resourceManager.getResource(file).orElse(null)
-        val pack = resource?.sourcePackId()
+    private fun member(location: Identifier, weight: Int, knownSources: Map<Identifier, Resource>): Member {
+        val resource = knownSources[location] ?: MusicLibrary.soundResource(location)
+        //? if = 1.8.9
+        /*if (resource != null && location !in knownSources) resource.open().close()*/
+        val pack = resource?.let(MusicLibrary::packId)
         return when {
             resource == null -> Member(location, weight, Source.MISSING, null)
             pack == "vanilla" -> Member(location, weight, Source.VANILLA, null)
             pack != null && (FabricLoader.getInstance().isModLoaded(pack) || pack == "fabric" || pack.startsWith("fabric-")) ->
                 Member(location, weight, Source.MOD, FabricLoader.getInstance().getModContainer(pack).map { it.metadata.name }.orElse(location.namespace))
-            else -> Member(location, weight, Source.PACK, mc.resourcePackRepository.getPack(pack ?: "")?.title?.string?.let(PackNames::prettify) ?: pack)
+            else -> Member(location, weight, Source.PACK, packTitle(pack))
         }
     }
+
+    private fun packTitle(pack: String?): String? =
+        //? if > 1.8.9 {
+        mc.resourcePackRepository.getPack(pack ?: "")?.title?.string?.let(PackNames::prettify) ?: pack
+        //?} else {
+        /*pack?.let(PackNames::prettify)*/
+        //?}
 
     private val ART = mapOf(
         "music.menu" to "block/grass_block_side",
@@ -313,16 +321,17 @@ object Pools {
     }
 
     fun load() {
-        val root = Store.read(FILE) ?: return
-        edits.clear()
-        resumes.clear()
-        root.getAsJsonArray("resume")?.forEach { resumes.add(it.asString) }
-        root.getAsJsonObject("pools")?.entrySet()?.forEach { (key, value) ->
-            val o = value.asJsonObject
-            edits[key] = Edit(
-                o.getAsJsonArray("removed")?.mapTo(linkedSetOf()) { it.asString } ?: linkedSetOf(),
-                o.getAsJsonArray("added")?.mapTo(mutableListOf()) { it.asString } ?: mutableListOf(),
-            )
+        Store.read(FILE) { root ->
+            edits.clear()
+            resumes.clear()
+            root.getAsJsonArray("resume")?.forEach { resumes.add(it.asString) }
+            root.getAsJsonObject("pools")?.entrySet()?.forEach { (key, value) ->
+                val o = value.asJsonObject
+                edits[key] = Edit(
+                    o.getAsJsonArray("removed")?.mapTo(linkedSetOf()) { it.asString } ?: linkedSetOf(),
+                    o.getAsJsonArray("added")?.mapTo(mutableListOf()) { it.asString } ?: mutableListOf(),
+                )
+            }
         }
     }
 

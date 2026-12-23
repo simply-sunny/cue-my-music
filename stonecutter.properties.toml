@@ -11,6 +11,19 @@ deps.errorprone = "2.51.0"
 
 loomx.loom_version = "1.19-SNAPSHOT"
 
+["1.8.9"]
+mod.mc_compat = "1.8.9"
+
+deps.fabric_loader = "0.19.5"
+deps.oneconfig = "1.12.1"
+deps.polycompose = "3.2.2"
+deps.pylon = "0.3.3"
+deps.soundfix = "1.2.0"
+deps.jna = "5.17.0"
+deps.feather_build = "2"
+deps.osl_version = "0.22.2"
+deps.evergreenhud = "7NLFQkJK"
+
 ["1.21.1"]
 mod.mc_compat = "1.21.1"
 

@@ -4,7 +4,8 @@ import mix.cuemymusic.client.dsp.*
 import it.unimi.dsi.fastutil.floats.FloatConsumer
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.library.*
-import net.minecraft.client.sounds.*
+import net.minecraft.client.sounds.AudioStream
+import net.minecraft.client.sounds.FloatSampleSource
 import java.io.IOException
 import org.slf4j.LoggerFactory
 import javax.sound.sampled.AudioFormat
@@ -31,11 +32,11 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
     private var levelSet = false
 
     init {
-        TrackSettings.loop(sound.track)?.let { loop ->
+        TrackSettings.loop(sound.track)?.takeIf { it.playable }?.let { loop ->
             val start = (loop.start * rate).toLong()
             val end = (loop.end * rate).toLong()
             val fade = (LOOP_FADE_SECONDS * rate).toInt()
-            if (end > start + 2 * fade && sound.startSeconds < loop.end && (end - start + fade) * input.channels <= MAX_LOOP_SAMPLES) main.loop(start, end, fade)
+            if (sound.startSeconds < loop.end) main.loop(start, end, fade)
         }
         val skip = (sound.startSeconds * rate).toLong()
         try {
@@ -109,7 +110,6 @@ class CueStream private constructor(source: AudioStream, private val sound: Trac
         private const val SAMPLE_BITS = 16
         private const val LEVEL_EASE = 0.08f
         private const val LOOP_FADE_SECONDS = 0.03
-        private const val MAX_LOOP_SAMPLES = 44_100L * 2 * 360
 
         @JvmStatic
         fun wrap(stream: AudioStream, sound: TrackSound): AudioStream {

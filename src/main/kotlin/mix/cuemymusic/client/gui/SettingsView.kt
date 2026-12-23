@@ -178,7 +178,7 @@ private fun MusicSettings() {
                             CueConfig.customRandom = it
                             Scheduling.apply()
                             changed()
-                        }, Modifier.width(CONTROL_WIDTH.dp), label = { if (it) "Random between" else "Fixed" })
+                        }, Modifier.width(CONTROL_WIDTH.dp), label = { if (it) "Random Between" else "Fixed" })
                     }
                     if (CueConfig.customRandom) {
                         OptionRow("Between", null, divider = true) {
@@ -323,7 +323,7 @@ private fun SoundSettings() {
         item {
             SettingsCard {
                 revision
-                OptionRow("Equalizer", null) {
+                OptionRow("Enable Equalizer", null) {
                     revision
                     SettlingBar(Effect.EQ)
                     Switch(CueConfig.eqEnabled, {
@@ -574,7 +574,7 @@ internal fun TrackSoundView(track: Track) {
                         Switch(pitch != null, { TrackSettings.setPitch(track, if (it) CueConfig.pitch else null) })
                     }
                     if (pitch != null) {
-                        OptionRow("Custom pitch", null, divider = true) {
+                        OptionRow("Custom Pitch", null, divider = true) {
                             SettlingBar(Effect.PITCH, track)
                             SliderField(pitch, { TrackSettings.setPitch(track, it) }, CueConfig.PITCH_MIN..CueConfig.PITCH_MAX, 0.5f, digits = 1, format = PITCH_FORMAT, deferred = true)
                             TextButton("Reset", { TrackSettings.setPitch(track, 0f) })
@@ -585,7 +585,7 @@ internal fun TrackSoundView(track: Track) {
                         Switch(speed != null, { TrackSettings.setSpeed(track, if (it) CueConfig.speed else null) })
                     }
                     if (speed != null) {
-                        OptionRow("Custom speed", null, divider = true) {
+                        OptionRow("Custom Speed", null, divider = true) {
                             SettlingBar(Effect.SPEED, track)
                             SpeedField(speed, { TrackSettings.setSpeed(track, it) })
                             TextButton("Reset", { TrackSettings.setSpeed(track, 1f) })
@@ -623,32 +623,34 @@ internal fun TrackSoundView(track: Track) {
 @Composable
 private fun LoopRows(track: Track, loop: TrackSettings.Loop?) {
     val length = track.seconds.takeIf { !it.isNaN() && it > 0 } ?: 0.0
-    OptionRow("Loop", if (loop == null) "Off" else "Custom: ${loopClock(loop.start)}\u2013${loopClock(loop.end)}", divider = true) {
-        Switch(loop != null, { on ->
-            TrackSettings.setLoop(track, if (on && length > 0) TrackSettings.Loop(0.0, length) else null)
+    OptionRow("Loop", when {
+        loop == null -> "Off"
+        loop.playable -> "Custom: ${loopClock(loop.start)}\u2013${loopClock(loop.end)}"
+        else -> "Too long. Loops can be up to 16 minutes."
+    }, divider = true) {
+        Switch(loop != null, enabled = loop != null || length >= TrackSettings.Loop.MIN, onCheckedChange = { on ->
+            TrackSettings.setLoop(track, if (on && length >= TrackSettings.Loop.MIN) TrackSettings.Loop(0.0, length) else null)
         })
     }
     if (loop != null) {
         val max = length.toFloat()
         val position = if (CuePlayer.nowPlaying == track) CuePlayer.position else null
         OptionRow("Start", null, divider = true) {
-            if (position != null) TextButton("Use current position", { TrackSettings.setLoop(track, loop.copy(start = position.coerceAtMost(loop.end - LOOP_MIN))) })
+            if (position != null) TextButton("Use Current Position", { TrackSettings.setLoop(track, loop.startAt(position)) })
             NumberField(
-                loop.start.toFloat(), { TrackSettings.setLoop(track, loop.copy(start = it.toDouble().coerceIn(0.0, loop.end - LOOP_MIN))) },
+                loop.start.toFloat(), { TrackSettings.setLoop(track, loop.startAt(it.toDouble())) },
                 range = 0f..max, step = 0.1f, roundToDecimals = false, fractionDigits = 1, unit = "s", fontSize = 13.sp,
             )
         }
         OptionRow("End", null, divider = true) {
-            if (position != null) TextButton("Use current position", { TrackSettings.setLoop(track, loop.copy(end = position.coerceAtLeast(loop.start + LOOP_MIN))) })
+            if (position != null) TextButton("Use Current Position", { TrackSettings.setLoop(track, loop.endAt(position, length)) })
             NumberField(
-                loop.end.toFloat(), { TrackSettings.setLoop(track, loop.copy(end = it.toDouble().coerceIn(loop.start + LOOP_MIN, length))) },
+                loop.end.toFloat(), { TrackSettings.setLoop(track, loop.endAt(it.toDouble(), length)) },
                 range = 0f..max, step = 0.1f, roundToDecimals = false, fractionDigits = 1, unit = "s", fontSize = 13.sp,
             )
         }
     }
 }
-
-private const val LOOP_MIN = 1.0
 
 private fun loopClock(seconds: Double): String = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
 
@@ -785,7 +787,7 @@ private fun PresetMenu(selected: String, choices: List<String>, onSelect: (Strin
 internal var presetRevision by mutableIntStateOf(0)
 
 private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MEDIA_BOTH)
-private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
+private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In Game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
 
 private val NOISE_WHEN = listOf(false, true)
 private val NOISE_WHEN_LABELS = mapOf(false to "While Music Plays", true to "Always")

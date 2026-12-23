@@ -1,7 +1,8 @@
 package mix.cuemymusic.client.player
 
 import it.unimi.dsi.fastutil.floats.FloatConsumer
-import net.minecraft.client.sounds.*
+import net.minecraft.client.sounds.AudioStream
+import net.minecraft.client.sounds.FloatSampleSource
 import java.nio.ByteOrder
 
 internal const val CHUNK_FRAMES = 2048
@@ -40,7 +41,11 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
             loopEnd = -1
             return pull(frames)
         }
-        return pull(minOf(frames.toLong(), loopEnd - position).toInt())
+        val chunk = pull(minOf(frames.toLong(), loopEnd - position).toInt())
+        if (chunk != null || position <= loopStart) return chunk
+        // listed lengths are rounded, so a song can end just short of its loop's end
+        loopEnd = position
+        return if (buildCycle()) readCycle(frames) else null
     }
 
     private fun buildCycle(): Boolean {
@@ -81,7 +86,7 @@ internal class Reader(private val stream: AudioStream, private val channels: Int
         val to = minOf(loopEnd + fade, firstFrame + chunk.size / channels)
         if (to <= from) return
         val need = ((to - loopStart) * channels).toInt()
-        if (need > store.size) store = store.copyOf(maxOf(need, store.size * 2))
+        if (store.isEmpty()) store = ShortArray(((loopEnd + fade - loopStart) * channels).toInt())
         for (f in from until to) {
             for (c in 0 until channels) {
                 val v = chunk[((f - firstFrame) * channels).toInt() + c]

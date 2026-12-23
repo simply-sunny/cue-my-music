@@ -45,6 +45,7 @@ private const val QUEUE_MAX = 520f
 private const val DETAIL_MIN = 420f
 private const val DIM_ALPHA = 0.5f
 private const val HANDLES = 14f
+private const val SELECTION_BAR = 64
 
 sealed class Collection(val key: String, val title: String) {
     data object Liked : Collection("liked", "Liked Songs")
@@ -87,6 +88,7 @@ sealed class Collection(val key: String, val title: String) {
     }
 
     fun byline(): String {
+        Pools.revision
         val count = tracks().size
         val songs = if (count == 1) "1 song" else "$count songs"
         return when (this) {
@@ -123,9 +125,9 @@ internal enum class Shelf(val label: String, val glyph: Glyph) {
 }
 
 internal sealed interface Detail {
-    class Open(val collection: Collection) : Detail
+    data class Open(val collection: Collection) : Detail
     data object Settings : Detail
-    class TrackSound(val track: Track) : Detail
+    data class TrackSound(val track: Track) : Detail
     data object EditedSongs : Detail
 }
 
@@ -138,7 +140,6 @@ internal sealed interface Dialog {
     data object ResetPools : Dialog
     class ResetPool(val pool: Pools.Pool) : Dialog
     class ResetSettings(val scope: ResetScope) : Dialog
-    class ConfirmDislike(val track: Track) : Dialog
 }
 
 object MusicPage : OneConfigPage(
@@ -156,7 +157,7 @@ object MusicPage : OneConfigPage(
     internal var detail: Detail? by mutableStateOf(null)
     private val history = mutableStateListOf<Detail>()
     private val ahead = mutableStateListOf<Detail>()
-    private val open = mutableStateListOf(Shelf.PLAYLISTS)
+    private val open = mutableStateListOf(Shelf.PLAYLISTS, Shelf.POOLS)
     private var narrow = false
     internal var dialog: Dialog? by mutableStateOf(null)
     internal var queueOpen by mutableStateOf(false)
@@ -178,7 +179,7 @@ object MusicPage : OneConfigPage(
     }
 
     fun openSettings() {
-        if (detail != Detail.Settings) go(Detail.Settings)
+        go(Detail.Settings)
         open()
     }
 
@@ -191,9 +192,17 @@ object MusicPage : OneConfigPage(
 
     internal fun go(next: Detail) {
         leftSearch = typed
-        detail?.let { history.add(it) }
+        val from = detail ?: home()
+        if (next == from) return
+        history.add(from)
         ahead.clear()
         detail = next
+    }
+
+    private fun home(collections: List<Collection> = collections()): Detail {
+        val collection = collections.firstOrNull { it is Collection.Album || it is Collection.Playlist }
+            ?: (CuePlayer.situation()?.let(Pools::get) ?: Pools.get("minecraft:music.game"))?.let { Collection.Pool(it) }
+        return collection?.let { Detail.Open(it) } ?: Detail.Settings
     }
 
     internal val canGoBack: Boolean get() = history.isNotEmpty()
@@ -277,7 +286,7 @@ object MusicPage : OneConfigPage(
         typed = query
         if (query != leftSearch) leftSearch = ""
         val collections = collections()
-        val shown = detail ?: collections.firstOrNull { it is Collection.Album || it is Collection.Playlist }?.let { Detail.Open(it) } ?: Detail.Settings
+        val shown = detail ?: home(collections)
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column(
@@ -333,7 +342,7 @@ object MusicPage : OneConfigPage(
                     Box(Modifier.width(queue.dp).fillMaxHeight()) { QueuePanel() }
                 }
             }
-            ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+            ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = if (selection.picked.isEmpty()) 12.dp else SELECTION_BAR.dp))
             }
             NowPlaying()
         }
@@ -421,6 +430,7 @@ object MusicPage : OneConfigPage(
                     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
                         GlyphButton(Glyphs.LIBRARY, "Expand library", false) {
                             collapsed = false
+                            if (narrow) queueOpen = false
                             savePrefs()
                         }
                     }
@@ -603,15 +613,16 @@ object MusicPage : OneConfigPage(
     private fun loadPrefs() {
         if (prefsLoaded) return
         prefsLoaded = true
-        val root = Store.read(PREFS) ?: return
-        libraryWidth = root["libraryWidth"]?.asFloat?.coerceIn(LIBRARY_MIN, LIBRARY_MAX) ?: LIBRARY_DEFAULT
-        collapsed = root["libraryCollapsed"]?.asBoolean ?: false
-        compact = root["compact"]?.asBoolean ?: false
-        queueOpen = root["queueOpen"]?.asBoolean ?: false
-        queueWidth = root["queueWidth"]?.asFloat?.coerceIn(QUEUE_MIN, QUEUE_MAX) ?: QUEUE_DEFAULT
-        root.getAsJsonArray("open")?.let { saved ->
-            open.clear()
-            saved.forEach { e -> Shelf.entries.firstOrNull { it.name == e.asString }?.let(open::add) }
+        Store.read(PREFS) { root ->
+            libraryWidth = root["libraryWidth"]?.asFloat?.coerceIn(LIBRARY_MIN, LIBRARY_MAX) ?: LIBRARY_DEFAULT
+            collapsed = root["libraryCollapsed"]?.asBoolean ?: false
+            compact = root["compact"]?.asBoolean ?: false
+            queueOpen = root["queueOpen"]?.asBoolean ?: false
+            queueWidth = root["queueWidth"]?.asFloat?.coerceIn(QUEUE_MIN, QUEUE_MAX) ?: QUEUE_DEFAULT
+            root.getAsJsonArray("open")?.let { saved ->
+                open.clear()
+                saved.forEach { e -> Shelf.entries.firstOrNull { it.name == e.asString }?.let(open::add) }
+            }
         }
     }
 

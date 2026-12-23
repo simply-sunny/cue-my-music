@@ -87,6 +87,7 @@ class MacNowPlaying(private val act: (MediaAction) -> Unit) : MediaSession {
         val contents = app.resolve("Contents")
         val binary = contents.resolve("MacOS").resolve("cmm-media-helper")
         val plist = contents.resolve("Info.plist")
+        val unsigned = app.resolveSibling("cmm-media-helper")
         val icon = contents.resolve("Resources").resolve("minecraft.icns")
         var dirty = false
 
@@ -95,7 +96,8 @@ class MacNowPlaying(private val act: (MediaAction) -> Unit) : MediaSession {
 
         val binBytes = MacNowPlaying::class.java.getResourceAsStream(HELPER_RESOURCE)?.use { it.readAllBytes() }
             ?: error("Missing bundled macOS media helper: $HELPER_RESOURCE")
-        if (!Files.exists(binary) || !Files.readAllBytes(binary).contentEquals(binBytes)) {
+        // signing rewrites the binary, so an unsigned copy tells whether it is current
+        if (!Files.exists(binary) || !Files.exists(unsigned) || !Files.readAllBytes(unsigned).contentEquals(binBytes)) {
             Files.write(binary, binBytes)
             Files.setPosixFilePermissions(
                 binary,
@@ -126,9 +128,8 @@ class MacNowPlaying(private val act: (MediaAction) -> Unit) : MediaSession {
 
         if (dirty) {
             runCatching {
-                ProcessBuilder("/usr/bin/codesign", "--force", "--deep", "--sign", "-", app.toString())
-                    .start()
-                    .waitFor(5, TimeUnit.SECONDS)
+                val codesign = ProcessBuilder("/usr/bin/codesign", "--force", "--deep", "--sign", "-", app.toString()).start()
+                if (codesign.waitFor(5, TimeUnit.SECONDS) && codesign.exitValue() == 0) Files.write(unsigned, binBytes)
             }
             runCatching {
                 ProcessBuilder("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", app.toString())

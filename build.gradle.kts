@@ -1,10 +1,13 @@
 import dev.detekt.gradle.Detekt
 import net.ltgt.gradle.errorprone.errorprone
+import net.ornithemc.ploceus.api.PloceusGradleExtensionApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("dev.kikugie.loom-back-compat")
+    id("net.fabricmc.fabric-loom-remap") version "1.19-SNAPSHOT" apply false
+    id("ploceus") version "1.17.4" apply false
     id("org.jetbrains.kotlin.jvm") version "2.4.20"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.20"
     id("org.jetbrains.compose") version "1.11.1"
@@ -22,12 +25,18 @@ val versionrange: String = sc.properties["mod.mc_compat"]
 val loaderversion: String = sc.properties["deps.fabric_loader"]
 val oneconfigversion: String = sc.properties["deps.oneconfig"]
 val polycomposeversion: String = sc.properties["deps.polycompose"]
-val fapiversion: String = sc.properties["deps.fabric_api"]
+val isOrnithe = mcversion == "1.8.9"
+val ploceus = if (isOrnithe) {
+    pluginManager.apply("net.fabricmc.fabric-loom-remap")
+    pluginManager.apply("ploceus")
+    configurations.configureEach { exclude(group = "org.lwjgl.lwjgl") }
+    extensions.getByType<PloceusGradleExtensionApi>().apply { setIntermediaryGeneration(2) }
+} else null
 
 version = "$modversion+$mcversion"
 base.archivesName = modid
 
-val requiredJava: JavaVersion = if (sc.current.parsed >= "26.1") JavaVersion.VERSION_25 else JavaVersion.VERSION_21
+val requiredJava: JavaVersion = if (isOrnithe || sc.current.parsed >= "26.1") JavaVersion.VERSION_25 else JavaVersion.VERSION_21
 
 repositories {
     fun strictMaven(url: String, alias: String, vararg groups: String) = exclusiveContent {
@@ -38,27 +47,59 @@ repositories {
     if (System.getenv("CI") == null) mavenLocal()
     mavenCentral()
     google()
+    maven("https://maven.ornithemc.net/releases") { name = "OrnitheMC" }
     maven("https://repo.polyfrost.org/releases") { name = "Polyfrost Releases" }
     maven("https://repo.polyfrost.org/snapshots") { name = "Polyfrost Snapshots" }
     maven("https://central.sonatype.com/repository/maven-snapshots") {
         name = "Sonatype Snapshots"
         content { includeGroup("net.kyori") }
     }
+    maven("https://maven.cloverclient.com/releases") {
+        content { includeGroup("pl.tomgirl") }
+    }
     maven("https://redirector.kotlinlang.org/maven/compose-dev") { name = "Compose Dev" }
     strictMaven("https://maven.deftu.dev/releases", "Deftu", "dev.deftu")
     strictMaven("https://maven.terraformersmc.com/", "TerraformersMC", "com.terraformersmc")
     strictMaven("https://maven.fabricmc.net/", "FabricMC", "net.fabricmc")
     strictMaven("https://api.modrinth.com/maven", "Modrinth", "maven.modrinth")
+    // Modrinth's SoundFix can't run next to Pylon, which OneConfig needs on 1.8.9
+    exclusiveContent {
+        forRepository {
+            ivy("https://github.com") {
+                patternLayout { artifact("[organisation]/[module]/releases/download/v[revision]/[module]-[revision]+mc1.8.9.jar") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup("saadndm") }
+    }
 }
 
 dependencies {
     minecraft("com.mojang:minecraft:$mcDependencyVersion")
-    loomx.applyMojangMappings()
+    if (ploceus != null) {
+        mappings(ploceus.layeredMappings {
+            mappings("net.ornithemc:feather-gen2:$mcversion+build.${sc.properties.get<String>("deps.feather_build")}:v2") {
+                containsUnpick()
+            }
+            mappings(rootProject.file("mappings/feather-overrides.tiny"))
+        })
+        ploceus.dependOsl(sc.properties.get<String>("deps.osl_version"))
+    } else {
+        loomx.applyMojangMappings()
+    }
 
     modImplementation("net.fabricmc:fabric-loader:$loaderversion")
-    modImplementation("net.fabricmc.fabric-api:fabric-api:$fapiversion")
-    modImplementation("org.polyfrost.oneconfig:$mcversion-fabric:$oneconfigversion")
-    modImplementation("org.polyfrost:polycompose-$mcversion-fabric:$polycomposeversion")
+    if (isOrnithe) {
+        modImplementation("saadndm:soundfix:${sc.properties.get<String>("deps.soundfix")}")
+        modImplementation("pl.tomgirl:pylon:${sc.properties.get<String>("deps.pylon")}")
+        // the game's own JNA is from 2012, too old for the Windows and Linux media controls
+        include(implementation("net.java.dev.jna:jna:${sc.properties.get<String>("deps.jna")}")!!)
+    } else {
+        modImplementation("net.fabricmc.fabric-api:fabric-api:${sc.properties.get<String>("deps.fabric_api")}")
+    }
+    val loader = if (isOrnithe) "ornithe" else "fabric"
+    modImplementation("org.polyfrost.oneconfig:$mcversion-$loader:$oneconfigversion")
+    modImplementation("org.polyfrost:polycompose-$mcversion-$loader:$polycomposeversion")
     modCompileOnly("maven.modrinth:evergreenhud:${sc.properties.get<String>("deps.evergreenhud")}")
 
     errorprone("com.google.errorprone:error_prone_core:${sc.properties.get<String>("deps.errorprone")}")
@@ -136,6 +177,8 @@ tasks {
 
         filesMatching("fabric.mod.json") {
             expand(props)
+            val otherLoader = if (isOrnithe) "\"fabric-command-api-v2\"" else "\"soundfix\""
+            filter { line -> if (otherLoader in line) "" else line }
         }
         filesMatching(listOf("mixins.$modid.json", "mixins.$modid.compat.json")) { expand("java" to "JAVA_${requiredJava.majorVersion}") }
     }

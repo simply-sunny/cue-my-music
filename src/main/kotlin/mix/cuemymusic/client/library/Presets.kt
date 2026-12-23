@@ -2,7 +2,9 @@ package mix.cuemymusic.client.library
 
 import com.google.gson.JsonParser
 import mix.cuemymusic.client.config.CueConfig
+//? if > 1.8.9 {
 import net.minecraft.SharedConstants
+//?}
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
 //?} else {
@@ -36,8 +38,10 @@ object Presets {
     private fun game(): String {
         //? if >= 1.21.8 {
         return SharedConstants.getCurrentVersion().name()
-        //?} else {
+        //?} elif > 1.8.9 {
         /*return SharedConstants.getCurrentVersion().name*/
+        //?} else {
+        /*return "1.8.9"*/
         //?}
     }
 

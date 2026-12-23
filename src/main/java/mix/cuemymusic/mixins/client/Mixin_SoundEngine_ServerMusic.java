@@ -41,7 +41,7 @@ abstract class Mixin_SoundEngine_ServerMusic {
     private void cuemymusic$stopServerMusic(Identifier id, SoundSource source, CallbackInfo ci) {
         CuePlayer.INSTANCE.onExternalStop(id, source);
     }
-    //?} else {
+    //?} elif > 1.8.9 {
     /*@Inject(method = "stop(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/sounds/SoundSource;)V", at = @At("HEAD"))
     private void cuemymusic$stopServerMusic(ResourceLocation id, SoundSource source, CallbackInfo ci) {
         CuePlayer.INSTANCE.onExternalStop(id, source);

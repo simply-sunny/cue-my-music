@@ -7,8 +7,13 @@ import net.minecraft.client.sounds.MusicManager;
 //? if >= 1.21.4 && < 1.21.11 {
 /*import net.minecraft.client.sounds.MusicInfo;*/
 //?}
+//? if > 1.8.9 {
 import net.minecraft.sounds.Music;
-//? if < 1.21.8 {
+//?} else {
+/*import java.util.Random;
+import net.minecraft.client.sounds.MusicManager.Music;*/
+//?}
+//? if < 1.21.8 && > 1.8.9 {
 /*import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;*/
 //?} elif >= 1.21.8 && < 26.2 {
@@ -33,8 +38,10 @@ abstract class Mixin_MusicManager_Pools {
         /*if (Integrations.silenceGameMusic() || Pools.INSTANCE.silent(music.event().value().location())) ci.cancel();*/
         //?} elif >= 1.21.4 {
         /*if (Integrations.silenceGameMusic() || Pools.INSTANCE.silent(music.getEvent().value().location())) ci.cancel();*/
-        //?} else {
+        //?} elif > 1.8.9 {
         /*if (Integrations.silenceGameMusic() || Pools.INSTANCE.silent(music.getEvent().value().getLocation())) ci.cancel();*/
+        //?} else {
+        /*if (Integrations.silenceGameMusic() || Pools.INSTANCE.silent(music.getLocation())) ci.cancel();*/
         //?}
     }
 
@@ -47,17 +54,24 @@ abstract class Mixin_MusicManager_Pools {
     //?} else {
     //? if >= 26.2 {
     @WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/sounds/Music;maxDelay()I"))
-    //?} else {
+    //?} elif > 1.8.9 {
     /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/sounds/Music;getMaxDelay()I"))*/
+    //?} else {
+    /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/MusicManager$Music;getMaxWaitTime()I"))*/
     //?}
     private int cuemymusic$customDelayCap(Music music, Operation<Integer> original) {
         return Scheduling.cap(original.call(music));
     }
     //?}
 
-    //? if < 1.21.8 {
+    //? if < 1.21.8 && > 1.8.9 {
     /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;nextInt(Lnet/minecraft/util/RandomSource;II)I"))
     private int cuemymusic$customDelay(RandomSource random, int min, int max, Operation<Integer> original) {
+        return Scheduling.INSTANCE.delay(original.call(random, min, max));
+    }*/
+    //?} elif = 1.8.9 {
+    /*@WrapOperation(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/math/MathHelper;nextInt(Ljava/util/Random;II)I"))
+    private int cuemymusic$customDelay(Random random, int min, int max, Operation<Integer> original) {
         return Scheduling.INSTANCE.delay(original.call(random, min, max));
     }*/
     //?}

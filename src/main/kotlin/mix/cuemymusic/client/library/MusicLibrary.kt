@@ -8,7 +8,12 @@ import mix.cuemymusic.client.player.TrackSound
 import mix.cuemymusic.mixins.client.*
 import net.minecraft.client.resources.sounds.Sound
 import net.minecraft.client.sounds.WeighedSoundEvents
+//? if > 1.8.9 {
 import net.minecraft.server.packs.PackResources
+//?} else {
+/*import net.minecraft.client.resource.metadata.ResourcePackMetadata
+import net.minecraft.client.sound.system.FileSoundContainer*/
+//?}
 import net.minecraft.server.packs.resources.Resource
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier
@@ -106,10 +111,35 @@ object MusicLibrary {
     fun byPack(packId: String): List<Track> = all.filter { it.packId == packId }
 
     fun file(location: Identifier): Identifier =
-        location.withPath { "sounds/$it.ogg" }
+        namespacedId(location.namespace, "sounds/${location.path}.ogg")
+
+    internal fun soundResource(location: Identifier): Resource? =
+        //? if > 1.8.9 {
+        (mc.soundManager as Accessor_SoundManager).soundCache[file(location)] ?: resource(file(location))
+        //?} else {
+        /*resource(file(location))*/
+        //?}
+
+    internal fun packId(resource: Resource): String =
+        //? if > 1.8.9 {
+        resource.sourcePackId()
+        //?} else {
+        /*resource.sourceName.let { if (it == mc.resourcePacks.defaultPack.name) VANILLA else it }*/
+        //?}
+
+    internal fun soundEvents(): Collection<Identifier> =
+        //? if > 1.8.9 {
+        mc.soundManager.availableSounds
+        //?} else {
+        /*(mc.soundManager as Accessor_SoundManager).registry.keySet()*/
+        //?}
 
     internal fun isDiscEvent(event: Identifier): Boolean =
+        //? if > 1.8.9 {
         event.path.startsWith("music_disc.")
+        //?} else {
+        /*event.path.startsWith("records.")*/
+        //?}
 
     private fun isLibraryEvent(event: Identifier): Boolean =
         event.path.startsWith("music.") || (CueConfig.musicDiscs && isDiscEvent(event))
@@ -117,16 +147,25 @@ object MusicLibrary {
     internal fun collectSounds(
         events: WeighedSoundEvents,
         seen: MutableSet<WeighedSoundEvents> = HashSet(),
-        onSound: (Sound) -> Unit,
+        onSound: (location: Identifier, sound: Sound, weight: Int) -> Unit,
     ) {
         if (!seen.add(events)) return
         val manager = mc.soundManager
         for (entry in (events as Accessor_WeighedSoundEvents).list) {
+            //? if > 1.8.9 {
             if (entry is Sound) {
-                if (entry.type == Sound.Type.FILE) onSound(entry)
+                if (entry.type == Sound.Type.FILE) onSound(entry.location, entry, entry.weight)
                 else manager.getSoundEvent(entry.location)?.let { collectSounds(it, seen, onSound) }
                 continue
             }
+            //?} else {
+            /*if (entry is FileSoundContainer) {
+                val sound = entry.get()
+                val path = sound.location.path.removePrefix("sounds/").removeSuffix(".ogg")
+                if (path.isNotEmpty()) onSound(namespacedId(sound.location.namespace, path), sound, entry.weight)
+                continue
+            }*/
+            //?}
             val reference = entry.javaClass.declaredFields.firstOrNull { it.type == Identifier::class.java }?.let { field ->
                 field.isAccessible = true
                 field.get(entry) as? Identifier
@@ -142,26 +181,31 @@ object MusicLibrary {
             val gen = measureGeneration.incrementAndGet()
             Art.clearTextures()
             val manager = mc.soundManager
-            val soundCache = (manager as Accessor_SoundManager).soundCache
-            val resources = mc.resourceManager
             val found = LinkedHashMap<Identifier, Sound>()
-            for (event in manager.availableSounds) {
+            for (event in soundEvents()) {
                 if (!isLibraryEvent(event)) continue
                 val weighed = manager.getSoundEvent(event) ?: continue
-                collectSounds(weighed) { entry -> found.putIfAbsent(entry.location, entry) }
+                collectSounds(weighed) { location, sound, _ -> found.putIfAbsent(location, sound) }
             }
             val sources = HashMap<Identifier, Resource>(found.size)
-            for (id in found.keys) {
-                val path = file(id)
-                val resource = soundCache[path] ?: resources.getResource(path).orElse(null) ?: continue
-                sources[id] = resource
-            }
-            finishRefresh(sources, found, { it.sourcePackId() }, { _, resource -> pack(resource.source()) }, gen)
+            for (id in found.keys) sources[id] = soundResource(id) ?: continue
+            //? if > 1.8.9 {
+            finishRefresh(sources, found, ::packId, { _, resource -> pack(resource.source()) }, gen)
+            //?} else {
+            /*// a resource is an open file here, so the ones nothing reads have to be closed
+            val unread = sources.values.toHashSet()
+            try {
+                finishRefresh(sources, found, ::packId, { id, _ -> pack(id) }, gen, unread)
+            } finally {
+                unread.forEach { runCatching { it.open().close() } }
+            }*/
+            //?}
         } finally {
             refreshing = false
         }
     }
 
+    //? if > 1.8.9 {
     private fun pack(source: PackResources): PackInfo {
         val id = source.packId()
         val pack = mc.resourcePackRepository.getPack(id)
@@ -173,6 +217,19 @@ object MusicLibrary {
         val icon = runCatching { source.getRootResource("pack.png")?.get()?.use { it.readBytes() } }.getOrNull()
         return cachedPack(id, name, author, icon)
     }
+    //?} else {
+    /*private fun pack(id: String): PackInfo {
+        val packs = mc.resourcePacks
+        val server = packs.serverResourcePack?.takeIf { it.name == id }
+        val entry = packs.selectedPacks.firstOrNull { it.name == id }
+        val description = runCatching {
+            server?.getMetadataSection<ResourcePackMetadata>(packs.metadataSerializers, "pack")?.description?.string ?: entry?.description
+        }.getOrNull().orEmpty()
+        val name = (if (server != null) PackNames.serverTitle(description) else null) ?: PackNames.prettify(id)
+        val icon = runCatching { (server ?: entry?.open())?.getResource(mcId("pack.png"))?.use { it.readBytes() } }.getOrNull()
+        return cachedPack(id, name, PackNames.author(description), icon)
+    }*/
+    //?}
 
     private fun cachedPack(id: String, name: String, author: String?, icon: ByteArray?): PackInfo {
         val cached = packCache[id]
@@ -198,6 +255,9 @@ object MusicLibrary {
         unmeasured: MutableSet<Resource>? = null,
     ) {
         val next = LinkedHashMap<Identifier, Track>(sources.size)
+        //? if = 1.8.9 {
+        /*for ((path, entry) in Catalog.TRACKS) addVanilla(next, Catalog.resolveTrackPath(path), entry, sources, packIdOf)*/
+        //?}
         for ((path, entry) in Catalog.TRACKS) addVanilla(next, path, entry, sources, packIdOf)
         if (CueConfig.musicDiscs) {
             for ((path, entry) in Catalog.DISC_TRACKS) addVanilla(next, path, entry, sources, packIdOf)
@@ -266,10 +326,10 @@ object MusicLibrary {
 
     private fun manifests(sources: Map<Identifier, Resource>): Map<String, Pair<String, PackManifest>> =
         sources.keys.map { it.namespace }.distinct().mapNotNull { namespace ->
-            val resource = mc.resourceManager.getResource(namespacedId(namespace, "cmm.json")).orElse(null) ?: return@mapNotNull null
-            val packId = resource.sourcePackId()
+            val resource = resource(namespacedId(namespace, "cmm.json")) ?: return@mapNotNull null
+            val packId = packId(resource)
             if (packId == VANILLA) return@mapNotNull null
-            runCatching { resource.openAsReader().use(PackManifest::parse) }
+            runCatching { resource.open().reader().use(PackManifest::parse) }
                 .onFailure { LOGGER.warn("Couldn't read {}:cmm.json", namespace, it) }
                 .getOrNull()?.let { namespace to (packId to it) }
         }.toMap()
@@ -302,8 +362,9 @@ object MusicLibrary {
     private fun measure(track: Track, resource: Resource, packId: String, gen: Int) {
         measureExecutor.execute {
             try {
+                //? if > 1.8.9
                 if (gen != measureGeneration.get()) return@execute
-                val seconds = resource.open().use { OggDuration.seconds(it) }
+                val seconds = resource.open().use { if (gen == measureGeneration.get()) OggDuration.seconds(it) else Double.NaN }
                 if (!seconds.isNaN() && gen == measureGeneration.get()) {
                     measured[PackTrack(packId, track.location)] = seconds
                     mc.execute {

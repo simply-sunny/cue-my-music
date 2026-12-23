@@ -63,8 +63,13 @@ class SongDownloader(
             onProgress(0, total)
             val jobs = todo.map { asset ->
                 pool.submit {
-                    val ok = runCatching { fetch(asset, { done.addAndGet(it); onProgress(done.get(), total) }, cancelled) }.getOrDefault(false)
-                    if (!ok) failed.add(asset)
+                    var got = 0L
+                    val advance = { n: Long -> got += n; onProgress(done.addAndGet(n), total) }
+                    val ok = runCatching { fetch(asset, advance, cancelled) }.getOrDefault(false)
+                    if (!ok) {
+                        failed.add(asset)
+                        advance(-got)
+                    }
                 }
             }
             jobs.forEach { it.get() }
@@ -76,7 +81,12 @@ class SongDownloader(
 
     private fun fetch(asset: Asset, advance: (Long) -> Unit, cancelled: () -> Boolean): Boolean {
         val part = File(dir, "${asset.hash}.ogg.part")
-        val have = if (part.isFile) part.length().coerceAtMost(asset.size) else 0L
+        // the server answers 416 when asked to resume a file that is already whole
+        if (part.length() >= asset.size && finish(asset, part)) {
+            advance(asset.size)
+            return true
+        }
+        val have = part.length()
         if (have > 0) advance(have)
         val connection = open("$objectsUrl${asset.hash.substring(0, 2)}/${asset.hash}")
         if (have > 0) connection.setRequestProperty("Range", "bytes=$have-")
@@ -98,6 +108,10 @@ class SongDownloader(
                 }
             }
         }
+        return finish(asset, part)
+    }
+
+    private fun finish(asset: Asset, part: File): Boolean {
         if (part.length() != asset.size || sha1(part) != asset.hash) {
             part.delete()
             return false

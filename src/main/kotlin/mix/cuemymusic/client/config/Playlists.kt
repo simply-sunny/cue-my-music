@@ -82,18 +82,17 @@ object Playlists {
         }
     }
 
-    fun add(playlist: Playlist, track: Track) = addAll(playlist, listOf(track))
-
-    fun addAll(playlist: Playlist, tracks: List<Track>) {
-        playlist.tracks.addAll(tracks.map { it.id })
-        save()
-    }
+    fun addAll(playlist: Playlist, tracks: List<Track>): () -> Unit = edit(playlist) { it.addAll(tracks.map(Track::id)) }
 
     fun remove(playlist: Playlist, index: Int) = removeAll(playlist, setOf(index))
 
-    fun removeAll(playlist: Playlist, indices: Set<Int>): () -> Unit {
+    fun removeAll(playlist: Playlist, indices: Set<Int>): () -> Unit = edit(playlist) { ids ->
+        for (i in indices.filter { it in ids.indices }.sortedDescending()) ids.removeAt(i)
+    }
+
+    private fun edit(playlist: Playlist, change: (MutableList<String>) -> Unit): () -> Unit {
         val before = playlist.tracks.toList()
-        for (i in indices.filter { it in playlist.tracks.indices }.sortedDescending()) playlist.tracks.removeAt(i)
+        change(playlist.tracks)
         save()
         return {
             playlist.tracks.clear()
@@ -109,14 +108,15 @@ object Playlists {
     }
 
     fun load() {
-        val root = Store.read(FILE) ?: return
-        all.clear()
-        root.getAsJsonArray("playlists")?.forEach { entry ->
-            val o = entry.asJsonObject
-            val playlist = Playlist(o["id"].asString, o["name"].asString, o["description"]?.asString.orEmpty(), o.getAsJsonArray("tracks").map { it.asString })
-            val cover = COVERS.resolve(playlist.id + ".png")
-            if (Files.exists(cover)) runCatching { playlist.cover = Art.image("cover/${playlist.id}", Files.readAllBytes(cover)) }
-            all.add(playlist)
+        Store.read(FILE) { root ->
+            all.clear()
+            root.getAsJsonArray("playlists")?.forEach { entry ->
+                val o = entry.asJsonObject
+                val playlist = Playlist(o["id"].asString, o["name"].asString, o["description"]?.asString.orEmpty(), o.getAsJsonArray("tracks").map { it.asString })
+                val cover = COVERS.resolve(playlist.id + ".png")
+                if (Files.exists(cover)) runCatching { playlist.cover = Art.image("cover/${playlist.id}", Files.readAllBytes(cover)) }
+                all.add(playlist)
+            }
         }
     }
 

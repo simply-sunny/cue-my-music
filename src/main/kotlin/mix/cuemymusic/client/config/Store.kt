@@ -18,18 +18,21 @@ object Store {
 
     fun file(name: String): Path = DIR.resolve(name)
 
-    fun read(file: Path): JsonObject? {
-        if (!Files.exists(file)) return null
-        return try {
-            val root = Files.newBufferedReader(file).use { JsonParser.parseReader(it).asJsonObject }
-            if (!sane(root)) throw IllegalStateException("numbers out of range")
-            root
+    fun read(file: Path, parse: (JsonObject) -> Unit) = readJson(file) {
+        val root = it.asJsonObject
+        if (!sane(root)) throw IllegalStateException("numbers out of range")
+        parse(root)
+    }
+
+    fun readJson(file: Path, parse: (JsonElement) -> Unit) {
+        if (!Files.exists(file)) return
+        try {
+            parse(Files.newBufferedReader(file).use(JsonParser::parseReader))
         } catch (e: Exception) {
             val broken = file.resolveSibling(file.fileName.toString() + ".broken-" + System.currentTimeMillis())
             LOGGER.warn("Couldn't read {}, moved it to {}", file, broken, e)
             runCatching { Files.move(file, broken, StandardCopyOption.REPLACE_EXISTING) }
             runCatching { Notifications.send("Cue My Music", "Couldn't read ${file.fileName}, so it was reset. The old file was kept as ${broken.fileName}.") }
-            null
         }
     }
 
@@ -47,8 +50,12 @@ object Store {
     }
 
     fun write(file: Path, root: JsonObject) {
+        root.addProperty("version", VERSION)
+        writeJson(file, root)
+    }
+
+    fun writeJson(file: Path, root: JsonElement) {
         try {
-            root.addProperty("version", VERSION)
             Files.createDirectories(file.parent)
             val temp = file.resolveSibling(file.fileName.toString() + ".tmp")
             Files.writeString(temp, GSON.toJson(root))

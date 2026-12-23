@@ -5,15 +5,21 @@ import mix.cuemymusic.client.media.SystemMedia
 import mix.cuemymusic.client.player.CuePlayer
 import org.polyfrost.evergreenhud.client.utils.media.*
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
     @Volatile
     private var outside: String? = null
 
+    @Volatile
+    private var outsidePlaying = false
+
     override fun poll(): MediaInfo? {
         val ours = if (CueConfig.mediaSource == MEDIA_OUTSIDE) null else current()
         val other = if (CueConfig.mediaSource == MEDIA_IN_GAME) null else system?.let { runCatching { it.poll() }.getOrNull() }?.takeUnless(::ours)
         other?.takeIf { it.player != PLAYER }?.let { outside = it.player }
+        outsidePlaying = other?.playing == true
         if (ours?.playing == true) return ours
         return when {
             other?.playing == true -> other
@@ -24,9 +30,11 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
 
     override fun send(player: String, command: MediaCommand) {
         val both = CueConfig.mediaSource == MEDIA_BOTH
-        if (player == PLAYER || both) sendInGame(command)
-        if (player != PLAYER) system?.send(player, command)
-        else if (both) outside?.let { system?.send(it, command) }
+        val inGame = CuePlayer.sounding
+        // with only one of them playing, a toggle to both would swap them
+        val one = both && command == MediaCommand.Toggle && inGame != outsidePlaying
+        if (if (one) inGame else player == PLAYER || both) sendInGame(command)
+        if (if (one) outsidePlaying else player != PLAYER || both) (if (player != PLAYER) player else outside)?.let { system?.send(it, command) }
     }
 
     private fun sendInGame(command: MediaCommand) {
@@ -73,15 +81,20 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
         private var playing = false
 
         private var checkedAt = 0L
+        private val polling = AtomicBoolean()
+        private val poller = Executors.newSingleThreadExecutor { Thread(it, "cuemymusic-media").apply { isDaemon = true } }
+        private val connect by lazy { runCatching { MediaBackend.get() } }
 
         @JvmStatic
         fun externalPlaying(): Boolean {
-            if (backend == null) runCatching { MediaBackend.get() }
-            val source = backend ?: return false
             val now = System.currentTimeMillis()
-            if (now - checkedAt >= CHECK_MS) {
+            if (now - checkedAt >= CHECK_MS && polling.compareAndSet(false, true)) {
                 checkedAt = now
-                playing = runCatching { source.poll() }.getOrNull()?.takeUnless(::ours)?.let { outsidePlays(it.playing, it.player) } == true
+                poller.execute {
+                    if (backend == null) connect
+                    playing = runCatching { backend?.poll() }.getOrNull()?.takeUnless(::ours)?.let { outsidePlays(it.playing, it.player) } == true
+                    polling.set(false)
+                }
             }
             return playing
         }

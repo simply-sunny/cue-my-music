@@ -16,6 +16,7 @@
     //? if >= 1.21.8
     "client.Mixin_MusicFrequency_Custom",
     "client.Mixin_SoundManager_Reload",
+    //? if > 1.8.9
     "client.Mixin_ReloadableResourceManager_Reload",
     //? if >= 1.21.8
     "client.Mixin_SoundOptionsScreen_Frequency",

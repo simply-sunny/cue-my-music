@@ -1,5 +1,6 @@
 package mix.cuemymusic.mixins.client;
 
+//? if > 1.8.9 {
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -43,3 +44,4 @@ abstract class Mixin_ReloadableResourceManager_Reload {
                 Minecraft.getInstance().execute(() -> MusicLibrary.INSTANCE.finishOrAbortReload(token)));
     }
 }
+//?}

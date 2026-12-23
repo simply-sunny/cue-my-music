@@ -8,6 +8,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.library.*
@@ -26,12 +29,14 @@ private const val NAME_MAX = 100
 
 internal fun songStatus(): String = when (SongStore.phase) {
     SongStore.Phase.CHECKING -> "Checking for missing songs…"
-    SongStore.Phase.READY -> "${SongStore.count} songs (${megabytes(SongStore.total)}) ready to download"
+    SongStore.Phase.READY -> "${missingSongs()} ready to download"
     SongStore.Phase.DOWNLOADING -> "Downloading ${percent()}%"
     SongStore.Phase.DONE -> "Download complete"
     SongStore.Phase.FAILED -> "Download incomplete"
     SongStore.Phase.IDLE -> ""
 }
+
+private fun missingSongs() = "${if (SongStore.count == 1) "1 song" else "${SongStore.count} songs"} (${megabytes(SongStore.total)})"
 
 private fun megabytes(bytes: Long) = "${(bytes + 500_000) / 1_000_000} MB"
 
@@ -70,7 +75,7 @@ private fun SongDialog() {
     ) {
         val secondary = OneConfigTheme.current.textColorSecondary
         when (phase) {
-            SongStore.Phase.READY -> Text("${Presets.label(CueConfig.poolPreset)} uses songs not included in this version of Minecraft. Download ${SongStore.count} songs (${megabytes(SongStore.total)}) from Mojang into this instance.", color = secondary)
+            SongStore.Phase.READY -> Text("${Presets.label(CueConfig.poolPreset)} uses songs not included in this version of Minecraft. Download ${missingSongs()} from Mojang into this instance.", color = secondary)
             SongStore.Phase.DOWNLOADING -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${percent()}% of ${megabytes(SongStore.total)}. Closing this keeps the download running.", color = secondary)
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(OneConfigTheme.current.textColorSecondary.copy(alpha = 0.25f))) {
@@ -96,7 +101,7 @@ internal fun Dialogs() {
             "Delete",
         ) {
             Undo.act("Playlist deleted") { Playlists.delete(shown.playlist) }
-            MusicPage.detail = null
+            MusicPage.reconcileLibrary()
         }
         Dialog.ResetPools -> ResetPoolsDialog()
         is Dialog.ResetPool -> Confirm(
@@ -105,18 +110,13 @@ internal fun Dialogs() {
             "Reset",
         ) { Pools.reset(shown.pool) }
         is Dialog.ResetSettings -> ResetSettingsDialog(shown.scope)
-        is Dialog.ConfirmDislike -> Confirm(
-            "Dislike \"${shown.track.title}\"?",
-            "It won't play automatically, but you can still play it manually.",
-            "Dislike",
-        ) { confirmDislike(shown.track) }
     }
 }
 
 @Composable
 private fun ResetSettingsDialog(scope: ResetScope) {
     val (name, restored) = when (scope) {
-        ResetScope.MUSIC -> "playback" to "Music Frequency, Soundtrack Version, Show Albums, Music Discs, Resume, Fade Out, and When Away"
+        ResetScope.MUSIC -> "playback" to "Music Frequency, Soundtrack Version, Show Albums, Music Discs, Resume Music, Fade Out on Travel & Reload, and When Away"
         ResetScope.SOUND -> "sound" to "Pitch, Speed, 8D Audio, Normalize Loudness, Ignore Master Volume, Equalizer, and Background Noise"
     }
     Confirm("Reset $name settings?", "Restores $restored to their defaults.", "Reset") {
@@ -128,7 +128,11 @@ private fun ResetSettingsDialog(scope: ResetScope) {
                 CuePlayer.clearRememberedPools()
                 CuePlayer.refreshGame()
             }
-            ResetScope.SOUND -> CueConfig.resetSound()
+            ResetScope.SOUND -> {
+                CuePlayer.settleClock()
+                CueConfig.resetSound()
+                refreshMasterVolume()
+            }
         }
         refreshSettings()
     }
@@ -157,21 +161,24 @@ private fun Confirm(title: String, text: String, action: String, onConfirm: () -
 
 @Composable
 private fun CreateDialog(shown: Dialog.Create) {
-    var name by remember { mutableStateOf("My playlist ${Playlists.all.size + 1}") }
+    var name by remember { mutableStateOf("My playlist ${Playlists.all.size + 1}".let { TextFieldValue(it, TextRange(0, it.length)) }) }
+    val focus = remember { FocusRequester() }
+    val create = {
+        val playlist = Playlists.create(name.text.trim().ifEmpty { "My playlist" })
+        if (shown.adding.isNotEmpty()) Playlists.addAll(playlist, shown.adding)
+        close()
+        MusicPage.go(Detail.Open(Collection.Playlist(playlist)))
+    }
     ModalDialog(
         onDismiss = ::close,
         title = { DialogTitle("New playlist") },
         buttons = {
             TextButton("Cancel", ::close)
-            TextButton("Create", {
-                val playlist = Playlists.create(name.trim().ifEmpty { "My playlist" }.take(NAME_MAX))
-                if (shown.adding.isNotEmpty()) Playlists.addAll(playlist, shown.adding)
-                close()
-                MusicPage.go(Detail.Open(Collection.Playlist(playlist)))
-            }, style = ControlStyle.Primary)
+            TextButton("Create", create, style = ControlStyle.Primary)
         },
     ) {
-        TextField(name, { name = it.take(NAME_MAX) }, Modifier.fillMaxWidth(), label = "Name")
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        TextField(name, { name = it }, Modifier.fillMaxWidth(), label = "Name", maxLength = NAME_MAX, focusRequester = focus, onSubmit = create)
     }
 }
 

@@ -1,0 +1,29 @@
+tiny	2	0	intermediary	named
+c	net/minecraft/client/Minecraft	net/minecraft/client/Minecraft
+	f	Lnet/minecraft/unmapped/C_34399650;	f_26407825	level
+	m	()Lnet/minecraft/unmapped/C_91543234;	m_73689431	getCurrentServer
+	m	()Lnet/minecraft/unmapped/C_51879532$C_52884652;	m_53183160	getSituationalMusic
+c	net/minecraft/unmapped/C_76792751	net/minecraft/client/Options
+	m	(Lnet/minecraft/unmapped/C_28706180;)F	m_19614245	getSoundSourceVolume
+	m	(Lnet/minecraft/unmapped/C_28706180;F)V	m_81604679	setSoundSourceVolume
+c	net/minecraft/unmapped/C_85740840	net/minecraft/client/gui/screens/Screen
+	m	()Z	m_74343108	hasControlDown
+	m	()Z	m_31868779	hasShiftDown
+c	net/minecraft/unmapped/C_55401126	net/minecraft/client/gui/screens/PauseScreen
+c	net/minecraft/unmapped/C_53396390	net/minecraft/client/resources/sounds/SoundInstance
+c	net/minecraft/unmapped/C_53396390$C_94767121	net/minecraft/client/resources/sounds/SoundInstance$Attenuation
+c	net/minecraft/unmapped/C_75661129	net/minecraft/client/resources/sounds/AbstractSoundInstance
+c	net/minecraft/unmapped/C_13152511	net/minecraft/client/resources/sounds/Sound
+c	net/minecraft/unmapped/C_95503740	net/minecraft/client/sounds/SoundManager
+	m	(Lnet/minecraft/unmapped/C_22168528;)Lnet/minecraft/unmapped/C_86074376;	m_94760620	getSoundEvent
+	m	(Lnet/minecraft/unmapped/C_53396390;)Z	m_92956382	isActive
+	m	(Lnet/minecraft/unmapped/C_28706180;F)V	m_88002341	updateSourceVolume
+c	net/minecraft/unmapped/C_86074376	net/minecraft/client/sounds/WeighedSoundEvents
+	f	Ljava/util/List;	f_49618628	list
+c	net/minecraft/unmapped/C_51879532	net/minecraft/client/sounds/MusicManager
+	f	I	f_96157225	nextSongDelay
+c	net/minecraft/unmapped/C_51879532$C_52884652	net/minecraft/client/sounds/MusicManager$Music
+c	net/minecraft/unmapped/C_28706180	net/minecraft/sounds/SoundSource
+c	net/minecraft/unmapped/C_22168528	net/minecraft/resources/ResourceLocation
+c	net/minecraft/unmapped/C_34530577	net/minecraft/server/packs/resources/Resource
+	m	()Ljava/io/InputStream;	m_96038928	open

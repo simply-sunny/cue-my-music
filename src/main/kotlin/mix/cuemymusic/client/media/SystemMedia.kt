@@ -59,7 +59,10 @@ object SystemMedia {
         val menu = menuOpen()
         if (menu && !inMenu) menuAt = System.nanoTime()
         inMenu = menu
-        if (!CueConfig.systemMedia) return close()
+        if (!CueConfig.systemMedia) {
+            failed = false
+            return close()
+        }
         val open = session ?: open() ?: return
         val now = current()
         if (!changed(now)) return
@@ -106,7 +109,7 @@ object SystemMedia {
 
     private fun write(art: Art): Path? {
         val bytes = art.bytes ?: return null
-        val file = ART_DIR.resolve("${art.key.hashCode().toUInt()}.png")
+        val file = ART_DIR.resolve("${art.key.hashCode().toUInt()}-${bytes.contentHashCode().toUInt()}.png")
         if (Files.exists(file)) return file
         Files.createDirectories(ART_DIR)
         if (!art.pixelated) return Files.write(file, bytes)

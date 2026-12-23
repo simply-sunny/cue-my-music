@@ -73,16 +73,16 @@ internal fun NowPlaying() {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CuePlayer.shuffleRevision
-                GlyphButton(Glyphs.SHUFFLE, if (CueConfig.shuffle) "Shuffle on" else "Shuffle off", CueConfig.shuffle, TRANSPORT) { CuePlayer.toggleShuffle() }
+                GlyphButton(Glyphs.SHUFFLE, if (CueConfig.shuffle) "Turn off shuffle" else "Turn on shuffle", CueConfig.shuffle, TRANSPORT) { CuePlayer.toggleShuffle() }
                 SkipButton(Glyphs.PREVIOUS, "Previous", -1.0) { CuePlayer.previous() }
                 PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
                 SkipButton(Glyphs.NEXT, "Next", 1.0) { CuePlayer.next() }
                 CuePlayer.repeatRevision
                 val repeat = CueConfig.repeat
                 val repeatLabel = when (repeat) {
-                    REPEAT_OFF -> "Repeat off"
-                    REPEAT_ONE -> "Repeat one"
-                    else -> "Repeat all"
+                    REPEAT_OFF -> "Repeat all"
+                    REPEAT_ONE -> "Turn off repeat"
+                    else -> "Repeat one"
                 }
                 GlyphButton(if (repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
             }
@@ -141,6 +141,7 @@ private fun RowScope.Volume(compact: MutableState<Boolean>) {
         MenuSurface(Modifier.width(40.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 slider(Modifier.padding(vertical = 12.dp).height(120.dp).vertical())
+                GlyphButton(speaker, mute, false) { CuePlayer.toggleMute() }
             }
         }
     }
@@ -165,10 +166,11 @@ private fun Progress(track: Track?) {
     MusicPage.clock.intValue
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    var loopHandle by remember { mutableStateOf<Double?>(null) }
     val length = track?.seconds?.takeIf { !it.isNaN() } ?: 0.0
     val shown = if (dragging) dragValue else CuePlayer.position.toFloat()
     Row(Modifier.height(PROGRESS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.width(TIME_WIDTH.dp), contentAlignment = Alignment.CenterEnd) { Timestamp(shown.toDouble()) }
+                Box(Modifier.width(TIME_WIDTH.dp), contentAlignment = Alignment.CenterEnd) { Timestamp(loopHandle ?: shown.toDouble()) }
                 SeekBar(
                     value = shown,
                     length = length.toFloat(),
@@ -183,6 +185,7 @@ private fun Progress(track: Track?) {
                     modifier = Modifier.weight(1f),
                     loop = track?.let { TrackSettings.loop(it) },
                     onLoop = { track?.let { t -> TrackSettings.setLoop(t, it) } },
+                    onLoopDrag = { loopHandle = it },
                 )
                 Box(Modifier.width(TIME_WIDTH.dp), contentAlignment = Alignment.CenterStart) { Timestamp(length) }
     }
@@ -195,18 +198,6 @@ private fun status(): String? = when {
     CuePlayer.Hold.FOCUS in CuePlayer.held && CuePlayer.playing -> "Paused while in background"
     CuePlayer.Hold.EXPORT in CuePlayer.held && CuePlayer.playing -> "Paused while Keyframe exports"
     else -> null
-}
-
-internal fun dislike(track: Track) {
-    if (!Dislikes.has(track)) {
-        MusicPage.dialog = Dialog.ConfirmDislike(track)
-        return
-    }
-    Dislikes.toggle(track)
-}
-
-internal fun confirmDislike(track: Track) {
-    if (Dislikes.toggle(track)) CuePlayer.refreshGame()
 }
 
 @Composable
@@ -358,7 +349,7 @@ private fun QueueRow(track: Track, current: Boolean, item: CuePlayer.QueueItem?,
 }
 
 @Composable
-private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier, loop: TrackSettings.Loop? = null, onLoop: (TrackSettings.Loop) -> Unit = {}) {
+private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier, loop: TrackSettings.Loop? = null, onLoop: (TrackSettings.Loop) -> Unit = {}, onLoopDrag: (Double?) -> Unit = {}) {
     val theme = OneConfigTheme.current
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -391,11 +382,14 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
                         val change = awaitPointerEvent().changes.firstOrNull() ?: break
                         if (!change.pressed) break
                         val t = at(change.position.x).toDouble()
-                        loopDrag = if (handle == 1) saved.copy(start = t.coerceIn(0.0, saved.end - LOOP_GAP)) else saved.copy(end = t.coerceIn(saved.start + LOOP_GAP, length.toDouble()))
+                        val moved = if (handle == 1) saved.startAt(t) else saved.endAt(t, length.toDouble())
+                        loopDrag = moved
+                        onLoopDrag(if (handle == 1) moved.start else moved.end)
                         change.consume()
                     }
                     loopDrag?.let(onLoop)
                     loopDrag = null
+                    onLoopDrag(null)
                     return@awaitEachGesture
                 }
                 held = true
@@ -443,7 +437,6 @@ private fun SeekBar(value: Float, length: Float, onDrag: (Float) -> Unit, onDone
 }
 
 private const val LOOP_GRAB = 6
-private const val LOOP_GAP = 1.0
 private const val LOOP_TICK = 3
 private const val LOOP_TICK_HEIGHT = 12
 private val SEEK_TRACK = 4.dp

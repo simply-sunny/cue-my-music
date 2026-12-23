@@ -11,7 +11,7 @@ import com.sun.jna.WString
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.LongByReference
 import com.sun.jna.ptr.PointerByReference
-//? if >= 26.3 {
+//? if >= 26.3 || = 1.8.9 {
 import org.lwjgl.sdl.SDLProperties
 import org.lwjgl.sdl.SDLVideo
 //?} else {
@@ -67,7 +67,7 @@ class WindowsSmtc(private val act: (MediaAction) -> Unit) : MediaSession {
         combase.getFunction("RoInitialize").invokeInt(arrayOf(0))
         val factory = PointerByReference()
         withString(SMTC_CLASS) { check(combase.getFunction("RoGetActivationFactory").invokeInt(arrayOf(it, guid(INTEROP_IID), factory))) }
-        //? if >= 26.3 {
+        //? if >= 26.3 || = 1.8.9 {
         val window = SDLProperties.SDL_GetPointerProperty(SDLVideo.SDL_GetWindowProperties(SDLVideo.SDL_GL_GetCurrentWindow()), SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0L)
         //?} else {
         /*val window = GLFWNativeWin32.glfwGetWin32Window(GLFW.glfwGetCurrentContext())
@@ -99,6 +99,8 @@ class WindowsSmtc(private val act: (MediaAction) -> Unit) : MediaSession {
     override fun show(playing: NowPlaying?) {
         if (playing == null) {
             call(updater, 16)
+            check(call(updater, 7, MUSIC))
+            art = null
             check(call(controls, 7, STOPPED))
             return
         }
@@ -107,7 +109,9 @@ class WindowsSmtc(private val act: (MediaAction) -> Unit) : MediaSession {
         withString(playing.album) { check(call(music2, 7, it)) }
         if (playing.art != art) {
             art = playing.art
-            call(updater, 11, playing.art?.let { runCatching { thumbnail(it) }.getOrNull() } ?: Pointer.NULL)
+            val cover = playing.art?.let { runCatching { thumbnail(it) }.getOrNull() }
+            call(updater, 11, cover)
+            if (cover != null) call(cover, 2)
         }
         check(call(updater, 17))
         val end = if (playing.seconds.isNaN()) 0L else ticks(playing.seconds)
@@ -163,7 +167,7 @@ class WindowsSmtc(private val act: (MediaAction) -> Unit) : MediaSession {
 
     private fun get(self: Pointer, slot: Int): Pointer = PointerByReference().also { check(call(self, slot, it)) }.value
 
-    private fun call(self: Pointer, slot: Int, vararg args: Any): Int =
+    private fun call(self: Pointer, slot: Int, vararg args: Any?): Int =
         Function.getFunction(self.getPointer(0).getPointer(slot * Native.POINTER_SIZE.toLong())).invokeInt(arrayOf(self, *args))
 
     private fun <T> withString(text: String, use: (Pointer) -> T): T {

@@ -10,9 +10,10 @@ object Dislikes {
     val ids = mutableStateListOf<String>()
 
     fun load() {
-        val root = Store.read(FILE) ?: return
-        ids.clear()
-        root.getAsJsonArray("ids")?.forEach { ids.add(it.asString) }
+        Store.read(FILE) { root ->
+            ids.clear()
+            root.getAsJsonArray("ids")?.forEach { ids.add(it.asString) }
+        }
     }
 
     fun has(track: Track): Boolean = track.id in ids

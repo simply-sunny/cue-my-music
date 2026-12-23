@@ -38,7 +38,9 @@ object Focus {
         level = if (goal > level) min(goal, level + dt / FADE_IN) else max(goal, level - dt / FADE_OUT)
         val eased = level * level * (3 - 2 * level)
         pauseWhileAway(mode, goal > 0f, eased)
-        gain = if (active) 1 - eased else 1f
+        val resumed = pausedByFocus && CuePlayer.Hold.FOCUS !in CuePlayer.held
+        if (resumed) level = 0f
+        gain = if (active && !resumed) 1 - eased else 1f
         Noise.update()
     }
 

@@ -3,10 +3,16 @@ package mix.cuemymusic.client.player
 import mix.cuemymusic.client.config.CueConfig
 import mix.cuemymusic.client.library.*
 import net.minecraft.client.resources.sounds.*
-import net.minecraft.client.sounds.*
+import net.minecraft.client.sounds.ChannelAccess
+import net.minecraft.client.sounds.WeighedSoundEvents
+//? if > 1.8.9 {
+import net.minecraft.client.sounds.SoundManager
+import net.minecraft.util.valueproviders.ConstantFloat
+//?} else {
+/*import net.minecraft.client.sound.SoundContainer*/
+//?}
 import net.minecraft.sounds.SoundSource
 import com.mojang.blaze3d.audio.Channel
-import net.minecraft.util.valueproviders.ConstantFloat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -18,7 +24,11 @@ import net.minecraft.resources.Identifier
 //?}
 
 class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUSIC) :
+    //? if > 1.8.9 {
     AbstractSoundInstance(event, SoundSource.MUSIC, SoundInstance.createUnseededRandom()) {
+    //?} else {
+    /*AbstractSoundInstance(event) {*/
+    //?}
     @Volatile
     var track: Track = track
         internal set
@@ -44,13 +54,15 @@ class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUS
         if (fadeFrom == 0L) 1f else (1f - (System.nanoTime() - fadeFrom) / fadeNanos).coerceAtLeast(0f)
 
     init {
+        //? if > 1.8.9
         relative = true
         attenuation = SoundInstance.Attenuation.NONE
     }
 
-    override fun canStartSilent(): Boolean = true
-
     override fun getVolume(): Float = super.getVolume() * Focus.gain
+
+    //? if > 1.8.9 {
+    override fun canStartSilent(): Boolean = true
 
     //? if >= 26.4 {
     /*override fun resolveAndSelectSound(manager: SoundManager): Boolean {*/
@@ -86,6 +98,17 @@ class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUS
         return events
         //?}
     }
+    //?} else {
+    /*fun events(): WeighedSoundEvents {
+        val entry = MusicLibrary.sound(track.location)
+        val song = object : SoundContainer<Sound> {
+            override fun getWeight() = 1
+
+            override fun get() = Sound(MusicLibrary.file(track.location), entry?.pitch ?: 1.0, entry?.volume ?: 1.0, true)
+        }
+        return WeighedSoundEvents(location, 1.0, 1.0, SoundSource.MUSIC).apply { add(song) }
+    }*/
+    //?}
 
     companion object {
         val MUSIC: Identifier = mcId("music.game")
@@ -122,6 +145,15 @@ class TrackSound(track: Track, val startSeconds: Double, event: Identifier = MUS
             fading[sound] = handle
             keepFed(sound, handle)
         }
+
+        //? if = 1.8.9 {
+        /*// a pack reload is one blocking step here, and it would destroy the sound mid-fade
+        @JvmStatic
+        fun finishFades() {
+            val end = System.nanoTime() + RELOAD_FADE_NS.toLong()
+            while (fading.isNotEmpty() && System.nanoTime() < end) Thread.sleep(PUMP_MS)
+        }*/
+        //?}
 
         // vanilla refills streams once a main-thread tick, so a stall longer than our short buffers cuts the song
         @JvmStatic

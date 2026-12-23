@@ -12,6 +12,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.*;
 /*import java.util.Map;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.ChannelAccess;
 import org.spongepowered.asm.mixin.*;
@@ -31,8 +32,6 @@ abstract class Mixin_SoundEngine_IgnoreMaster {
     /*@Shadow @Final private Options options;
     @Shadow @Final private Map<SoundInstance, ChannelAccess.ChannelHandle> instanceToChannel;
 
-    @Shadow protected abstract float calculateVolume(SoundInstance sound);
-
     // Master lives in the listener gain here, so it moves onto every sound but music
     @ModifyArg(method = {"loadLibrary", "updateCategoryVolume"}, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/audio/Listener;setGain(F)V"))
     private float cuemymusic$listenerGain(float gain) {
@@ -42,13 +41,38 @@ abstract class Mixin_SoundEngine_IgnoreMaster {
     @ModifyReturnValue(method = "getVolume", at = @At("RETURN"))
     private float cuemymusic$masterPerSound(float volume, @Local(argsOnly = true) SoundSource source) {
         return CueConfig.INSTANCE.getIgnoreMaster() && source != SoundSource.MUSIC ? volume * options.getSoundSourceVolume(SoundSource.MASTER) : volume;
-    }
+    }*/
+    //?}
+
+    //? if < 1.21.10 && > 1.8.9 {
+    /*@Shadow protected abstract float calculateVolume(SoundInstance sound);
 
     @Inject(method = "updateCategoryVolume", at = @At("RETURN"))
     private void cuemymusic$refreshMaster(SoundSource source, float gain, CallbackInfo ci) {
         if (source != SoundSource.MASTER) return;
         instanceToChannel.forEach((sound, handle) -> {
             float volume = calculateVolume(sound);
+            handle.execute(channel -> channel.setVolume(volume));
+        });
+    }*/
+    //?} elif = 1.8.9 {
+    /*@Shadow @Final private Map<SoundInstance, Sound> instanceToSound;
+    @Unique private boolean cuemymusic$volumeMoved;
+
+    @Shadow protected abstract float calculateVolume(SoundInstance sound, Sound song);
+
+    // the game stores the new volume only after this returns, so the sounds follow on the next tick
+    @Inject(method = "updateCategoryVolume", at = @At("RETURN"))
+    private void cuemymusic$volumeMoved(SoundSource source, float gain, CallbackInfo ci) {
+        cuemymusic$volumeMoved = true;
+    }
+
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void cuemymusic$refreshVolumes(boolean paused, CallbackInfo ci) {
+        if (!cuemymusic$volumeMoved) return;
+        cuemymusic$volumeMoved = false;
+        instanceToChannel.forEach((sound, handle) -> {
+            float volume = calculateVolume(sound, instanceToSound.get(sound));
             handle.execute(channel -> channel.setVolume(volume));
         });
     }*/

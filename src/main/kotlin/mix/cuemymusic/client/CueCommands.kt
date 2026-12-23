@@ -12,11 +12,16 @@ import mix.cuemymusic.client.gui.*
 import mix.cuemymusic.client.library.*
 import mix.cuemymusic.client.player.*
 import mix.cuemymusic.client.player.Settling.Effect
+//? if > 1.8.9 {
 import net.fabricmc.fabric.api.client.command.v2.*
+//?} else {
+/*import com.mojang.brigadier.builder.RequiredArgumentBuilder
+import org.polyfrost.oneconfig.internal.legacy.command.**/
+//?}
 //? if >= 26.1 {
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal
-//?} else {
+//?} elif > 1.8.9 {
 /*import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal*/
 //?}
@@ -36,13 +41,20 @@ internal object CueCommands {
     private const val FULL_VOLUME = 100
     private var openPage: (() -> Unit)? = null
 
+    //? if = 1.8.9 {
+    /*private fun literal(name: String): LiteralArgumentBuilder<FabricClientCommandSource> = LiteralArgumentBuilder.literal(name)
+
+    private fun <T> argument(name: String, type: ArgumentType<T>): RequiredArgumentBuilder<FabricClientCommandSource, T> =
+        RequiredArgumentBuilder.argument(name, type)*/
+    //?}
+
     fun register() {
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
             val root = literal("cmm")
                 .executes { open { MusicPage.open() } }
                 .then(literal("settings").executes { open { MusicPage.openSettings() } })
                 .then(literal("play").executes { ctx ->
-                    if (!CuePlayer.isPlaying) CuePlayer.toggle()
+                    if (!CuePlayer.sounding) CuePlayer.toggle()
                     nowPlaying(ctx.source)
                 }.then(songArgument { source, song ->
                     CuePlayer.play("command", listOf(song), 0)
@@ -53,7 +65,7 @@ internal object CueCommands {
                     feedback(source, "queued", song.title)
                 }))
                 .then(literal("pause").executes { ctx ->
-                    if (!CuePlayer.isPlaying) error(ctx.source, "nothing")
+                    if (!CuePlayer.sounding) error(ctx.source, "nothing")
                     else { CuePlayer.toggle(); feedback(ctx.source, "paused") }
                 })
                 .then(literal("next").executes { ctx -> CuePlayer.next(); nowPlaying(ctx.source) })
@@ -75,7 +87,7 @@ internal object CueCommands {
                 .then(choiceSetting("away", "play" to UNFOCUSED_PLAY, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE) { CueConfig.unfocused = it })
                 .then(choiceSetting("noise", "off" to -1, *NoiseColor.entries.map { it.label.lowercase() to it.ordinal }.toTypedArray()) { CueConfig.noise = NoiseColor.entries.getOrNull(it)?.name ?: "" })
                 .then(frequency())
-                .then(musicEra())
+                .then(soundtrackVersion())
 
             val booleans = mutableListOf<Pair<String, (Boolean) -> Unit>>(
                 "equalizer" to { CueConfig.eqEnabled = it },
@@ -185,8 +197,8 @@ internal object CueCommands {
             //?}
         }
 
-    private fun musicEra(): LiteralArgumentBuilder<FabricClientCommandSource> =
-        literal("music-era").then(argument(VALUE, StringArgumentType.word()).suggests { _, b ->
+    private fun soundtrackVersion(): LiteralArgumentBuilder<FabricClientCommandSource> =
+        literal("soundtrack-version").then(argument(VALUE, StringArgumentType.word()).suggests { _, b ->
             (listOf("current") + Presets.choices.filter { it != Presets.CURRENT }).filter { it.startsWith(b.remaining) }.forEach(b::suggest)
             b.buildFuture()
         }.executes { ctx ->
@@ -196,7 +208,7 @@ internal object CueCommands {
             CueConfig.poolPreset = era
             SongStore.offer(era)
             CuePlayer.refreshGame()
-            saved(ctx, "music-era", Presets.label(era))
+            saved(ctx, "soundtrack-version", Presets.label(era))
         })
 
     private fun choiceSetting(name: String, vararg options: Pair<String, Int>, set: (Int) -> Unit) =

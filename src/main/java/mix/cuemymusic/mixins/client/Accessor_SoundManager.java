@@ -1,8 +1,13 @@
 package mix.cuemymusic.mixins.client;
 
+//? if > 1.8.9 {
 import java.util.Map;
 
-import net.minecraft.client.sounds.*;
+import net.minecraft.client.sounds.SoundEngine;
+//?} else {
+/*import net.minecraft.client.sound.system.SoundRegistry;*/
+//?}
+import net.minecraft.client.sounds.SoundManager;
 //? if >= 1.21.11 {
 import net.minecraft.resources.Identifier;
 //?} else {
@@ -14,6 +19,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 @Mixin(SoundManager.class)
 public interface Accessor_SoundManager {
+    //? if > 1.8.9 {
     @Accessor("soundEngine")
     SoundEngine getSoundEngine();
 
@@ -22,5 +28,9 @@ public interface Accessor_SoundManager {
     Map<Identifier, Resource> getSoundCache();
     //?} else {
     /*Map<ResourceLocation, Resource> getSoundCache();*/
+    //?}
+    //?} else {
+    /*@Accessor("registry")
+    SoundRegistry getRegistry();*/
     //?}
 }

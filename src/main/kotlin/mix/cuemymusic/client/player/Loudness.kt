@@ -20,6 +20,8 @@ object Loudness {
     private val cache = ConcurrentHashMap<String, Entry>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "cuemymusic-loudness").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+
+    @Volatile
     private var loaded = false
 
     fun gain(track: Track): Float {
@@ -38,7 +40,9 @@ object Loudness {
     internal fun info(track: Track): Pair<Float, Float>? = cache[track.location.toString()]?.let { it.db to it.peak }
 
     fun warm() {
-        if (CueConfig.normalize) MusicLibrary.all.forEach(::measureLater)
+        if (!CueConfig.normalize) return
+        load()
+        MusicLibrary.all.forEach(::measureLater)
     }
 
     private fun measureLater(track: Track) {
@@ -89,11 +93,15 @@ object Loudness {
 
     private fun load() {
         if (loaded) return
-        loaded = true
-        val root = Store.read(FILE) ?: return
-        root.getAsJsonObject("tracks")?.entrySet()?.forEach { (key, value) ->
-            val o = value.asJsonObject
-            cache[key] = Entry(o["db"].asFloat, o["peak"].asFloat)
+        synchronized(cache) {
+            if (loaded) return
+            Store.read(FILE) { root ->
+                root.getAsJsonObject("tracks")?.entrySet()?.forEach { (key, value) ->
+                    val o = value.asJsonObject
+                    cache[key] = Entry(o["db"].asFloat, o["peak"].asFloat)
+                }
+            }
+            loaded = true
         }
     }
 

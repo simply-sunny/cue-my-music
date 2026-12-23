@@ -9,7 +9,20 @@ import java.util.concurrent.ConcurrentHashMap
 import mix.cuemymusic.client.library.Track
 
 object TrackSettings {
-    data class Loop(val start: Double, val end: Double)
+    data class Loop(val start: Double, val end: Double) {
+        // shortcut: a loop is held in memory (about 170 MB at the limit), stream it again from its start if longer ones matter
+        val playable: Boolean get() = end - start in MIN_PLAYABLE..MAX_PLAYABLE
+
+        fun startAt(seconds: Double) = copy(start = seconds.coerceAtMost(end - MIN).coerceAtLeast(0.0))
+
+        fun endAt(seconds: Double, length: Double) = copy(end = seconds.coerceAtMost(length).coerceAtLeast(start + MIN))
+
+        companion object {
+            const val MIN = 1.0
+            private const val MIN_PLAYABLE = 0.1
+            private const val MAX_PLAYABLE = 960.0
+        }
+    }
 
     class Override(
         var pitch: Float? = null,
@@ -44,6 +57,7 @@ object TrackSettings {
     fun setOrbit(track: Track, value: OrbitSettings?) = edit(track, Effect.ORBIT) { it.orbit = value }
 
     fun setLoop(track: Track, value: Loop?) {
+        CuePlayer.settleClock()
         edit(track, null) { it.loop = value }
         CuePlayer.loopChanged(track)
     }
@@ -51,7 +65,7 @@ object TrackSettings {
     fun setPitch(track: Track, value: Float?) = edit(track, Effect.PITCH) { it.pitch = value }
 
     fun setSpeed(track: Track, value: Float?) {
-        if (CuePlayer.current == track) CuePlayer.settleClock()
+        CuePlayer.settleClock()
         edit(track, Effect.SPEED) { it.speed = value }
     }
 
@@ -69,8 +83,10 @@ object TrackSettings {
     }
 
     fun resetAll(track: Track) {
-        overrides.remove(track.id)
+        CuePlayer.settleClock()
+        val looped = overrides.remove(track.id)?.loop != null
         changed()
+        if (looped) CuePlayer.loopChanged(track)
     }
 
     private fun clock(seconds: Double): String = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
@@ -107,27 +123,28 @@ object TrackSettings {
     }
 
     fun load() {
-        val root = Store.read(FILE) ?: return
-        overrides.clear()
-        root.getAsJsonObject("tracks")?.entrySet()?.forEach { (id, value) ->
-            val o = value.asJsonObject
-            overrides[id] = Override(
-                o.get("pitch")?.asFloat,
-                o.get("speed")?.asFloat,
-                o.getAsJsonArray("eq")?.map { it.asFloat }?.toFloatArray()?.takeIf { it.size == EqPresets.BANDS },
-                o.getAsJsonObject("orbit")?.let {
-                    OrbitSettings(
-                        it.get("on").asBoolean,
-                        it.get("seconds").asFloat,
-                        it.get("reverse").asBoolean,
-                        OrbitPattern.of(it.get("pattern")?.asInt ?: 0),
-                        it.get("room")?.asFloat ?: OrbitSettings.DEFAULT_ROOM,
-                    )
-                },
-                o.getAsJsonObject("loop")?.let { Loop(it.get("start").asDouble, it.get("end").asDouble) },
-            )
+        Store.read(FILE) { root ->
+            overrides.clear()
+            root.getAsJsonObject("tracks")?.entrySet()?.forEach { (id, value) ->
+                val o = value.asJsonObject
+                overrides[id] = Override(
+                    o.get("pitch")?.asFloat,
+                    o.get("speed")?.asFloat,
+                    o.getAsJsonArray("eq")?.map { it.asFloat }?.toFloatArray()?.takeIf { it.size == EqPresets.BANDS },
+                    o.getAsJsonObject("orbit")?.let {
+                        OrbitSettings(
+                            it.get("on").asBoolean,
+                            it.get("seconds").asFloat,
+                            it.get("reverse").asBoolean,
+                            OrbitPattern.of(it.get("pattern")?.asInt ?: 0),
+                            it.get("room")?.asFloat ?: OrbitSettings.DEFAULT_ROOM,
+                        )
+                    },
+                    o.getAsJsonObject("loop")?.let { Loop(it.get("start").asDouble, it.get("end").asDouble) },
+                )
+            }
+            revision++
         }
-        revision++
     }
 }
 

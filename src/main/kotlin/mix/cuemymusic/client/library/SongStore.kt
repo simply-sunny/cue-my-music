@@ -47,13 +47,14 @@ object SongStore {
     val count: Int get() = wanted.size
 
     fun load() {
-        val root = Store.read(INDEX) ?: return
-        val out = LinkedHashMap<String, Song>()
-        for ((path, value) in root.getAsJsonObject("songs")?.entrySet().orEmpty()) {
-            val o = value.asJsonObject
-            out[path] = Song(path, SongDownloader.Asset(path, o["hash"].asString, o["size"].asLong), o.getAsJsonArray("events").map { it.asString })
+        Store.read(INDEX) { root ->
+            val out = LinkedHashMap<String, Song>()
+            for ((path, value) in root.getAsJsonObject("songs")?.entrySet().orEmpty()) {
+                val o = value.asJsonObject
+                out[path] = Song(path, SongDownloader.Asset(path, o["hash"].asString, o["size"].asLong), o.getAsJsonArray("events").map { it.asString })
+            }
+            songs = out
         }
-        songs = out
     }
 
     fun file(location: Identifier): File? = served[location]
@@ -152,13 +153,16 @@ object SongStore {
                 total = t
             }, { cancelled })
             if (op != opId) return@Thread
-            if (cancelled) {
-                phase = Phase.READY
-                return@Thread
-            }
-            phase = if (failed.isEmpty()) Phase.DONE else Phase.FAILED
-            if (failed.isNotEmpty()) LOGGER.warn("{} songs didn't download", failed.size)
+            val before = wanted.size
             wanted = wanted.filter { !downloader.has(it.asset) }
+            total = wanted.sumOf { it.asset.size }
+            phase = when {
+                failed.isEmpty() -> Phase.DONE
+                cancelled -> Phase.READY
+                else -> Phase.FAILED
+            }
+            if (phase == Phase.FAILED) LOGGER.warn("{} songs didn't download", failed.size)
+            if (wanted.size == before) return@Thread
             mc.execute {
                 MusicLibrary.refresh()
                 CuePlayer.refreshGame()
@@ -173,6 +177,7 @@ object SongStore {
 
     fun cancel() {
         cancelled = true
+        popup = false
     }
 
     private fun save() {

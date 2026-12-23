@@ -16,7 +16,9 @@ import net.minecraft.resources.Identifier
 //?} else {
 /*import net.minecraft.resources.ResourceLocation as Identifier*/
 //?}
+//? if > 1.8.9 {
 import net.minecraft.util.RandomSource
+//?}
 import org.polyfrost.oneconfig.api.event.v1.eventHandler
 import org.polyfrost.oneconfig.api.event.v1.events.TickEvent
 import org.polyfrost.oneconfig.utils.v1.dsl.mc
@@ -51,7 +53,9 @@ object CuePlayer {
     private const val SAVE_EVERY_TICKS = 100
     private val MENU_EVENT = mcId("music.menu")
     private val SESSION = Store.file("session.json")
+    //? if > 1.8.9 {
     private val random = RandomSource.create()
+    //?}
     private var nextKey = 0L
 
     var current by mutableStateOf<Track?>(null)
@@ -75,6 +79,7 @@ object CuePlayer {
         private set
 
     private var gameSongSince = 0L
+    private var gameSongFrom = 0.0
     private var list: List<Track> = emptyList()
     private var index = -1
     private var sound: TrackSound? = null
@@ -129,9 +134,12 @@ object CuePlayer {
         get() = when {
             !isPlaying -> null
             current != null && !(idle && gameSong != null) -> sound
-            externalSound != null -> externalSound
-            else -> (mc.musicManager as? Accessor_MusicManager)?.currentMusic as? TrackSound
+            else -> liveGame
         }
+
+    private val liveGame: TrackSound? get() = externalSound ?: (mc.musicManager as? Accessor_MusicManager)?.currentMusic as? TrackSound
+
+    private val followingGame: Boolean get() = current == null || (idle && gameSong != null)
 
     val manual: Boolean get() = current != null && playing
 
@@ -149,29 +157,43 @@ object CuePlayer {
         get() {
             val track = nowPlaying ?: return 0.0
             val raw = when {
-                current == null || (idle && gameSong != null) -> (System.nanoTime() - gameSongSince) / NANOS
+                followingGame -> gameSongFrom + (System.nanoTime() - gameSongSince) / NANOS * (if (liveGame == null) 1f else TrackSettings.speed(track))
                 sound != null && heard -> offset + (System.nanoTime() - startedAt) / NANOS * TrackSettings.speed(current)
                 sound != null -> offset
                 else -> pausedAt
             }
-            val looped = loopedAt(raw, track, if (current == null || (idle && gameSong != null)) 0.0 else offset)
+            val looped = loopedAt(raw, track, if (followingGame) gameSongFrom else offset)
             return if (track.seconds.isNaN()) looped else looped.coerceIn(0.0, track.seconds)
         }
 
     fun settleClock() {
+        if (followingGame) return startGameClock(position)
         if (sound == null || !heard) return
         offset = position
         startedAt = System.nanoTime()
     }
 
+    private fun startGameClock(at: Double) {
+        gameSongFrom = at
+        gameSongSince = System.nanoTime()
+    }
+
     private fun loopedAt(raw: Double, track: Track, from: Double): Double {
-        val loop = TrackSettings.loop(track) ?: return raw
+        val loop = TrackSettings.loop(track)?.takeIf { it.playable } ?: return raw
         if (from >= loop.end || raw <= loop.end) return raw
         return loop.start + (raw - loop.start) % (loop.end - loop.start)
     }
 
     fun loopChanged(track: Track) {
-        if (current == track && playing && sound != null) start(track, position)
+        if (nowPlaying != track) return
+        if (!followingGame) {
+            if (playing && sound != null) start(track, position)
+            return
+        }
+        val external = externalSound
+        if (external != null) return startExternal(track, external.eventId, externalSource, position)
+        val event = (mc.musicManager as? Accessor_MusicManager)?.currentMusic?.eventId ?: return
+        resumeGame(Remembered(track, event, position))
     }
 
     val holdsMusic: Boolean get() = (current != null && !idle) || gameHeld != null || externalSound != null || Hold.RELOAD in held || Hold.MEDIA in held || Hold.EXPORT in held
@@ -213,7 +235,7 @@ object CuePlayer {
             CueConfig.save()
             shuffleRevision++
         }
-        play(key, tracks, random.nextInt(tracks.size))
+        play(key, tracks, tracks.indices.random())
     }
 
     fun toggle() {
@@ -285,13 +307,26 @@ object CuePlayer {
         val key = listKey
         val oldList = list
         val oldIndex = index
+        val oldUnshuffled = unshuffled
+        val oldBound = bound
+        val song = current
+        val wasPlaying = playing
         val at = position
         val back = clearQueue()
         stop()
         startGameMusic()
         return {
-            if (key != null && oldList.isNotEmpty()) play(key, oldList, oldIndex, at)
             back()
+            if (song != null) {
+                list = oldList
+                index = oldIndex
+                listKey = key
+                unshuffled = oldUnshuffled
+                bound = oldBound
+                explicit()
+                start(song, at)
+                if (!wasPlaying) pause()
+            }
         }
     }
 
@@ -379,6 +414,8 @@ object CuePlayer {
         if (position > RESTART_SECONDS) return seek(0.0)
         if (listKey != GAME && index > 0 && list.isNotEmpty()) {
             index -= 1
+            lastHeard = list[index]
+            if (history.lastOrNull() == lastHeard) history.removeLastOrNull()
             return start(list[index], 0.0)
         }
         val back = history.removeLastOrNull()
@@ -400,13 +437,13 @@ object CuePlayer {
     }
 
     fun seek(seconds: Double) {
-        val followingGame = current == null || (idle && gameSong != null)
-        if (followingGame && !adoptGameSong()) return
+        val fromGame = followingGame
+        if (fromGame && !adoptGameSong()) return
         val track = current ?: return
         val end = if (track.seconds.isNaN()) Double.POSITIVE_INFINITY else (track.seconds - END_MARGIN).coerceAtLeast(0.0)
         val target = seconds.coerceIn(0.0, end)
         if (playing) {
-            if (followingGame) explicit()
+            if (fromGame) explicit()
             start(track, target)
         } else {
             pausedAt = target
@@ -415,20 +452,24 @@ object CuePlayer {
 
     fun enqueue(track: Track, source: String? = null) = enqueueAll(listOf(track), source)
 
-    fun enqueueAll(tracks: List<Track>, source: String? = null) {
-        queue.addAll(tracks.map { QueueItem(it, source) })
+    fun enqueueAll(tracks: List<Track>, source: String? = null): () -> Unit {
+        val items = tracks.map { QueueItem(it, source) }
+        queue.addAll(items)
         if (current == null) {
             explicit()
             advance(false)
         }
+        return { queue.removeAll(items) }
     }
 
-    fun playNext(tracks: List<Track>, source: String? = null) {
-        queue.addAll(0, tracks.map { QueueItem(it, source) })
+    fun playNext(tracks: List<Track>, source: String? = null): () -> Unit {
+        val items = tracks.map { QueueItem(it, source) }
+        queue.addAll(0, items)
         if (current == null) {
             explicit()
             advance(false)
         }
+        return { queue.removeAll(items) }
     }
 
     fun removeQueued(item: QueueItem): () -> Unit {
@@ -575,6 +616,7 @@ object CuePlayer {
                 else -> (keptBefore - 1).coerceIn(-1, nextList.lastIndex)
             }
         }
+        unshuffled = unshuffled.mapNotNull { MusicLibrary.get(it.location) }
         for (i in queue.indices.reversed()) {
             val item = queue[i]
             val fresh = MusicLibrary.get(item.track.location)
@@ -684,7 +726,7 @@ object CuePlayer {
         manager.currentMusic = sound
         mc.soundManager.play(sound)
         gameSong = saved.track
-        gameSongSince = System.nanoTime() - (saved.at * NANOS).toLong()
+        startGameClock(saved.at)
     }
 
     private fun explicit() {
@@ -731,7 +773,14 @@ object CuePlayer {
         //?}
     }.getOrNull()
 
-    private fun situation(): Identifier? {
+    private fun replacesMusic(): Boolean =
+        //? if > 1.8.9 {
+        situationalMusic()?.replaceCurrentMusic() == true
+        //?} else {
+        /*true*/
+        //?}
+
+    internal fun situation(): Identifier? {
         val music = situationalMusic() ?: return null
         return runCatching {
             //? if >= 1.21.11 {
@@ -740,8 +789,10 @@ object CuePlayer {
             /*music.event().value().location()*/
             //?} elif >= 1.21.4 {
             /*music.event.value().location()*/
-            //?} else {
+            //?} elif > 1.8.9 {
             /*music.event.value().location*/
+            //?} else {
+            /*music.location*/
             //?}
         }.getOrNull()
     }
@@ -840,7 +891,7 @@ object CuePlayer {
 
     private fun pickGame(event: Identifier, excluding: Set<Identifier> = emptySet()): Track? {
         val location = when (val pick = Pools.pick(event, excluding)) {
-            Pools.Pick.Vanilla -> mc.soundManager.getSoundEvent(event)?.getSound(random)?.location
+            Pools.Pick.Vanilla -> rollSong(event)
             Pools.Pick.Silent -> null
             is Pools.Pick.Chosen -> pick.location
         } ?: return null
@@ -852,7 +903,7 @@ object CuePlayer {
         val at = position
         val ext = externalSound
         val manager = mc.musicManager as? Accessor_MusicManager
-        val live = ext ?: (manager?.currentMusic as? TrackSound)
+        val live = liveGame
         val wasExternal = ext != null
         gameSong = null
         externalSound = null
@@ -881,7 +932,7 @@ object CuePlayer {
 
     private fun start(track: Track, at: Double) {
         // a looped song starts inside its loop, not at the intro
-        val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.end > it.start }?.start ?: 0.0 else at
+        val from = if (at == 0.0) TrackSettings.loop(track)?.takeIf { it.playable }?.start ?: 0.0 else at
         stopSound()
         stopExternal()
         idle = false
@@ -981,7 +1032,7 @@ object CuePlayer {
         if (queue.isNotEmpty()) return
         val now = situation() ?: return
         if (now == context && !travelled) return
-        val replaces = situationalMusic()?.replaceCurrentMusic() == true
+        val replaces = replacesMusic()
         if (!replaces && !travelled && !crossesTitleScreen(now, context)) return
         if (Pools.resumes(context)) saved[context] = Remembered(track, context, position)
         stop()
@@ -989,7 +1040,11 @@ object CuePlayer {
 
     private fun world(): String? {
         mc.level ?: return null
+        //? if > 1.8.9 {
         return mc.singleplayerServer?.worldData?.levelName ?: mc.currentServer?.ip ?: "world"
+        //?} else {
+        /*return mc.server?.worldName ?: mc.currentServer?.ip ?: "world"*/
+        //?}
     }
 
     private fun crossesTitleScreen(from: Identifier, to: Identifier): Boolean =
@@ -1023,7 +1078,7 @@ object CuePlayer {
             lastGame = null
             return
         }
-        val replaces = situationalMusic()?.replaceCurrentMusic() == true
+        val replaces = replacesMusic()
         if (music != null && active && !replaces && !travelled && !crossesTitleScreen(before, event)) return
         val left = lastGame
         lastGame = null
@@ -1043,7 +1098,7 @@ object CuePlayer {
                 externalHeard = true
                 if (gameSong != ext.track) {
                     gameSong = ext.track
-                    gameSongSince = externalSince
+                    startGameClock(ext.startSeconds)
                 }
             } else if (externalHeard || System.nanoTime() - externalSince > START_TIMEOUT_NS) {
                 stopExternal()
@@ -1056,20 +1111,24 @@ object CuePlayer {
         val track = when {
             !playingNow -> null
             music is TrackSound -> music.track
+            //? if > 1.8.9 {
             else -> music.sound?.location?.let(MusicLibrary::get)
+            //?} else {
+            /*else -> null*/
+            //?}
         }
         if (track != gameSong) {
             gameSong = track
-            if (music is TrackSound && track != null) {
-                gameSongSince = System.nanoTime() - (music.startSeconds * NANOS).toLong()
-            } else {
-                gameSongSince = System.nanoTime()
-            }
+            startGameClock((music as? TrackSound)?.startSeconds ?: 0.0)
         }
     }
 
     private fun SoundInstance.category(): SoundSource? =
+        //? if > 1.8.9 {
         source
+        //?} else {
+        /*mc.soundManager.getSoundEvent(location)?.category*/
+        //?}
 
     fun onExternalMusic(instance: SoundInstance): Boolean {
         val source = instance.category()
@@ -1117,11 +1176,14 @@ object CuePlayer {
         }
     }
 
-    private fun resolveExternalTrack(event: Identifier): Track? {
-        val weighed = mc.soundManager.getSoundEvent(event) ?: return null
-        val loc = weighed.getSound(random)?.location ?: return null
-        return MusicLibrary.get(loc)
-    }
+    private fun resolveExternalTrack(event: Identifier): Track? = rollSong(event)?.let(MusicLibrary::get)
+
+    private fun rollSong(event: Identifier): Identifier? =
+        //? if > 1.8.9 {
+        mc.soundManager.getSoundEvent(event)?.getSound(random)?.location
+        //?} else {
+        /*mc.soundManager.getSoundEvent(event)?.get()?.location?.let { namespacedId(it.namespace, it.path.removePrefix("sounds/").removeSuffix(".ogg")) }*/
+        //?}
 
     private fun startExternal(track: Track, event: Identifier, source: SoundSource?, at: Double) {
         stopExternal()
@@ -1133,9 +1195,9 @@ object CuePlayer {
         externalSound = next
         externalSource = source
         externalHeard = false
-        externalSince = System.nanoTime() - (at * NANOS).toLong()
+        externalSince = System.nanoTime()
         gameSong = track
-        gameSongSince = externalSince
+        startGameClock(at)
         mc.soundManager.play(next)
     }
 
@@ -1157,6 +1219,7 @@ object CuePlayer {
             root.addProperty("list", listKey)
             root.addProperty("index", index)
             root.add("tracks", JsonArray().apply { list.forEach { add(it.id) } })
+            if (CueConfig.shuffle) root.add("unshuffled", JsonArray().apply { unshuffled.forEach { add(it.id) } })
         }
         root.add("queue", JsonArray().apply { queue.forEach { item -> add(JsonObject().apply { addProperty("track", item.track.id); item.source?.let { addProperty("source", it) } }) } })
         Store.write(SESSION, root)
@@ -1165,19 +1228,21 @@ object CuePlayer {
     fun restoreSession() {
         if (restored) return
         restored = true
-        val root = Store.read(SESSION) ?: return
-        root.getAsJsonArray("queue")?.forEach { e ->
-            val o = e.asJsonObject
-            val track = parseId(o["track"].asString)?.let(MusicLibrary::get) ?: return@forEach
-            queue.add(QueueItem(track, o["source"]?.asString))
+        Store.read(SESSION) { root ->
+            root.getAsJsonArray("queue")?.forEach { e ->
+                val o = e.asJsonObject
+                val track = parseId(o["track"].asString)?.let(MusicLibrary::get) ?: return@forEach
+                queue.add(QueueItem(track, o["source"]?.asString))
+            }
+            val track = root["track"]?.asString?.let(::parseId)?.let(MusicLibrary::get) ?: return@read
+            list = root.getAsJsonArray("tracks")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
+            unshuffled = root.getAsJsonArray("unshuffled")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
+            listKey = root["list"]?.asString
+            index = list.indexOf(track).takeIf { it >= 0 } ?: root["index"]?.asInt ?: -1
+            current = track
+            pausedAt = root["at"]?.asDouble ?: 0.0
+            playing = false
+            idle = true
         }
-        val track = root["track"]?.asString?.let(::parseId)?.let(MusicLibrary::get) ?: return
-        list = root.getAsJsonArray("tracks")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
-        listKey = root["list"]?.asString
-        index = list.indexOf(track).takeIf { it >= 0 } ?: root["index"]?.asInt ?: -1
-        current = track
-        pausedAt = root["at"]?.asDouble ?: 0.0
-        playing = false
-        idle = true
     }
 }
