@@ -19,7 +19,43 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build every version, with detekt
         run: ./gradlew build --max-workers=2 -Dorg.gradle.jvmargs="-Xmx6g"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: cuemymusic-jars
-          path: versions/*/build/libs/cuemymusic-*[0-9].jar
+          path: versions/1.21.1/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/1.21.4/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/1.21.5/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/1.21.8/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/1.21.10/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/1.21.11/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/26.1/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/26.2/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/26.3/build/libs/cuemymusic-*[0-9].jar
+          archive: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: versions/26.4/build/libs/cuemymusic-*[0-9].jar
+          archive: false
