@@ -13,11 +13,12 @@
 
 Download the latest release for your Minecraft version and drop it into your `mods` folder:
 
-| Minecraft | Loader | Java | Dependencies |
-| --- | --- | --- | --- |
-| 1.8.9 | Ornithe | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin), [SoundFix 1.2.0](https://github.com/saadndm/soundfix/releases) |
-| 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11 | Fabric | 21 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin), [Fabric API](https://modrinth.com/mod/fabric-api) |
-| 26.1–26.4.1 | Fabric | 25 | [OneConfig](https://modrinth.com/mod/oneconfig), [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin), [Fabric API](https://modrinth.com/mod/fabric-api) |
+<table>
+  <tr><th width="420">Minecraft</th><th width="90">Loader</th><th width="70">Java</th><th width="430">Dependencies</th></tr>
+  <tr><td>1.8.9</td><td>Ornithe</td><td>25</td><td><a href="https://modrinth.com/mod/oneconfig">OneConfig</a>, <a href="https://modrinth.com/mod/fabric-language-kotlin">Fabric Language Kotlin</a>, <a href="https://github.com/saadndm/soundfix/releases">SoundFix 1.2.0</a></td></tr>
+  <tr><td>1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11</td><td>Fabric</td><td>21</td><td><a href="https://modrinth.com/mod/oneconfig">OneConfig</a>, <a href="https://modrinth.com/mod/fabric-language-kotlin">Fabric Language Kotlin</a>, <a href="https://modrinth.com/mod/fabric-api">Fabric API</a></td></tr>
+  <tr><td>26.1–26.4.1</td><td>Fabric</td><td>25</td><td><a href="https://modrinth.com/mod/oneconfig">OneConfig</a>, <a href="https://modrinth.com/mod/fabric-language-kotlin">Fabric Language Kotlin</a>, <a href="https://modrinth.com/mod/fabric-api">Fabric API</a></td></tr>
+</table>
 
 ## Features
 
