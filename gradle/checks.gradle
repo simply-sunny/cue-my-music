@@ -1,0 +1,38 @@
+// Every rule here is a mistake that already happened once. The build stops and says how to fix it.
+def repo = buildscript.sourceFile.parentFile.parentFile
+def sources = fileTree(repo) {
+	['src', 'versions/*/src', 'platform/*/src'].each { include "$it/**/*.java", "$it/**/*.kt", "$it/**/*.svg" }
+}
+
+def checkSources = tasks.register('checkSources') {
+	group = 'verification'
+	inputs.files(sources)
+	doLast {
+		def problems = []
+		inputs.files.files.sort().each { file ->
+			def text = file.getText('UTF-8')
+			def path = repo.toPath().relativize(file.toPath())
+			if (file.name.endsWith('.svg')) {
+				def attr = { String element, String name ->
+					def found = element =~ /\s${name}="([^"]*)"/
+					found.find() ? found.group(1) : null
+				}
+				def tag = (text =~ /<svg[^>]*>/).findAll().find() ?: ''
+				def box = attr(tag, 'viewBox')?.trim()?.split(/[\s,]+/) ?: ['', '', '', '']
+				(text =~ /<rect[^>]*>/).each { String rect ->
+					def covers = attr(rect, 'width') in [box[2], '100%'] && attr(rect, 'height') in [box[3], '100%']
+					if (covers && (attr(rect, 'fill') ?: attr(tag, 'fill')) != 'none')
+						problems << "$path: has a background. OneConfig paints an icon in one color, so it shows as a blank square. Keep only the drawing."
+				}
+			} else {
+				text.readLines().eachWithIndex { line, i ->
+					if (line =~ /\.button\(\)\s*[=!]=\s*\d|\d\s*[=!]=\s*[\w.]+\.button\(\)/)
+						problems << "$path:${i + 1}: mouse button compared with a number. Left is 1 on 26.3 and 0 before it. Use InputConstants.MOUSE_BUTTON_LEFT, RIGHT or MIDDLE."
+				}
+			}
+		}
+		if (problems) throw new GradleException(problems.join('\n'))
+	}
+}
+
+tasks.named('processResources') { dependsOn checkSources }

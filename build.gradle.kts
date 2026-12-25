@@ -200,3 +200,5 @@ tasks {
         into(rootProject.layout.buildDirectory.file("libs/$modversion"))
     }
 }
+
+apply(from = rootProject.file("gradle/checks.gradle"))
