@@ -57,7 +57,7 @@ internal object CueCommands {
                     if (!CuePlayer.sounding) CuePlayer.toggle()
                     nowPlaying(ctx.source)
                 }.then(songArgument { source, song ->
-                    CuePlayer.play("command", listOf(song), 0)
+                    CuePlayer.play(ListKey.SEARCH, listOf(song), 0)
                     nowPlaying(source)
                 }))
                 .then(literal("queue").then(songArgument { source, song ->
@@ -84,8 +84,8 @@ internal object CueCommands {
                 .then(volume())
                 .then(floatSetting("pitch", CueConfig.PITCH_MIN, CueConfig.PITCH_MAX, { "%+.1f semitones".format(it) }) { CueConfig.pitch = it })
                 .then(floatSetting("speed", CueConfig.SPEED_MIN, CueConfig.SPEED_MAX) { CuePlayer.settleClock(); CueConfig.speed = it })
-                .then(choiceSetting("away", "play" to UNFOCUSED_PLAY, "mute" to UNFOCUSED_MUTE, "pause" to UNFOCUSED_PAUSE) { CueConfig.unfocused = it })
-                .then(choiceSetting("noise", "off" to -1, *NoiseColor.entries.map { it.label.lowercase() to it.ordinal }.toTypedArray()) { CueConfig.noise = NoiseColor.entries.getOrNull(it)?.name ?: "" })
+                .then(choiceSetting("away", WhenAway.entries.associateBy { it.label.lowercase() }) { CueConfig.whenAway = it })
+                .then(choiceSetting("noise", mapOf("off" to null) + NoiseColor.entries.associateBy { it.label.lowercase() }) { CueConfig.noise = it?.name ?: "" })
                 .then(frequency())
                 .then(soundtrackVersion())
 
@@ -132,13 +132,12 @@ internal object CueCommands {
 
     private fun repeat(): LiteralArgumentBuilder<FabricClientCommandSource> =
         literal("repeat").apply {
-            val modes = mapOf(REPEAT_OFF to "off", REPEAT_ALL to "all", REPEAT_ONE to "one")
-            fun select(ctx: CommandContext<FabricClientCommandSource>, mode: Int): Int {
-                while (CueConfig.repeat != mode) CuePlayer.cycleRepeat()
-                return saved(ctx, "repeat", text("repeat.${modes.getValue(mode)}"))
+            fun select(ctx: CommandContext<FabricClientCommandSource>, mode: Repeat): Int {
+                CuePlayer.repeat(mode)
+                return saved(ctx, "repeat", text("repeat.${mode.label.lowercase()}"))
             }
-            executes { ctx -> select(ctx, (CueConfig.repeat + 1) % modes.size) }
-            modes.forEach { (mode, name) -> then(literal(name).executes { ctx -> select(ctx, mode) }) }
+            executes { ctx -> select(ctx, CueConfig.repeatMode.next) }
+            Repeat.entries.forEach { mode -> then(literal(mode.label.lowercase()).executes { ctx -> select(ctx, mode) }) }
         }
 
     private fun shuffle(): LiteralArgumentBuilder<FabricClientCommandSource> =
@@ -211,7 +210,7 @@ internal object CueCommands {
             saved(ctx, "soundtrack-version", Presets.label(era))
         })
 
-    private fun choiceSetting(name: String, vararg options: Pair<String, Int>, set: (Int) -> Unit) =
+    private fun <T> choiceSetting(name: String, options: Map<String, T>, set: (T) -> Unit) =
         literal(name).apply {
             options.forEach { (label, value) -> then(literal(label).executes { ctx -> set(value); saved(ctx, name, label) }) }
         }

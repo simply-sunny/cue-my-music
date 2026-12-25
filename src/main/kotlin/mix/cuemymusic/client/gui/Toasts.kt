@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import mix.cuemymusic.client.config.*
 import mix.cuemymusic.client.library.*
-import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.*
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.components.*
 import org.polyfrost.oneconfig.api.ui.v1.theme.OneConfigTheme
@@ -53,9 +53,9 @@ internal object Undo {
     }
 }
 
-internal fun enqueue(tracks: List<Track>, source: String?) = Undo.act("Added to queue") { CuePlayer.enqueueAll(tracks, source) }
+internal fun enqueue(tracks: List<Track>, source: ListKey?) = Undo.act("Added to queue") { CuePlayer.enqueueAll(tracks, source) }
 
-internal fun playNext(tracks: List<Track>, source: String?) = Undo.act("Playing next") { CuePlayer.playNext(tracks, source) }
+internal fun playNext(tracks: List<Track>, source: ListKey?) = Undo.act("Playing next") { CuePlayer.playNext(tracks, source) }
 
 internal fun addTo(playlist: Playlists.Playlist, tracks: List<Track>) = Undo.act("Added to ${playlist.name}") { Playlists.addAll(playlist, tracks) }
 

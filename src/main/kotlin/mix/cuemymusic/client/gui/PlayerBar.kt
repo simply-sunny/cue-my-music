@@ -78,13 +78,13 @@ internal fun NowPlaying() {
                 PlayButton(CuePlayer.sounding, TRANSPORT) { CuePlayer.toggle() }
                 SkipButton(Glyphs.NEXT, "Next", 1.0) { CuePlayer.next() }
                 CuePlayer.repeatRevision
-                val repeat = CueConfig.repeat
+                val repeat = CueConfig.repeatMode
                 val repeatLabel = when (repeat) {
-                    REPEAT_OFF -> "Repeat all"
-                    REPEAT_ONE -> "Turn off repeat"
-                    else -> "Repeat one"
+                    Repeat.OFF -> "Repeat all"
+                    Repeat.ONE -> "Turn off repeat"
+                    Repeat.ALL -> "Repeat one"
                 }
-                GlyphButton(if (repeat == REPEAT_ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, repeat != REPEAT_OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
+                GlyphButton(if (repeat == Repeat.ONE) Glyphs.REPEAT_ONE else Glyphs.REPEAT, repeatLabel, repeat != Repeat.OFF, TRANSPORT) { CuePlayer.cycleRepeat() }
             }
             Progress(track)
         }
@@ -224,7 +224,7 @@ internal fun QueuePanel() {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp, end = 12.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Queue", Modifier.weight(1f), style = OneConfigTheme.typography.titleSmall)
-            if (queued.isNotEmpty() || (fromList.isNotEmpty() && CuePlayer.listKey != CuePlayer.GAME)) TextButton("Clear", { Undo.act("Queue cleared") { CuePlayer.clearQueue() } })
+            if (queued.isNotEmpty() || (fromList.isNotEmpty() && CuePlayer.listKey != ListKey.GAME)) TextButton("Clear", { Undo.act("Queue cleared") { CuePlayer.clearQueue() } })
             GlyphButton(Glyphs.CLOSE, "Hide queue", false) {
                 MusicPage.queueOpen = false
                 MusicPage.savePrefs()
@@ -250,10 +250,10 @@ internal fun QueuePanel() {
                         }
                     }
                 }
-                if (CueConfig.repeat == REPEAT_ONE && now != null) {
+                if (CueConfig.repeatMode == Repeat.ONE && now != null) {
                     item(key = "r:one") { Label("Repeating this song") }
                 }
-                if (shownList.isNotEmpty() && CuePlayer.listKey != CuePlayer.GAME) {
+                if (shownList.isNotEmpty() && CuePlayer.listKey != ListKey.GAME) {
                     item(key = "l:h") { Label("Next from ${listTitle()}") }
                     val listKeys = uniqueKeys("l:", shownList.map { it.track.id })
                     for ((i, item) in shownList.withIndex()) {
@@ -309,9 +309,8 @@ private fun More() {
 private fun listTitle(): String {
     val key = CuePlayer.listKey ?: return "library"
     return MusicPage.allCollections().firstOrNull { it.key == key }?.title ?: when (key) {
-        CuePlayer.ALL -> "all songs"
-        CuePlayer.SEARCH -> "search results"
-        CuePlayer.GAME -> "game music"
+        ListKey.SEARCH -> "search results"
+        ListKey.GAME -> "game music"
         else -> "library"
     }
 }

@@ -22,9 +22,9 @@ object Focus {
 
     @OptIn(ExperimentalOneConfigUiApi::class)
     private fun away(): Boolean {
-        val chosen = CueConfig.awayWhen
-        if (chosen != AWAY_MENU && !windowActive()) return true
-        if (chosen == AWAY_TABBED) return false
+        val chosen = CueConfig.awayTrigger
+        if (chosen != AwayTrigger.MENU && !windowActive()) return true
+        if (chosen == AwayTrigger.TABBED) return false
         return OneConfigScreens.current() is PauseScreen
     }
 
@@ -32,8 +32,8 @@ object Focus {
         val now = System.nanoTime()
         val dt = if (last == 0L) 0f else ((now - last) / NANOS).toFloat().coerceIn(0f, MAX_STEP)
         last = now
-        val mode = CueConfig.unfocused
-        val active = mode == UNFOCUSED_MUTE || mode == UNFOCUSED_PAUSE
+        val mode = CueConfig.whenAway
+        val active = mode != WhenAway.PLAY
         val goal = if (active && away()) 1f else 0f
         level = if (goal > level) min(goal, level + dt / FADE_IN) else max(goal, level - dt / FADE_OUT)
         val eased = level * level * (3 - 2 * level)
@@ -44,8 +44,8 @@ object Focus {
         Noise.update()
     }
 
-    private fun pauseWhileAway(mode: Int, away: Boolean, eased: Float) {
-        if (mode == UNFOCUSED_PAUSE && away) {
+    private fun pauseWhileAway(mode: WhenAway, away: Boolean, eased: Float) {
+        if (mode == WhenAway.PAUSE && away) {
             if (!pausedByFocus && eased >= PAUSE_AT && CuePlayer.holdFor(CuePlayer.Hold.FOCUS)) pausedByFocus = true
         } else if (pausedByFocus) {
             pausedByFocus = false

@@ -25,16 +25,11 @@ import org.polyfrost.oneconfig.utils.v1.dsl.mc
 import java.nio.file.Files
 
 object CuePlayer {
-    const val ALL = "all"
-    const val PLAYLIST_PREFIX = "playlist:"
-    const val POOL_PREFIX = "pool:"
-    const val SEARCH = "search"
     const val GAME_PLAN = 10
-    const val GAME = "game"
 
     enum class Hold { RELOAD, AMBIENCE, MEDIA, FOCUS, EXPORT }
 
-    class QueueItem(track: Track, val source: String?) {
+    class QueueItem(track: Track, val source: ListKey?) {
         val key: Long = nextKey++
         var track: Track = track
             internal set
@@ -64,7 +59,7 @@ object CuePlayer {
     var playing by mutableStateOf(false)
         private set
 
-    var listKey by mutableStateOf<String?>(null)
+    var listKey by mutableStateOf<ListKey?>(null)
         private set
 
     val queue = mutableStateListOf<QueueItem>()
@@ -202,10 +197,10 @@ object CuePlayer {
         eventHandler { _: TickEvent.End -> tick() }
     }
 
-    fun play(key: String, tracks: List<Track>, at: Int, from: Double = 0.0) {
+    fun play(key: ListKey, tracks: List<Track>, at: Int, from: Double = 0.0) {
         if (at !in tracks.indices) return
         unshuffled = tracks
-        if (CueConfig.shuffle && key != GAME && tracks.size > 1) {
+        if (CueConfig.shuffle && key != ListKey.GAME && tracks.size > 1) {
             val rest = tracks.toMutableList().apply { removeAt(at); shuffle() }
             list = listOf(tracks[at]) + rest
             index = 0
@@ -215,20 +210,19 @@ object CuePlayer {
         }
         listKey = key
         bound = when {
-            key == GAME -> planEvent
-            key.startsWith(POOL_PREFIX) -> parseId(key.removePrefix(POOL_PREFIX))?.takeIf { it == situation() }
-            else -> null
+            key == ListKey.GAME -> planEvent
+            else -> key.pool?.takeIf { it == situation() }
         }
         explicit()
         start(tracks[at], from)
     }
 
-    fun playAll(key: String, tracks: List<Track>) {
+    fun playAll(key: ListKey, tracks: List<Track>) {
         if (tracks.isEmpty()) return
         play(key, tracks, 0)
     }
 
-    fun playShuffled(key: String, tracks: List<Track>) {
+    fun playShuffled(key: ListKey, tracks: List<Track>) {
         if (tracks.isEmpty()) return
         if (!CueConfig.shuffle) {
             CueConfig.shuffle = true
@@ -289,7 +283,7 @@ object CuePlayer {
         val song = current
         queue.clear()
         val playing = list.getOrNull(index)
-        if (listKey != GAME && playing != null) {
+        if (listKey != ListKey.GAME && playing != null) {
             list = listOf(playing)
             index = 0
         }
@@ -330,7 +324,7 @@ object CuePlayer {
         }
     }
 
-    val fromLibrary: Boolean get() = current != null && listKey != GAME
+    val fromLibrary: Boolean get() = current != null && listKey != ListKey.GAME
 
     fun playQueued(item: QueueItem) {
         if (!queue.remove(item)) return
@@ -339,7 +333,7 @@ object CuePlayer {
     }
 
     fun playOne(track: Track) {
-        if (current == null || listKey == GAME) return play(SEARCH, listOf(track), 0)
+        if (current == null || listKey == ListKey.GAME) return play(ListKey.SEARCH, listOf(track), 0)
         explicit()
         start(track, 0.0)
     }
@@ -371,7 +365,7 @@ object CuePlayer {
         if (event != situation() || !Pools.playableIn(event, track)) return
         repeat(at + 1) { plan.removeAt(0) }
         planRevision++
-        play(GAME, listOf(track), 0)
+        play(ListKey.GAME, listOf(track), 0)
     }
 
     private fun startGameMusic() {
@@ -380,8 +374,10 @@ object CuePlayer {
         resumeGame(Remembered(track, event, 0.0))
     }
 
-    fun cycleRepeat() {
-        CueConfig.repeat = (CueConfig.repeat + 1) % 3
+    fun cycleRepeat() = repeat(CueConfig.repeatMode.next)
+
+    fun repeat(mode: Repeat) {
+        CueConfig.repeatMode = mode
         CueConfig.save()
         repeatRevision++
     }
@@ -390,7 +386,7 @@ object CuePlayer {
         CueConfig.shuffle = !CueConfig.shuffle
         CueConfig.save()
         shuffleRevision++
-        if (listKey == GAME || list.size <= 1) return
+        if (listKey == ListKey.GAME || list.size <= 1) return
         if (CueConfig.shuffle) {
             unshuffled = list
             if (index in list.indices) {
@@ -412,7 +408,7 @@ object CuePlayer {
         if (current == null && !adoptGameSong()) return
         explicit()
         if (position > RESTART_SECONDS) return seek(0.0)
-        if (listKey != GAME && index > 0 && list.isNotEmpty()) {
+        if (listKey != ListKey.GAME && index > 0 && list.isNotEmpty()) {
             index -= 1
             lastHeard = list[index]
             if (history.lastOrNull() == lastHeard) history.removeLastOrNull()
@@ -430,7 +426,7 @@ object CuePlayer {
             index = at
         } else {
             list = listOf(back)
-            listKey = GAME
+            listKey = ListKey.GAME
             index = 0
         }
         start(back, 0.0)
@@ -450,9 +446,9 @@ object CuePlayer {
         }
     }
 
-    fun enqueue(track: Track, source: String? = null) = enqueueAll(listOf(track), source)
+    fun enqueue(track: Track, source: ListKey? = null) = enqueueAll(listOf(track), source)
 
-    fun enqueueAll(tracks: List<Track>, source: String? = null): () -> Unit {
+    fun enqueueAll(tracks: List<Track>, source: ListKey? = null): () -> Unit {
         val items = tracks.map { QueueItem(it, source) }
         queue.addAll(items)
         if (current == null) {
@@ -462,7 +458,7 @@ object CuePlayer {
         return { queue.removeAll(items) }
     }
 
-    fun playNext(tracks: List<Track>, source: String? = null): () -> Unit {
+    fun playNext(tracks: List<Track>, source: ListKey? = null): () -> Unit {
         val items = tracks.map { QueueItem(it, source) }
         queue.addAll(0, items)
         if (current == null) {
@@ -486,9 +482,9 @@ object CuePlayer {
 
     fun upcoming(): List<Upcoming> {
         val out = queue.map { Upcoming(it.track, it, -1) }.toMutableList()
-        if (CueConfig.repeat != REPEAT_ONE) {
+        if (CueConfig.repeatMode != Repeat.ONE) {
             for (i in index + 1 until list.size) out.add(Upcoming(list[i], null, i))
-            if (CueConfig.repeat == REPEAT_ALL) for (i in 0 until index.coerceAtMost(list.size)) out.add(Upcoming(list[i], null, i))
+            if (CueConfig.repeatMode == Repeat.ALL) for (i in 0 until index.coerceAtMost(list.size)) out.add(Upcoming(list[i], null, i))
         }
         return out
     }
@@ -734,7 +730,7 @@ object CuePlayer {
     }
 
     private fun advance(ended: Boolean) {
-        if (ended && CueConfig.repeat == REPEAT_ONE) {
+        if (ended && CueConfig.repeatMode == Repeat.ONE) {
             val active = current
             if (active != null && MusicLibrary.get(active.location) != null) return start(active, 0.0)
         }
@@ -742,8 +738,8 @@ object CuePlayer {
         if (list.isEmpty()) return if (ended) stop() else handToGame()
         val nextIndex = when {
             index + 1 < list.size -> index + 1
-            CueConfig.repeat == REPEAT_ALL -> 0
-            ended && listKey != GAME -> return stop()
+            CueConfig.repeatMode == Repeat.ALL -> 0
+            ended && listKey != ListKey.GAME -> return stop()
             else -> return handToGame()
         }
         index = nextIndex
@@ -798,8 +794,8 @@ object CuePlayer {
     }
 
     fun gameUpcoming(count: Int = GAME_PLAN): List<Track> {
-        if (CueConfig.repeat == REPEAT_ONE && current != null) return emptyList()
-        if (CueConfig.repeat == REPEAT_ALL && list.isNotEmpty() && current != null) return emptyList()
+        if (CueConfig.repeatMode == Repeat.ONE && current != null) return emptyList()
+        if (CueConfig.repeatMode == Repeat.ALL && list.isNotEmpty() && current != null) return emptyList()
         val event = situation() ?: return emptyList()
         if (event != planEvent) {
             planEvent?.let { plans[it] = plan.toList() }
@@ -831,7 +827,7 @@ object CuePlayer {
         plan.clear()
         plans.clear()
         planRevision++
-        val fromGameList = current != null && listKey == GAME
+        val fromGameList = current != null && listKey == ListKey.GAME
         val song = if (fromGameList) current else if (current == null) gameSong else null
         val event = situation()
         if (song != null && !(event?.let { Pools.playableIn(it, song) } ?: Pools.playable(song))) skipGame()
@@ -862,7 +858,7 @@ object CuePlayer {
         val event = situation() ?: (mc.musicManager as? Accessor_MusicManager)?.currentMusic?.eventId ?: return
         val track = (if (event == planEvent) takePlanned(event) else null) ?: pickGame(event)
         if (track == null) {
-            if (current != null && listKey == GAME) stop()
+            if (current != null && listKey == ListKey.GAME) stop()
             mc.musicManager?.stopPlaying()
             return
         }
@@ -910,7 +906,7 @@ object CuePlayer {
         externalSource = null
         externalHeard = false
         list = listOf(song)
-        listKey = GAME
+        listKey = ListKey.GAME
         index = 0
         bound = live?.eventId ?: situation()
         if (live == null || live.track != song || !isSoundActive(live)) {
@@ -1216,12 +1212,12 @@ object CuePlayer {
         if (track != null) {
             root.addProperty("track", track.id)
             root.addProperty("at", position)
-            root.addProperty("list", listKey)
+            root.addProperty("list", listKey?.saved)
             root.addProperty("index", index)
             root.add("tracks", JsonArray().apply { list.forEach { add(it.id) } })
             if (CueConfig.shuffle) root.add("unshuffled", JsonArray().apply { unshuffled.forEach { add(it.id) } })
         }
-        root.add("queue", JsonArray().apply { queue.forEach { item -> add(JsonObject().apply { addProperty("track", item.track.id); item.source?.let { addProperty("source", it) } }) } })
+        root.add("queue", JsonArray().apply { queue.forEach { item -> add(JsonObject().apply { addProperty("track", item.track.id); item.source?.let { addProperty("source", it.saved) } }) } })
         Store.write(SESSION, root)
     }
 
@@ -1232,12 +1228,12 @@ object CuePlayer {
             root.getAsJsonArray("queue")?.forEach { e ->
                 val o = e.asJsonObject
                 val track = parseId(o["track"].asString)?.let(MusicLibrary::get) ?: return@forEach
-                queue.add(QueueItem(track, o["source"]?.asString))
+                queue.add(QueueItem(track, o["source"]?.asString?.let(ListKey::read)))
             }
             val track = root["track"]?.asString?.let(::parseId)?.let(MusicLibrary::get) ?: return@read
             list = root.getAsJsonArray("tracks")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
             unshuffled = root.getAsJsonArray("unshuffled")?.mapNotNull { parseId(it.asString)?.let(MusicLibrary::get) }.orEmpty()
-            listKey = root["list"]?.asString
+            listKey = root["list"]?.asString?.let(ListKey::read)
             index = list.indexOf(track).takeIf { it >= 0 } ?: root["index"]?.asInt ?: -1
             current = track
             pausedAt = root["at"]?.asDouble ?: 0.0

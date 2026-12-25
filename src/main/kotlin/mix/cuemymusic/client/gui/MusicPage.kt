@@ -47,15 +47,15 @@ private const val DIM_ALPHA = 0.5f
 private const val HANDLES = 14f
 private const val SELECTION_BAR = 64
 
-sealed class Collection(val key: String, val title: String) {
-    data object Liked : Collection("liked", "Liked Songs")
-    data object Disliked : Collection("disliked", "Disliked Songs")
-    class Playlist(val playlist: Playlists.Playlist) : Collection(CuePlayer.PLAYLIST_PREFIX + playlist.id, playlist.name)
-    class Album(val album: Catalog.Album) : Collection("album:${album.name}", album.name)
-    class Pack(val pack: PackInfo) : Collection("pack:${pack.id}", pack.name)
-    class Listed(val list: PackList) : Collection("list:${list.key}", list.name)
-    class Pool(val pool: Pools.Pool) : Collection(CuePlayer.POOL_PREFIX + pool.key, pool.title)
-    class Artist(val name: String) : Collection("artist:$name", name)
+sealed class Collection(val key: ListKey, val title: String) {
+    data object Liked : Collection(ListKey.LIKED, "Liked Songs")
+    data object Disliked : Collection(ListKey.DISLIKED, "Disliked Songs")
+    class Playlist(val playlist: Playlists.Playlist) : Collection(ListKey.playlist(playlist.id), playlist.name)
+    class Album(val album: Catalog.Album) : Collection(ListKey.album(album.name), album.name)
+    class Pack(val pack: PackInfo) : Collection(ListKey.pack(pack.id), pack.name)
+    class Listed(val list: PackList) : Collection(ListKey.listed(list.key), list.name)
+    class Pool(val pool: Pools.Pool) : Collection(ListKey.pool(pool.key), pool.title)
+    class Artist(val name: String) : Collection(ListKey.artist(name), name)
 
     fun tracks(): List<Track> = when (this) {
         Liked -> MusicLibrary.tracks(Likes.ids)
@@ -229,7 +229,7 @@ object MusicPage : OneConfigPage(
     }
 
     internal fun openCollection(key: String?) {
-        val found = key?.let { k -> allCollections().firstOrNull { it.key == k } } ?: return
+        val found = key?.let { k -> allCollections().firstOrNull { it.key.saved == k } } ?: return
         go(Detail.Open(found))
     }
 

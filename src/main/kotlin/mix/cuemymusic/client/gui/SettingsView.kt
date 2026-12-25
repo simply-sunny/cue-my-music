@@ -125,10 +125,10 @@ private fun PercentRow(title: String, description: String?, value: Int, set: (In
 }
 
 @Composable
-private fun <T> ChoiceRow(title: String, description: String?, value: T, choices: List<T>, labels: Map<T, String>, divider: Boolean = true, set: (T) -> Unit) {
+private fun <T> ChoiceRow(title: String, description: String?, value: T, choices: List<T>, label: (T) -> String, divider: Boolean = true, set: (T) -> Unit) {
     OptionRow(title, description, divider = divider) {
         revision
-        Select(value, choices, { set(it); changed() }, Modifier.width(CONTROL_WIDTH.dp), label = { labels.getValue(it) })
+        Select(value, choices, { set(it); changed() }, Modifier.width(CONTROL_WIDTH.dp), label = label)
     }
 }
 
@@ -236,10 +236,10 @@ private fun MusicSettings() {
         item {
             SettingsCard {
                 revision
-                val away = CueConfig.unfocused.takeIf { it in UNFOCUSED_CHOICES } ?: UNFOCUSED_PLAY
-                ChoiceRow("When Away", "What happens when you leave the game.", away, UNFOCUSED_CHOICES, UNFOCUSED_LABELS, divider = false) { CueConfig.unfocused = it }
-                if (away != UNFOCUSED_PLAY) {
-                    ChoiceRow("Trigger", null, CueConfig.awayWhen, AWAY_CHOICES, AWAY_LABELS) { CueConfig.awayWhen = it }
+                val away = CueConfig.whenAway
+                ChoiceRow("When Away", "What happens when you leave the game.", away, WhenAway.entries, WhenAway::label, divider = false) { CueConfig.whenAway = it }
+                if (away != WhenAway.PLAY) {
+                    ChoiceRow("Trigger", null, CueConfig.awayTrigger, AwayTrigger.entries, AwayTrigger::label) { CueConfig.awayTrigger = it }
                 }
             }
         }
@@ -349,7 +349,7 @@ private fun SoundSettings() {
                 NoiseStage(CueConfig.noise, CueConfig.noiseVolume) { CueConfig.noise = it; changed() }
                 if (CueConfig.noise.isNotEmpty()) {
                     PercentRow("Noise Volume", null, CueConfig.noiseVolume) { CueConfig.noiseVolume = it }
-                    ChoiceRow("Play Noise", null, CueConfig.noiseAlways, NOISE_WHEN, NOISE_WHEN_LABELS) { CueConfig.noiseAlways = it }
+                    ChoiceRow("Play Noise", null, CueConfig.noiseAlways, listOf(false, true), { if (it) "Always" else "While Music Plays" }) { CueConfig.noiseAlways = it }
                 }
             }
         }
@@ -385,7 +385,7 @@ private fun ControlSettings() {
                     SwitchRow("Pause While Media Plays", "Pauses music while Spotify, YouTube, or another app plays audio.", CueConfig.pauseWhileMedia, divider = false) {
                         CueConfig.pauseWhileMedia = it; changed()
                     }
-                    ChoiceRow("Media Controls", "Choose what media widgets and the HUD control.", CueConfig.mediaSource, MEDIA_CHOICES, MEDIA_LABELS) { CueConfig.mediaSource = it }
+                    ChoiceRow("Media Controls", "Choose what media widgets and the HUD control.", CueConfig.media, MediaSource.entries, MediaSource::label) { CueConfig.media = it }
                 }
             }
         }
@@ -785,14 +785,3 @@ private fun PresetMenu(selected: String, choices: List<String>, onSelect: (Strin
 }
 
 internal var presetRevision by mutableIntStateOf(0)
-
-private val MEDIA_CHOICES = listOf(MEDIA_AUTO, MEDIA_IN_GAME, MEDIA_OUTSIDE, MEDIA_BOTH)
-private val MEDIA_LABELS = mapOf(MEDIA_AUTO to "Automatic", MEDIA_IN_GAME to "In Game", MEDIA_OUTSIDE to "Outside", MEDIA_BOTH to "Both")
-
-private val NOISE_WHEN = listOf(false, true)
-private val NOISE_WHEN_LABELS = mapOf(false to "While Music Plays", true to "Always")
-
-private val AWAY_CHOICES = listOf(AWAY_EITHER, AWAY_TABBED, AWAY_MENU)
-private val AWAY_LABELS = mapOf(AWAY_EITHER to "Tab Out or Menu", AWAY_TABBED to "Tab Out", AWAY_MENU to "Pause Menu")
-private val UNFOCUSED_CHOICES = listOf(UNFOCUSED_PLAY, UNFOCUSED_PAUSE, UNFOCUSED_MUTE)
-private val UNFOCUSED_LABELS = mapOf(UNFOCUSED_PLAY to "Play", UNFOCUSED_PAUSE to "Pause", UNFOCUSED_MUTE to "Mute")

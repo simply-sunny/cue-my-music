@@ -1,5 +1,6 @@
 package mix.cuemymusic.client.dsp
 
+import mix.cuemymusic.client.config.Choice
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -7,7 +8,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-enum class OrbitPattern(val label: String, val code: Int) {
+enum class OrbitPattern(override val label: String, override val code: Int) : Choice {
     CIRCLE("Circle", 0) {
         override fun x(angle: Double) = sin(angle)
         override fun z(angle: Double) = cos(angle)
@@ -24,10 +25,6 @@ enum class OrbitPattern(val label: String, val code: Int) {
 
     abstract fun x(angle: Double): Double
     abstract fun z(angle: Double): Double
-
-    companion object {
-        fun of(code: Int): OrbitPattern = entries.find { it.code == code } ?: CIRCLE
-    }
 }
 
 data class OrbitSettings(

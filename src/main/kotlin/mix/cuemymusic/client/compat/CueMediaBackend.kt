@@ -16,8 +16,8 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
     private var outsidePlaying = false
 
     override fun poll(): MediaInfo? {
-        val ours = if (CueConfig.mediaSource == MEDIA_OUTSIDE) null else current()
-        val other = if (CueConfig.mediaSource == MEDIA_IN_GAME) null else system?.let { runCatching { it.poll() }.getOrNull() }?.takeUnless(::ours)
+        val ours = if (CueConfig.media == MediaSource.OUTSIDE) null else current()
+        val other = if (CueConfig.media == MediaSource.IN_GAME) null else system?.let { runCatching { it.poll() }.getOrNull() }?.takeUnless(::ours)
         other?.takeIf { it.player != PLAYER }?.let { outside = it.player }
         outsidePlaying = other?.playing == true
         if (ours?.playing == true) return ours
@@ -29,7 +29,7 @@ class CueMediaBackend(private val system: MediaBackend?) : MediaBackend {
     }
 
     override fun send(player: String, command: MediaCommand) {
-        val both = CueConfig.mediaSource == MEDIA_BOTH
+        val both = CueConfig.media == MediaSource.BOTH
         val inGame = CuePlayer.sounding
         // with only one of them playing, a toggle to both would swap them
         val one = both && command == MediaCommand.Toggle && inGame != outsidePlaying

@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import mix.cuemymusic.client.config.*
 import kotlinx.coroutines.launch
-import mix.cuemymusic.client.player.CuePlayer
+import mix.cuemymusic.client.player.*
 import org.polyfrost.oneconfig.api.ui.v1.ExperimentalOneConfigUiApi
 import org.polyfrost.oneconfig.api.ui.v1.a11y.Motion
 import org.polyfrost.oneconfig.api.ui.v1.page.PageText
@@ -37,11 +37,11 @@ private const val SEARCH_SONGS = 3
 private const val FIND_LIMIT = 30
 
 internal class Selection {
-    var scope by mutableStateOf("")
+    var scope by mutableStateOf<ListKey?>(null)
     var picked by mutableStateOf<Set<Int>>(emptySet())
     var anchor by mutableIntStateOf(-1)
 
-    fun reset(key: String) {
+    fun reset(key: ListKey) {
         if (scope == key) return
         scope = key
         picked = emptySet()

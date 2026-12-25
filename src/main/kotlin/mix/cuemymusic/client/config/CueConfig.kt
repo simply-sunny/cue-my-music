@@ -8,19 +8,6 @@ import org.polyfrost.oneconfig.api.config.v1.annotations.*
 import org.polyfrost.oneconfig.api.ui.v1.keybind.*
 
 const val FILE = "cue-my-music.json"
-const val REPEAT_OFF = 0
-const val REPEAT_ALL = 1
-const val REPEAT_ONE = 2
-const val MEDIA_AUTO = 0
-const val MEDIA_IN_GAME = 1
-const val MEDIA_OUTSIDE = 2
-const val MEDIA_BOTH = 3
-const val UNFOCUSED_PLAY = 0
-const val UNFOCUSED_MUTE = 2
-const val UNFOCUSED_PAUSE = 3
-const val AWAY_EITHER = 0
-const val AWAY_TABBED = 1
-const val AWAY_MENU = 2
 const val NOISE_VOLUME_DEFAULT = 50
 
 object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Category.OTHER) {
@@ -32,7 +19,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     const val ORBIT_SECONDS = 10f
 
     var orbitSettings: OrbitSettings
-        get() = OrbitSettings(orbit, orbitSeconds, orbitReverse, OrbitPattern.of(orbitPattern), orbitRoom)
+        get() = OrbitSettings(orbit, orbitSeconds, orbitReverse, choice(orbitPattern), orbitRoom)
         set(value) {
             orbit = value.on
             orbitSeconds = value.seconds
@@ -41,8 +28,24 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
             orbitRoom = value.room
         }
 
+    var repeatMode: Repeat
+        get() = choice(repeat)
+        set(value) { repeat = value.code }
+
+    var whenAway: WhenAway
+        get() = choice(unfocused)
+        set(value) { unfocused = value.code }
+
+    var awayTrigger: AwayTrigger
+        get() = choice(awayWhen)
+        set(value) { awayWhen = value.code }
+
+    var media: MediaSource
+        get() = choice(mediaSource)
+        set(value) { mediaSource = value.code }
+
     @Include
-    var repeat = REPEAT_OFF
+    private var repeat = Repeat.OFF.code
 
     @Include
     var shuffle = false
@@ -108,7 +111,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var resumePerPool = false
 
     @Include
-    var unfocused = UNFOCUSED_PLAY
+    private var unfocused = WhenAway.PLAY.code
 
     @Include
     var customFrequency = false
@@ -126,7 +129,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var maxDelaySeconds = 300f
 
     @Include
-    var awayWhen = AWAY_EITHER
+    private var awayWhen = AwayTrigger.EITHER.code
 
     @Include
     var pauseWhileMedia = false
@@ -147,7 +150,7 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
     var noiseVolume = NOISE_VOLUME_DEFAULT
 
     @Include
-    var mediaSource = MEDIA_AUTO
+    private var mediaSource = MediaSource.AUTO.code
 
     @Include
     var systemMedia = false
@@ -206,8 +209,8 @@ object CueConfig : Config(FILE, "assets/cuemymusic/icon.png", "Cue My Music", Ca
         resumeMusic = false
         resumePerPool = false
         smoothCuts = true
-        unfocused = UNFOCUSED_PLAY
-        awayWhen = AWAY_EITHER
+        whenAway = WhenAway.PLAY
+        awayTrigger = AwayTrigger.EITHER
         save()
     }
 

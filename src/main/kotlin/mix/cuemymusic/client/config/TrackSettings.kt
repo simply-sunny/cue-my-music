@@ -136,7 +136,7 @@ object TrackSettings {
                             it.get("on").asBoolean,
                             it.get("seconds").asFloat,
                             it.get("reverse").asBoolean,
-                            OrbitPattern.of(it.get("pattern")?.asInt ?: 0),
+                            choice(it.get("pattern")?.asInt ?: 0),
                             it.get("room")?.asFloat ?: OrbitSettings.DEFAULT_ROOM,
                         )
                     },
